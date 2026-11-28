@@ -762,7 +762,7 @@ export interface ImportSummary {
 
 /**
  * Build simulator rows from a parsed report: mortgages first, then consumer
- * loans, each biggest-first. Revolving facilities and current accounts are
+ * loans, each in the report's own order. Revolving facilities and current accounts are
  * deliberately left out — they have no term or amortization and would corrupt
  * the mix maths — but they are reported back so the UI can say what it dropped.
  */
@@ -783,18 +783,23 @@ export function importReportToLoans(
   // list under the charts lets the advisor overrule either call.
   const asLoan = (l: ExtractedLoan) => l.category === "loan" || loanLikeCard(l).ok;
 
-  // The client's own debts first, guaranteed ones after, each biggest-first.
-  const byOwnThenSize = (a: ExtractedLoan, b: ExtractedLoan) =>
-    Number(a.role === "guarantor") - Number(b.role === "guarantor") || b.balance - a.balance;
+  // The client's own debts first, guaranteed ones after, each in the order the
+  // report prints them (owner, 2026-11-28: the advisor reads the board beside
+  // the report, so biggest-first made every row a search). report.transactions
+  // is page order; extractLoans re-sorts by size for its other callers.
+  const printed = new Map(report.transactions.map((t, i) => [t.uid, i]));
+  const at = (l: ExtractedLoan) => printed.get(l.uid) ?? Number.MAX_SAFE_INTEGER;
+  const byOwnThenPrint = (a: ExtractedLoan, b: ExtractedLoan) =>
+    Number(a.role === "guarantor") - Number(b.role === "guarantor") || at(a) - at(b);
 
   const mortgages = extracted
     .filter((l) => l.category === "mortgage")
-    .sort(byOwnThenSize)
+    .sort(byOwnThenPrint)
     .map((l) => toLoanRow(l, mixId, "mortgage", ref(l)));
 
   const others = extracted
     .filter(asLoan)
-    .sort(byOwnThenSize)
+    .sort(byOwnThenPrint)
     .map((l) => toLoanRow(l, mixId, "loan", ref(l)));
 
   const skippedMap = new Map<string, { count: number; balance: number }>();

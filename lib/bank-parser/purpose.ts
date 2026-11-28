@@ -78,7 +78,9 @@ const RULES: { kind: PurposeKind; needles: string[] }[] = [
   // Leumi's "לווה פרטי-נכס קיים" names the collateral, an existing property,
   // beside its housing wording "לווה פרטי-מגורים": a loan secured on a home
   // the borrower already owns, which is what כל מטרה means.
-  { kind: "any", needles: ["כלמטרה", "לכלמטרה", "נכסקיים"] },
+  // Mizrahi's "מיחזור בבנק-לא לדיור" says it outright: not for housing. It
+  // must be caught here, ahead of the housing rule, which would match its דיור.
+  { kind: "any", needles: ["כלמטרה", "לכלמטרה", "נכסקיים", "לאלדיור"] },
   // גרירה declines ("גרירת משכנתא"), so match the stem — the full word sits
   // before "משכנתא", which would otherwise carry the row into `housing`.
   { kind: "refinance", needles: ["מיחזור", "מחזור", "גריר"] },

@@ -82,7 +82,8 @@ export function purposeFrom(
     // collateral, not the purpose ("מטרה אחרת בשעבוד דירת מגורים" is כל מטרה).
     // Only a lien named for something else counts.
     if (/שעבוד|שיעבוד/.test(hay.replace(/בשי?עבודדירתמגורים/g, ""))) return "existing_lien";
-    if (/מיחזור|מחזור/.test(hay)) return /כלמטרה/.test(hay) ? "refi_any" : "refi_housing";
+    // Mizrahi "מיחזור בבנק-לא לדיור" is a refinance of all-purpose money.
+    if (/מיחזור|מחזור/.test(hay)) return /כלמטרה|לאלדיור/.test(hay) ? "refi_any" : "refi_housing";
   }
   switch (kind) {
     case "purchase":

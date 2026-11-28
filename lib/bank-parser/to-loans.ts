@@ -300,9 +300,9 @@ export function bankStatementToLoans(
   fileName = ""
 ): ImportSummary {
   const live = st.tranches.filter((t) => (t.balance ?? 0) > 0);
-  const loans = live
-    .sort((a, b) => (b.balance ?? 0) - (a.balance ?? 0))
-    .map((t) => toRow(t, mixId, st));
+  // In the letter's own order (file by file, part by part), not biggest-first:
+  // the advisor reads the board beside the letter (owner, 2026-11-28).
+  const loans = live.map((t) => toRow(t, mixId, st));
 
   const totalMonthly = live.reduce((s, t) => s + (t.monthly ?? 0), 0);
 

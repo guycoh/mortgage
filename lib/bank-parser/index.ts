@@ -60,7 +60,24 @@ export function parseBankStatement(pages: RawPage[]): BankStatement {
         det
       );
     case "mizrahi":
-      return withMeta(parseMizrahi(pages, det.dataPages), det);
+      // One PDF can hold several תיקים, each its own letter with its own
+      // "מס' תיק", מטרת הלוואה and summary page (בר לב, 10/11/2026: 425622954
+      // רכישת דירה, 444004091 כל מטרה, 444058015 מיחזור בבנק-לא לדיור). Read
+      // as one, every part took the first file's number and purpose, so the
+      // כל מטרה money imported as housing. Each file is read against its own
+      // pages: the head (number, purpose, header figures) is the slice's first
+      // page and the summary is that file's own.
+      return withMeta(
+        joinStatements(
+          det.documents.map((d) =>
+            parseMizrahi(
+              pages.filter((p) => p.page >= d.from && p.page <= d.to),
+              d.dataPages
+            )
+          )
+        ),
+        det
+      );
     case "jerusalem":
       return withMeta(parseJerusalem(pages), det);
     case "fibi":
