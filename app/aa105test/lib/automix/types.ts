@@ -448,6 +448,13 @@ export type AutoMixResult = {
    * more than it (index.ts mostSavingOf): the sheet's second badge, "הכי חוסך".
    */
   mostSaving?: GoalId | null;
+  /**
+   * Nothing offered inside today's payment because part of the mortgage is a
+   * bullet or balloon (interest only): the lowest probed budget at which the
+   * savings goal has an offer, its payment, and what it saves in the forecast
+   * (index.ts unlockOf). The sheet offers to recompute at that budget.
+   */
+  unlock?: { budget: number; monthly: number; saving: number } | null;
   /** The market the new money was priced on — shown as provenance. */
   pricing: {
     asOf: string;

@@ -161,6 +161,17 @@ export const MATERIAL = {
 export const REFI_COST_MAX = 0.05;
 
 /**
+ * Costs above REFI_COST_MAX that the refinance clearly pays for: its present
+ * value (at the board's discount rate) falls by at least `pvMultiple` times the
+ * costs, and they come back within `months`. The share cap was written against
+ * refinances whose costs bought nothing (L39, L40 above: the client paid more
+ * in total); it also refused, by 0.31%, Gonen's bullets (Leumi, 2026-11-28):
+ * ₪44,937 of costs, 5.31% of ₪845,693, on a mix ₪505,828 cheaper in total and
+ * ₪126,624 in present value, the costs back in 60 months.
+ */
+export const COST_EARNED = { pvMultiple: 2, months: 60 } as const;
+
+/**
  * A sliver: a new tranche under this share of its segment's new money. The
  * LP's vertex solutions leave ₪50,000–65,000 tranches (MIN_TRANCHE or just
  * above) beside tranches ten times larger, each with its own term (L18 payment:

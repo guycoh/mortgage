@@ -73,6 +73,7 @@ import {
   TERM_MAX_YEARS,
   TRACK_SHARE_MAX,
   BREAK_EVEN_MAX,
+  COST_EARNED,
   YEARS_STRETCH,
   REFI_COST_MAX,
   SLIVER_SHARE,
@@ -3335,7 +3336,13 @@ function judge(ctx: Ctx, goal: GoalId, solved: Solved, used: Plan, book: Book, r
   // first reason such a refinance is not offered, so its note replaces another
   // goal's own (L26 payment: −₪24 a month, and ₪3,130 of costs on ₪12,950).
   const newMoney = sum(tranches.map((x) => x.amount));
-  if (!ctx.override && newMoney > 0 && fees + setup > REFI_COST_MAX * newMoney) {
+  // …unless the refinance plainly pays for them (rules.ts COST_EARNED).
+  const pvBase = refBook.metrics;
+  const pvToday = ctx.input.forecastOn ? pvBase.outlook?.pv : pvBase.pv;
+  const pvMix = ctx.input.forecastOn ? m.outlook?.pv : m.pv;
+  const pvGain = pvToday !== undefined && pvMix !== undefined ? pvToday - pvMix : null;
+  const earned = pvGain !== null && pvGain >= COST_EARNED.pvMultiple * (fees + setup) && be !== null && be <= COST_EARNED.months;
+  if (!ctx.override && newMoney > 0 && fees + setup > REFI_COST_MAX * newMoney && !earned) {
     if (status === "ok") gate = "share";
     status = "no-gain";
     note = costShareNote(newMoney, fees, setup);
@@ -4890,14 +4897,13 @@ function variantsFor(ctx: Ctx): Variant[] {
     // Not while a mortgage row that cannot move (a state-eligibility loan, a row
     // with no rate) would stay at the old bank: its lien contradicts the new
     // bank's first lien.
-    return ctx.incumbent &&
-      ctx.input.profile.bank === "system" &&
-      ctx.pricing.tier.tier === "bank" &&
-      ctx.debts.some((d) => d.group === "mortgage" && !d.lock) &&
-      !ctx.debts.some((d) => d.group === "mortgage" && d.lock) &&
-      ctx.pricing.tier.tracks.some((t) => (ctx.priceExtra[t] ?? 0) > 0)
-      ? ["bank", "bankMove"]
-      : ["bank"];
+    //
+    // NO MOVE (owner, 2026-11-28): new money stays at the bank the client's
+    // documents name. "Why are we offering הפועלים if the report is מזרחי? That
+    // should never happen or exist." The move structure (the whole mortgage at
+    // the market's average, lender undecided) is no longer offered; the
+    // internal refinance at the incumbent is the one bank structure.
+    return ["bank"];
   const mortgage = ctx.debts.filter((d) => d.group === "mortgage");
   // A mortgage in serious default is being called: nothing can stand behind it.
   const called = mortgage.some((d) => d.forced);
@@ -5766,6 +5772,7 @@ function buildIn(input: AutoMixInput): AutoMixResult {
   if (lead) for (const p of proposals) p.caveats.unshift(lead);
   const recommended = recommendationOf(ctx, proposals);
   const mostSaving = mostSavingOf(ctx, proposals, recommended);
+  const unlock = unlockOf(input, ctx, proposals);
 
   const rate = (t: TrackKey, y: number) => round2(pricing.rate(t, Math.min(y, maxYears), "housing").rate);
   const asOf = input.market.levelPeriod;
@@ -5793,6 +5800,7 @@ function buildIn(input: AutoMixInput): AutoMixResult {
     proposals,
     recommended,
     mostSaving,
+    ...(unlock ? { unlock } : {}),
     pricing: {
       asOf,
       bank: ctx.priceBank,
@@ -5854,6 +5862,36 @@ function mostSavingOf(ctx: Ctx, proposals: Proposal[], recommended: GoalId | nul
   const rec = ok.find((p) => p.goal === recommended);
   const margin = MATERIAL.cost(todayCostOf(ctx));
   return !rec || extra(best) < extra(rec) - margin ? best.goal : null;
+}
+
+/**
+ * WHAT WOULD OPEN IT, for a mortgage nothing can improve inside today's payment
+ * because some of it is a bullet or a balloon: the client pays interest only,
+ * so ANY refinance into regular payments raises the payment, and every goal
+ * held to it reads "no-gain". The sheet then said only that "a change in the
+ * client's data could change the picture" (owner, 2026-11-28, Gonen, four
+ * Leumi bullets: "is this correct? can't we optimize anything at all?"). The
+ * savings goal is solved at a few budgets above today's, and the lowest that
+ * gives an offer is returned with what it saves; the advisor decides whether
+ * the client can carry it. Only when no budget was typed and nothing is
+ * offered: a probe at most four savings-only solves.
+ */
+const UNLOCK_STEPS = [1.25, 1.5, 1.75, 2];
+function unlockOf(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): AutoMixResult["unlock"] {
+  if (input.goals || (input.profile.budget && input.profile.budget > 0)) return null;
+  if (proposals.some((p) => p.status === "ok" && !p.sameAs)) return null;
+  const bullet = owedOnly(input.master).some((l) => Number(l.amortization_schedule_id) === 3 || Number(l.amortization_schedule_id) === 4);
+  if (!bullet) return null;
+  for (const k of UNLOCK_STEPS) {
+    const budget = Math.ceil((ctx.ref.monthly * k) / 100) * 100;
+    const r = buildAutoMix({ ...input, goals: ["savings"], profile: { ...input.profile, budget } });
+    const p = r.ok ? r.proposals.find((x) => x.goal === "savings" && x.status === "ok") : undefined;
+    if (!p || !p.stress[0]) continue;
+    const saving = Math.round(p.stress[0].todayTotalPaid - p.stress[0].totalPaid);
+    if (saving <= 0) continue;
+    return { budget, monthly: Math.round(p.metrics.monthly), saving };
+  }
+  return null;
 }
 
 /** AutoMixResult.dueNow — the debt due now and the reference measured from it. */

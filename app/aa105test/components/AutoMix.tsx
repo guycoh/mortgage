@@ -246,7 +246,6 @@ const TIER_OPTIONS = [{ value: "auto", label: "לפי הדוח" }, ...(Object.ke
 
 /* ------------------------------------------------------------------ sheet */
 
-const PROFILE_KEY = "aa107.automix.bank";
 /** A 26-tranche mortgage closes a long list; the first few name the move, the rest fold. */
 const CLOSED_SHOWN = 6;
 const FINDINGS_SHOWN = 3;
@@ -258,14 +257,24 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
   /** Today's anchors for new money (null while the request is out); see the effect below. */
   const [anchorsToday, setAnchorsToday] = useState<AutoMixInput["anchorsToday"] | null>(null);
   const [anchorMeta, setAnchorMeta] = useState<Partial<Record<"prime" | "mlz" | "mz", AnchorResultRow>>>({});
-  const [profile, setProfile] = useState<ClientProfile>(() => {
-    let bank: BankId = "system";
-    try {
-      const saved = localStorage.getItem(PROFILE_KEY);
-      if (saved && BANKS.some((b) => b.id === saved)) bank = saved as BankId;
-    } catch {}
-    return { ...DEFAULT_PROFILE, bank };
-  });
+  // The bank starts at the client's own every time. It used to be remembered
+  // across clients (localStorage), so a Mizrahi file opened after a Hapoalim
+  // one was priced as a move to Hapoalim and its new lines said הפועלים (owner,
+  // 2026-11-28: "that should never happen or exist").
+  const [profile, setProfile] = useState<ClientProfile>(() => ({ ...DEFAULT_PROFILE, bank: "system" }));
+  /**
+   * The bank that holds the mortgage, when one does: its name, as the sheet
+   * shows it. Then the new money is refinanced there and the picker offers
+   * nothing else. "system" carries it (the engine's internal refinance at the
+   * incumbent, priced on that bank's own record), so its label is the bank's.
+   */
+  const ownBank = useMemo(() => {
+    const names = new Set(
+      master.filter((l) => !l.is_guarantor && l.group !== "loan" && (Number(l.amount) || 0) > 0).map((l) => lenderOf(l.source_bank).name)
+    );
+    const [only] = Array.from(names);
+    return names.size === 1 && only && BANKS.some((b) => b.label === only) ? only : null;
+  }, [master]);
   const [result, setResult] = useState<AutoMixResult | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [busy, setBusy] = useState(true);
@@ -334,12 +343,6 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
       document.body.style.overflow = prev;
     };
   }, [onClose]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(PROFILE_KEY, profile.bank);
-    } catch {}
-  }, [profile.bank]);
 
   // THE SOLVER RUNS IN A WORKER (automix.worker.ts): a large report takes about
   // a second for all goals, and the sheet must keep painting and typing while
@@ -597,7 +600,7 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
                   variant="input"
                   ariaLabel="הבנק שלפיו מתומחר הכסף החדש"
                   value={profile.bank}
-                  options={BANKS.map((b) => ({ value: b.id, label: b.label }))}
+                  options={ownBank ? [{ value: "system", label: ownBank }] : BANKS.map((b) => ({ value: b.id, label: b.label }))}
                   onChange={(v) => set("bank", v as BankId)}
                   style={{ width: 150 }}
                   minWidth={170}
@@ -1195,6 +1198,19 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
                   <div className="am-col">
                     <h2 className="am-detail-h">אין מחזור שמשתלם היום</h2>
                     <p className="am-quiet am-quiet-lead">אף מטרה לא מביאה שיפור ממשי בתנאים האלה. שינוי בנתוני הלקוח או בסוג המלווה יכול לשנות את התמונה.</p>
+                    {result?.unlock && (
+                      // A bullet or balloon mortgage: nothing fits today's payment,
+                      // and the probe found the lowest budget that opens a saving.
+                      <div className="am-unlock">
+                        <p>
+                          חלק מהמשכנתא נפרע בתשלום אחד בסוף (ריבית בלבד), ולכן כל מחזור לתשלומים שוטפים מעלה את ההחזר. בהחזר של{" "}
+                          <b><Nis v={result.unlock.monthly} /></b> בחודש התמהיל חוסך <b><Nis v={result.unlock.saving} /></b> בסך התשלומים, לפי התחזית.
+                        </p>
+                        <Btn className="lgr-btn lgr-btn-sm" onClick={() => set("budget", result.unlock!.budget)}>
+                          חישוב בהחזר של <Nis v={result.unlock.budget} />
+                        </Btn>
+                      </div>
+                    )}
                     {keptAll.length > 0 && (
                       <>
                         <h3>למה כל חוב נשאר</h3>

@@ -600,3 +600,18 @@ li[data-sev="medium"] > .am-sev { background: var(--warn-tint); color: var(--war
   .am-skel > span { animation: none; }
   .am-kept-h > svg, .am-fold > svg, .am-rates > summary > svg, .am-switch > span > i { transition: none; }
 }
+
+/* What would open a bullet mortgage: one sentence and the button that recomputes
+   at that budget, on the sheet's quiet ground under the "no refinance" lead. */
+.am-unlock {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  margin-block: 4px 14px;
+  padding: 12px 14px;
+  border-radius: var(--r-sm);
+  background: var(--card-2);
+  border: 1px solid var(--line);
+}
+.am-unlock p { margin: 0; font-size: 13px; line-height: 1.6; color: var(--lgr-2); text-wrap: pretty; }
+.am-unlock b { font-weight: 650; color: var(--ink); }
