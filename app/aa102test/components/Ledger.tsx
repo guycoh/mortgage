@@ -29,6 +29,7 @@ import {
   Plus,
   Sliders,
   ShieldWarning,
+  Swap,
   Table as TableIcon,
   Trash,
   Warning,
@@ -68,6 +69,7 @@ import { PURPOSES, PURPOSE_LABEL_OF, defaultPurpose, type PurposeId } from "../l
 import { MORTGAGE_BANKS, OTHER_LENDERS, lenderOf } from "../lib/lenders";
 import { freqLabel } from "@/lib/rate-frequency";
 import type { AnchorResponse } from "@/lib/anchors/types";
+import { provenanceOf, type Prov } from "../lib/provenance";
 
 const ORDER: DebtGroup[] = ["mortgage", "loan"];
 
@@ -125,6 +127,9 @@ const SURETY_VARS = {
 } as React.CSSProperties;
 
 /** Fields whose change we mark with the corner tick. */
+/** No field moved: the shared empty set rows without a provenance read. */
+const NO_FIELDS: ReadonlySet<string> = new Set();
+
 const TRACKED = [
   "amount",
   "rate",
@@ -159,6 +164,7 @@ export default function Ledger({
   onChange,
   onSchedule,
   tools,
+  master,
 }: {
   loans: ImportedLoan[];
   paths: LoanPath[];
@@ -183,6 +189,12 @@ export default function Ledger({
    * buttons (/aa105test). Absent on /aa102test, where they sit on the strip.
    */
   tools?: React.ReactNode;
+  /**
+   * The master's rows, on a proposal. A תמהיל אופטימלי tab reads itself
+   * against them: which debts it carries untouched, which it closes, what is
+   * new money (lib/provenance). Any other mix ignores it.
+   */
+  master?: ImportedLoan[] | null;
 }) {
   const [armed, setArmed] = useState<string | null>(null);
   const [sheet, setSheet] = useState<{ id: string; rect: DOMRect } | null>(null);
@@ -666,6 +678,21 @@ export default function Ledger({
 
   const surety = sections[sections.length - 1];
 
+  /* ---------------------------------------------------- מה השתנה מהמשכנתא */
+  // On a תמהיל אופטימלי tab every row says where it stands against the
+  // mortgage the client has today, and the debts it pays off are listed under
+  // the mix so the eye can see what left. Null everywhere else.
+  const prov = useMemo(() => (isBase ? null : provenanceOf(loans, master)), [isBase, loans, master]);
+  /** The closed debts' figures, read as the master reads them. */
+  const closed = useMemo(
+    () =>
+      (prov?.closed ?? []).map((l) => ({
+        loan: l,
+        monthly: Math.round(boardMonthly(l, todayPayment(priceLoan(l, annualInflation)))),
+      })),
+    [prov, annualInflation]
+  );
+
   /* ------------------------------------------------------------------ אחוז */
   // THE PERCENT HAS TO BE A PERCENT OF SOMETHING THAT HOLDS STILL.
   // Dividing by the running total is the trap: typing 25 moves the numerator
@@ -1050,6 +1077,28 @@ export default function Ledger({
         {tools}
       </header>
 
+    {/* The key to the row marks, in the marks' own shapes, with how many
+        of each: the whole proposal read against today in one line. Its own
+        band under the header, not in it: the header is full at 1917px and
+        the key pushed the mix's tools onto a second line. */}
+      {prov && (
+        <div className="lgr-prov-key" role="note" aria-label="מה השתנה מהמשכנתא הנוכחית">
+          {prov.counts.new > 0 && (
+            <span className="lgr-prov" data-k="new">חדש <b>{prov.counts.new}</b></span>
+          )}
+          {prov.counts.kept > 0 && (
+            <span className="lgr-prov" data-k="kept">ללא שינוי <b>{prov.counts.kept}</b></span>
+          )}
+          {prov.counts.changed > 0 && (
+            <span className="lgr-prov" data-k="changed">שונה <b>{prov.counts.changed}</b></span>
+          )}
+          {prov.counts.closed > 0 && (
+            <span className="lgr-prov" data-k="closed">ממוחזר <b>{prov.counts.closed}</b></span>
+          )}
+        </div>
+      )}
+
+
       {loans.length === 0 ? (
         <div className="lgr-empty">
           <span
@@ -1321,6 +1370,32 @@ export default function Ledger({
                             כולל עמלה
                           </span>
                         ) : null;
+                      // Where this row stands against today's mortgage, on a
+                      // תמהיל אופטימלי tab. Provenance again, so it is this
+                      // column's to say. Guarantees travel with every mix and
+                      // are no decision of it: they carry no mark.
+                      const p: Prov | undefined = isSuretySection ? undefined : prov?.of.get(loan.id);
+                      const moved = p?.kind === "changed" ? p.fields : NO_FIELDS;
+                      const provTag = !p ? null : p.kind === "new" ? (
+                        <span className="lgr-prov" data-k="new" title="כסף חדש בתמהיל, לא חלק מהמשכנתא הנוכחית">
+                          חדש
+                        </span>
+                      ) : p.kind === "kept" ? (
+                        <span className="lgr-prov" data-k="kept" title="נשאר מהמשכנתא הנוכחית, בדיוק בתנאיו היום">
+                          ללא שינוי
+                        </span>
+                      ) : (
+                        <span
+                          className="lgr-prov"
+                          data-k="changed"
+                          title={[
+                            "מהמשכנתא הנוכחית, ושונה בתמהיל הזה:",
+                            ...p.changes.map((c) => `${c.label}: ${c.now} (היום ${c.was})`),
+                          ].join("\n")}
+                        >
+                          שונה
+                        </span>
+                      );
 
                       return (
                         <motion.tr
@@ -1330,6 +1405,7 @@ export default function Ledger({
                           style={famVars}
                           data-flag={flag}
                           data-surety={isSuretySection || undefined}
+                          data-prov={p?.kind}
                           initial={{ opacity: 0 }}
                           animate={{ opacity: 1 }}
                           exit={{ opacity: 0 }}
@@ -1392,7 +1468,7 @@ export default function Ledger({
                           <td>
                             <div
                               className="lgr-well"
-                              data-dirty={dirty.has("purpose") || undefined}
+                              data-dirty={dirty.has("purpose") || undefined} data-moved={moved.has("purpose") || undefined}
                               // The chosen value leads, because two of the
                               // eleven are longer than any column this sheet
                               // can spare ("שעבוד קיים לטובת נרכש" wants 140px)
@@ -1469,8 +1545,9 @@ export default function Ledger({
                                   <BankIcon source={loan.source_bank} size={18} />
                                   <span className="lgr-lender-name">{lender.name}</span>
                                 </span>
-                                {(lender.kindLabel || loan.is_guarantor || loan.is_shared || feeTag) && (
+                                {(lender.kindLabel || loan.is_guarantor || loan.is_shared || feeTag || provTag) && (
                                   <span className="lgr-lender-meta">
+                                    {provTag}
                                     {lender.kindLabel && (
                                       <span className="lgr-lender-kind">{lender.kindLabel}</span>
                                     )}
@@ -1502,9 +1579,13 @@ export default function Ledger({
                               </div>
                             ) : (
                               <div className="lgr-lender">
-                                <span className="lgr-lender-none" title="שורה שנוספה ידנית — אין לה מקור בדוח">
-                                  —
-                                </span>
+                                {/* A new tranche has no lender yet: the mark
+                                    takes the dash's place and says why. */}
+                                {provTag ?? (
+                                  <span className="lgr-lender-none" title="שורה שנוספה ידנית — אין לה מקור בדוח">
+                                    —
+                                  </span>
+                                )}
                                 {feeTag && <span className="lgr-lender-meta">{feeTag}</span>}
                               </div>
                             )}
@@ -1526,7 +1607,7 @@ export default function Ledger({
                               <td>
                                 <div
                                   className="lgr-well"
-                                  data-dirty={dirty.has("amount") || dirty.has("indexation") || undefined}
+                                  data-dirty={dirty.has("amount") || dirty.has("indexation") || undefined} data-moved={moved.has("amount") || moved.has("indexation") || undefined}
                                   title={
                                     indexationOf(loan) > 0
                                       ? `יתרת קרן ${principalOf(loan).toLocaleString("he-IL")} + הצמדת קרן ${indexationOf(loan).toLocaleString("he-IL")} = ${amount.toLocaleString("he-IL")}`
@@ -1564,7 +1645,7 @@ export default function Ledger({
                               <td>
                                 <div
                                   className="lgr-well"
-                                  data-dirty={dirty.has("prepayment_fee") || undefined}
+                                  data-dirty={dirty.has("prepayment_fee") || undefined} data-moved={moved.has("prepayment_fee") || undefined}
                                   title={
                                     feeOf(loan) > 0
                                       ? `עמלת פרעון מוקדם ${feeOf(loan).toLocaleString("he-IL")} — תתווסף לקרן בשכפול עם עמלות`
@@ -1587,7 +1668,7 @@ export default function Ledger({
                             <>
                           {/* --- סכום --- */}
                           <td>
-                            <div className="lgr-well" data-dirty={dirty.has("amount") || undefined}>
+                            <div className="lgr-well" data-dirty={dirty.has("amount") || undefined} data-moved={moved.has("amount") || undefined}>
                               <input
                                 className="lgr-cell lgr-num-in font-bold"
                                 value={amount ? amount.toLocaleString("he-IL") : ""}
@@ -1609,7 +1690,7 @@ export default function Ledger({
                               moment either is edited on its own. --- */}
                           <td>
                             {canWritePct ? (
-                              <div className="lgr-well" data-dirty={dirty.has("amount") || undefined}>
+                              <div className="lgr-well" data-dirty={dirty.has("amount") || undefined} data-moved={moved.has("amount") || undefined}>
                                 <input
                                   className="lgr-cell lgr-num-in"
                                   type="number"
@@ -1651,7 +1732,7 @@ export default function Ledger({
 
                           {/* --- מסלול --- */}
                           <td>
-                            <div className="lgr-well" data-dirty={dirty.has("path_id") || undefined}>
+                            <div className="lgr-well" data-dirty={dirty.has("path_id") || undefined} data-moved={moved.has("path_id") || undefined}>
                               <Select
                                 value={loan.path_id}
                                 // Through setPath, not patch: the anchor beside
@@ -1670,7 +1751,7 @@ export default function Ledger({
 
                           {/* --- לוח סילוקין --- */}
                           <td>
-                            <div className="lgr-well" data-dirty={dirty.has("amortization_schedule_id") || undefined}>
+                            <div className="lgr-well" data-dirty={dirty.has("amortization_schedule_id") || undefined} data-moved={moved.has("amortization_schedule_id") || undefined}>
                               <Select
                                 value={loan.amortization_schedule_id}
                                 onChange={(v) => patch(loan.id, { amortization_schedule_id: Number(v) })}
@@ -1693,7 +1774,7 @@ export default function Ledger({
                           <td>
                             <div
                               className="lgr-well"
-                              data-dirty={dirty.has("anchor") || dirty.has("anchor_margin") || undefined}
+                              data-dirty={dirty.has("anchor") || dirty.has("anchor_margin") || undefined} data-moved={moved.has("anchor") || moved.has("anchor_margin") || undefined}
                               // The state the wash rides on. CSS owns the border
                               // and the ink here, Motion owns the light — the two
                               // never write the same property. See lib/transitions.
@@ -1764,7 +1845,7 @@ export default function Ledger({
                           <td>
                             <div
                               className="lgr-well"
-                              data-dirty={dirty.has("rate") || undefined}
+                              data-dirty={dirty.has("rate") || undefined} data-moved={moved.has("rate") || undefined}
                               data-auto={rateAuto(loan) || undefined}
                               data-mismatch={rateMismatch(loan) !== null || undefined}
                             >
@@ -1839,7 +1920,7 @@ export default function Ledger({
                           <td>
                             <div
                               className="lgr-well"
-                              data-dirty={dirty.has("anchor_interval") || undefined}
+                              data-dirty={dirty.has("anchor_interval") || undefined} data-moved={moved.has("anchor_interval") || undefined}
                               title={freqTip(loan)}
                             >
                               <input
@@ -1859,7 +1940,7 @@ export default function Ledger({
 
                           {/* --- חודשים (synced with the end date) --- */}
                           <td>
-                            <div className="lgr-well" data-dirty={dirty.has("months") || undefined}>
+                            <div className="lgr-well" data-dirty={dirty.has("months") || undefined} data-moved={moved.has("months") || undefined}>
                               <input
                                 className="lgr-cell lgr-num-in"
                                 type="number"
@@ -1877,7 +1958,7 @@ export default function Ledger({
 
                           {/* --- תאריך סיום --- */}
                           <td>
-                            <div className="lgr-well" data-dirty={dirty.has("loan_end_date") || undefined}>
+                            <div className="lgr-well" data-dirty={dirty.has("loan_end_date") || undefined} data-moved={moved.has("loan_end_date") || undefined}>
                               <DateField
                                 value={loan.loan_end_date ?? loan.end_date}
                                 onChange={(iso) => setEnd(loan.id, iso)}
@@ -2049,6 +2130,93 @@ export default function Ledger({
                   as before. With them it moves up, above the break — adding a
                   row to "the mix" belongs with the mix. */}
               {!surety.rows.length && addRow}
+
+              {/* WHAT THIS MIX PAYS OFF. The debts of today's mortgage that the
+                  optimizer refinanced do not appear among the mix's rows, and
+                  until now they simply vanished: the eye had to find them by
+                  their absence. They are listed here, after the mix and outside
+                  its totals like the guarantees, read-only (they are the
+                  master's rows, edited there), their money struck: the amount
+                  and the payment that leave when this mix is taken. */}
+              {closed.length > 0 && (
+                <>
+                  <tr className="lgr-sec-gap" aria-hidden>
+                    <td colSpan={14} />
+                  </tr>
+                  <tr className="lgr-gone-head">
+                    <td colSpan={3}>
+                      <div className="lgr-surety-head-in">
+                        <Swap size={14} weight="bold" />
+                        <span className="lgr-surety-head-t">ממוחזר בתמהיל הזה</span>
+                        <span className="lgr-count">{closed.length}</span>
+                      </div>
+                    </td>
+                    <td>
+                      <Money
+                        value={closed.reduce((s, c) => s + Math.round(Number(c.loan.amount) || 0), 0)}
+                        className="lgr-gone-sum"
+                        title="היתרה שנפרעת מהכסף החדש"
+                      />
+                    </td>
+                    <td colSpan={8} />
+                    <td>
+                      <Money
+                        value={closed.reduce((s, c) => s + c.monthly, 0)}
+                        className="lgr-gone-sum"
+                        title="ההחזר החודשי שיורד מהמשכנתא הנוכחית"
+                      />
+                    </td>
+                    <td />
+                  </tr>
+                  {closed.map(({ loan: l, monthly }) => {
+                    const k = famOf(l);
+                    const lender = l.source_bank ? lenderOf(l.source_bank) : null;
+                    const end = parseDate(l.loan_end_date ?? l.end_date);
+                    return (
+                      <tr key={l.id} className="lgr-gone" style={famVarsOf(k)}>
+                        <td>
+                          <span className="lgr-gone-fam">
+                            {FAM_ICON[k]}
+                            {FAMILY[k].label}
+                          </span>
+                        </td>
+                        <td className="lgr-gone-t">
+                          {(l.purpose && PURPOSE_LABEL_OF[l.purpose as PurposeId]) || "—"}
+                        </td>
+                        <td>
+                          {lender ? (
+                            <span className="lgr-lender-id" title={lender.full}>
+                              <BankIcon source={l.source_bank} size={16} />
+                              <span className="lgr-gone-t">{lender.name}</span>
+                            </span>
+                          ) : (
+                            <span className="lgr-gone-t">—</span>
+                          )}
+                        </td>
+                        <td>
+                          <Money value={Math.round(Number(l.amount) || 0)} className="lgr-gone-fig" />
+                        </td>
+                        <td />
+                        <td className="lgr-gone-t">
+                          <span className="lgr-gone-track" style={{ background: TRACK_HEX[l.path_id] }} />
+                          {PATH_SHORT[l.path_id] ?? ""}
+                        </td>
+                        <td colSpan={2} />
+                        <td className="lgr-gone-n">{Number(l.rate) ? `${+Number(l.rate).toFixed(2)}` : "—"}</td>
+                        <td />
+                        <td className="lgr-gone-n">{Number(l.months) || "—"}</td>
+                        <td className="lgr-gone-n">
+                          {end ? end.toLocaleDateString("en-GB") : "—"}
+                        </td>
+                        <td>
+                          <Money value={monthly} className="lgr-gone-fig" />
+                        </td>
+                        <td />
+                      </tr>
+                    );
+                  })}
+                </>
+              )}
             </tbody>
             </AnimatePresence>
 

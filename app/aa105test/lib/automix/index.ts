@@ -26,6 +26,8 @@
 // proposal says so with both numbers.
 
 import { owedOnly, foldMasterRow, isIndexedPath, type ImportedLoan } from "@/app/aa102test/lib/credit";
+// The mark on every tranche this engine writes; the ledger reads it back (lib/provenance).
+import { AUTOMIX_SOURCE } from "@/app/aa102test/lib/provenance";
 import { priceLoan, type Econ } from "@/app/aa102test/lib/price";
 import { addMonths, parseDate, startOfToday, toIso } from "@/app/aa102test/lib/dates";
 import { lenderOf } from "@/app/aa102test/lib/lenders";
@@ -283,7 +285,6 @@ const TAGLINE: Record<GoalId, string> = {
 const ORDER: GoalId[] = ["balanced", "payment", "years", "savings", "stable", "consolidate"];
 
 const MIX_ID = "automix";
-const AUTOMIX_SOURCE = "תמהיל אוטומטי";
 
 /* ------------------------------------------------------------ helpers */
 

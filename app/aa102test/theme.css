@@ -3765,3 +3765,144 @@ html:has(.lgr-root) {
 /* Where a figure came from: a computed average, a debt with no charge on record,
    a fee the letter left blank. Quiet, under the figure it qualifies. */
 .lgr-cs-note { margin-top: 1px; font-family: var(--ui); font-size: 10.5px; font-weight: 600; line-height: 1.3; color: var(--lgr-4); }
+
+/* --------------------------------------------- תמהיל אופטימלי: מה השתנה ---
+   A proposal the optimizer wrote, read against today's mortgage, in the
+   vocabulary of a redlined schedule: what was inserted, what was struck, what
+   was amended, and what was left alone (lib/provenance).
+
+   The row's start edge is already spoken for (the family spine, the flag
+   notch) and the track hues and both family colours are taken, so the marks
+   lean on ink and shape, not on another hue:
+     חדש        the one loud mark: a solid ink chip, where a new tranche had
+                only a dash in the lender column. Fill, not tint.
+     ללא שינוי  an outline in the quietest ink, beside the lender.
+     שונה       the board's warning rust, and a rust corner tick on every
+                cell that moved from today's figure (the before value is on
+                the chip's hover). The violet tick stays "edited since saved".
+     ממוחזר     a dashed outline, and the debts it names in their own block
+                under the mix, their figures struck. */
+.lgr-prov {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  height: 17px;
+  padding: 0 6px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  font-family: var(--ui);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  cursor: default;
+}
+.lgr-prov[data-k="new"] { background: var(--ink); color: #fff; }
+.lgr-prov[data-k="kept"] { border-color: var(--line-2); color: var(--lgr-3); font-weight: 600; }
+.lgr-prov[data-k="changed"] { background: var(--warn-tint); border-color: var(--warn-line); color: var(--warn); }
+/* A strike through Hebrew runs across the middle of the letters and the word
+   stops reading; the closed rows strike their figures, the chip goes dashed. */
+.lgr-prov[data-k="closed"] { border: 1px dashed var(--lgr-4); color: var(--lgr-3); font-weight: 600; }
+/* In the lender column a new tranche's chip sits where the name would, on the
+   column's own inset; beside a lender it is the first thing on the meta line. */
+.lgr-lender > .lgr-prov { align-self: flex-start; }
+.lgr-lender-meta > .lgr-prov { height: 16px; padding: 0 5px; }
+
+/* A cell that moved from today's figure: the same corner tick as an edit,
+   on the other corner and in rust, so a cell can wear both. */
+.lgr-well[data-moved="true"]::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  top: 3px;
+  inset-inline-start: 3px;
+  width: 0;
+  height: 0;
+  border-top: 5px solid var(--warn);
+  border-inline-end: 5px solid transparent;
+  pointer-events: none;
+}
+
+/* The key: each mark with how many rows wear it, the count inside the chip.
+   A band of its own under the header, on the header's ground, ruled off from
+   the table by the same hairline. */
+.lgr-prov-key {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.lgr-prov-key > .lgr-prov { height: 20px; padding: 0 7px; gap: 4px; font-size: 11px; }
+.lgr-prov-key > .lgr-prov > b { font-weight: 800; font-variant-numeric: tabular-nums; }
+/* THE PAID-OFF BLOCK. Opens like the guarantees (a band of the page, then a
+   heading on the same cool ground), and its rows are lower and quieter than
+   the mix's: they are a record, not fields. Read-only, and out of every total. */
+.lgr-gone-head > td {
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid #dfe5ec;
+  background: #f2f5f8;
+  vertical-align: middle;
+}
+.lgr-gone-head .lgr-count { margin-inline-start: 2px; }
+.lgr-gone-head .lgr-gone-sum {
+  padding-inline: 9px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #3f4b60;
+}
+.lgr-gone > td {
+  height: 38px;
+  padding-block: 0;
+  border-bottom: 1px solid var(--line);
+  background: #fbfcfd;
+  vertical-align: middle;
+}
+.lgr-gone > td:first-child { padding-inline-start: 14px; }
+.lgr-gone-fam {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--ui);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--lgr-3);
+}
+.lgr-gone-fam .lgr-fam-ico { color: var(--fam); opacity: 0.7; }
+.lgr-gone-t {
+  font-family: var(--ui);
+  font-size: 12px;
+  color: var(--lgr-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+td.lgr-gone-t { padding-inline: 9px; }
+.lgr-gone-track {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-inline-end: 5px;
+  border-radius: 2px;
+  vertical-align: 1px;
+  opacity: 0.75;
+}
+.lgr-gone-n {
+  padding-inline: 9px;
+  font-family: var(--num);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--lgr-3);
+}
+.lgr-gone .lgr-gone-fig {
+  padding-inline: 9px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--lgr-3);
+  text-decoration: line-through;
+  text-decoration-color: var(--lgr-4);
+  text-decoration-thickness: 1px;
+}

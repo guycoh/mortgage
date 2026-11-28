@@ -2028,6 +2028,7 @@ export default function Simulator({
                 // the client owes today. Allocation by percentage is a thing you
                 // do to a proposal, so both gates read off the one flag.
                 isBase={isPrimaryMix}
+                master={master?.loans ?? null}
                 target={activeMix?.target_amount ?? null}
                 onTarget={setTarget}
                 onChange={setLoans}
