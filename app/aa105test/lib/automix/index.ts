@@ -28,6 +28,9 @@
 import { owedOnly, foldMasterRow, isIndexedPath, type ImportedLoan } from "@/app/aa102test/lib/credit";
 // The mark on every tranche this engine writes; the ledger reads it back (lib/provenance).
 import { AUTOMIX_SOURCE } from "@/app/aa102test/lib/provenance";
+
+/** A tranche this engine wrote for all-purpose money: its purpose says so (its סוג follows the debts it replaced). */
+const isFreshAp = (r: ImportedLoan) => r.source_type === AUTOMIX_SOURCE && r.purpose === "refi_any";
 import { priceLoan, type Econ } from "@/app/aa102test/lib/price";
 import { addMonths, parseDate, startOfToday, toIso } from "@/app/aa102test/lib/dates";
 import { lenderOf } from "@/app/aa102test/lib/lenders";
@@ -533,7 +536,21 @@ function pricingFor(
     const shift = rate - p.rate;
     return { rate, anchor: p.anchor, margin: p.margin === null ? null : p.margin + shift };
   };
-  const ceiling = m.boi.rate + FAIR_CREDIT_SPREAD;
+  // TODAY'S ANCHORS (input.anchorsToday). A variable tranche keeps the spread
+  // the engine priced over its own anchor and sits on today's instead: the rate
+  // moves by exactly the gap. Prime also sets the Fair Credit ceiling (BoI rate
+  // = prime − 1.5), which the non-bank ladder is capped at below.
+  const today = input.anchorsToday ?? {};
+  const todayOf = (track: TrackKey): number | null => {
+    const a = track === "prime" ? today.prime : track === "mlz" ? today.mlz : track === "mz" ? today.mz : undefined;
+    return typeof a === "number" && Number.isFinite(a) ? a : null;
+  };
+  const onToday = (track: TrackKey, p: { rate: number; anchor: number | null; margin: number | null }) => {
+    const a = todayOf(track);
+    return a === null || p.anchor === null ? p : { rate: p.rate + (a - p.anchor), anchor: a, margin: p.margin };
+  };
+  const prime = todayOf("prime") ?? m.boi.prime;
+  const ceiling = (todayOf("prime") !== null ? prime - 1.5 : m.boi.rate) + FAIR_CREDIT_SPREAD;
   const out: Pricing = {
     tier,
     rate(track, years, segment) {
@@ -548,19 +565,28 @@ function pricingFor(
           return r;
         };
         if (track === "prime") {
-          const rate = within(m.boi.prime + g.primeMargin + add, false);
-          return { rate, anchor: m.boi.prime, margin: rate - m.boi.prime };
+          const rate = within(prime + g.primeMargin + add, false);
+          return { rate, anchor: prime, margin: rate - prime };
         }
         if (track === "kz") return { rate: within(g.kzRate + add, true), anchor: null, margin: null };
       }
-      return bankRate(track, years, segment);
+      return onToday(track, bankRate(track, years, segment));
     },
   };
   return out;
 }
 
-/** A new tranche as a board row. */
-function trancheRow(track: TrackKey, years: number, segment: Segment, amount: number, price: { rate: number; anchor: number | null; margin: number | null }, id: string): ImportedLoan {
+/**
+ * A new tranche as a board row.
+ *
+ * `group` is its סוג on the board, which follows the debts it replaces as the
+ * client's documents list them (owner, 2026-11-28): all-purpose money that
+ * refinances a משכנתא לכל מטרה is a משכנתא, as the master shows that debt.
+ * It used to be הלוואה for every all-purpose tranche, which filed a home-secured
+ * loan in the consumer-loans section. The segment is read off the purpose
+ * (refi_any), never off the סוג — see isFreshAp.
+ */
+function trancheRow(track: TrackKey, years: number, segment: Segment, amount: number, price: { rate: number; anchor: number | null; margin: number | null }, id: string, group: "mortgage" | "loan" = segment === "allPurpose" ? "loan" : "mortgage"): ImportedLoan {
   const bond = track === "mlz" || track === "mz";
   const end = toIso(addMonths(startOfToday(), years * 12));
   return {
@@ -573,7 +599,7 @@ function trancheRow(track: TrackKey, years: number, segment: Segment, amount: nu
     amortization_schedule_id: 1,
     grace_type_id: 1,
     grace_months: 0,
-    group: segment === "allPurpose" ? "loan" : "mortgage",
+    group,
     purpose: segment === "allPurpose" ? "refi_any" : "refi_housing",
     anchor: bond || track === "prime" ? round2(price.anchor ?? 0) : null,
     anchor_margin: price.margin === null ? null : round2(price.margin),
@@ -599,6 +625,12 @@ function columnsFor(pr: Pricing, input: AutoMixInput, f: Forecast, maxYears: num
       if (segment === "allPurpose" && track !== "prime" && track !== "klz" && !(pr.tier.tier === "nonbank" && track === "kz")) continue;
       const top = segment === "allPurpose" ? apYears : maxYears;
       for (let y = MIN_YEARS[track]; y <= top; y++) {
+        // A variable track resets every RESET_MONTHS, and its term is a whole
+        // number of those periods: 59 of 66 variable parts in the 48 real
+        // letters are exact multiples, the rest within a few payments of one
+        // (owner, 2026-11-28: "252 has to divide in 60"). No lender writes a
+        // 21-year loan on a 5-year reset, so the menu does not offer one.
+        if ((track === "mz" || track === "mlz") && (y * 12) % RESET_MONTHS !== 0) continue;
         const price = pr.rate(track, y, segment);
         const row = trancheRow(track, y, segment, PROBE, price, `probe-${track}-${segment}-${y}`);
         const p = priceRow(row, input.inflation, f, input.discountRate);
@@ -801,6 +833,13 @@ type Ctx = {
    * and is priced at the system average; a bank the advisor picked is its own.
    */
   priceBank: BankId;
+  /**
+   * The lender a new tranche is written under (its גוף מימון): the bank whose
+   * prices it carries, in the wording the client's own rows use for that bank
+   * (an internal refinance at מזרחי טפחות is "מזרחי טפחות", as the kept rows
+   * beside it say). Null when no one lender is decided ("system" pricing).
+   */
+  newLender: string | null;
   /** The single bank that holds the mortgage today, when there is one (BankId). */
   incumbent: BankId | null;
   /**
@@ -875,6 +914,12 @@ function rowsOf(ctx: Ctx, plan: Plan): { rows: ImportedLoan[]; tranches: NewTran
       .filter((p) => p.c.segment === seg)
       .sort((x, y) => TRACKS.indexOf(x.c.track) - TRACKS.indexOf(y.c.track));
     if (!parts.length) continue;
+    // Its סוג as the documents list the debts it replaces: housing money is a
+    // משכנתא; all-purpose money is a משכנתא if any debt it replaces was one,
+    // and a הלוואה only when it consolidates consumer loans alone.
+    const replaced = ctx.debts.filter((d) => refi.has(d.id) && d.segment === seg);
+    const family: "mortgage" | "loan" =
+      seg === "housing" || !replaced.length || replaced.some((d) => d.group === "mortgage") ? "mortgage" : "loan";
     // Every tranche but one is rounded DOWN to ₪1,000 and the remainder goes to
     // the tranche with the lowest payment per shekel — so rounding can only
     // lower the month-one payment the solver promised, never raise it.
@@ -944,7 +989,9 @@ function rowsOf(ctx: Ctx, plan: Plan): { rows: ImportedLoan[]; tranches: NewTran
     for (const p of parts) {
       const a = amt.get(p.c.key)!;
       if (a <= 0) continue;
-      const row = trancheRow(p.c.track, p.c.years, seg, a, p.c.price, `new-${++n}`);
+      const row = trancheRow(p.c.track, p.c.years, seg, a, p.c.price, `new-${++n}`, family);
+      // Written under the bank that prices it, on a bank structure (see newLender).
+      if (isBankVariant(ctx.variant) && ctx.newLender) row.source_bank = ctx.newLender;
       rows.push(row);
       const tm = typedRow(row, ctx.input.inflation).monthly;
       tranches.push({ track: p.c.track, segment: seg, amount: a, years: p.c.years, rate: Number(row.rate), monthly: tm });
@@ -983,8 +1030,8 @@ function checksOf(ctx: Ctx, rows: ImportedLoan[], plan: Plan, metrics: MixMetric
   const out: Check[] = [];
   const owed = owedOnly(rows);
   const fresh = owed.filter((r) => r.source_type === AUTOMIX_SOURCE);
-  const freshH = fresh.filter((r) => r.group !== "loan");
-  const freshAp = fresh.filter((r) => r.group === "loan");
+  const freshH = fresh.filter((r) => !isFreshAp(r));
+  const freshAp = fresh.filter(isFreshAp);
   const amt = (rs: ImportedLoan[]) => sum(rs.map((r) => Number(r.amount) || 0));
   const fixedOf = (rs: ImportedLoan[]) => amt(rs.filter((r) => isFixedPath(Number(r.path_id))));
   const nonbankLaw = ctx.pricing.tier.tier === "nonbank";
@@ -1066,7 +1113,7 @@ function checksOf(ctx: Ctx, rows: ImportedLoan[], plan: Plan, metrics: MixMetric
     });
   }
   if (ctx.propertyValue && !nonbankLaw) {
-    const housing = amt(owed.filter((r) => r.group !== "loan"));
+    const housing = amt(owed.filter((r) => (r.source_type === AUTOMIX_SOURCE ? !isFreshAp(r) : r.group !== "loan")));
     const total = amt(secured);
     out.push({ label: "שיעור מימון, דיור", ok: housing / ctx.propertyValue <= LTV_MAX[ctx.input.profile.propertyType] + 0.005, value: pct(housing / ctx.propertyValue), rule: `${RULE.ltv} עד ${pct(LTV_MAX[ctx.input.profile.propertyType])} (${ctx.valueSource})` });
     if (freshAp.length) {
@@ -3344,7 +3391,7 @@ function bandBreakEven(ctx: Ctx, refBook: Book, book: Book, rows: ImportedLoan[]
   const banded = moved.filter((d) => d.feeBand && d.fee > 0);
   if (!banded.length) return null;
   const per = (seg: Segment) => {
-    const fresh = owedOnly(rows).filter((r) => r.source_type === AUTOMIX_SOURCE && (r.group === "loan" ? "allPurpose" : "housing") === seg);
+    const fresh = owedOnly(rows).filter((r) => r.source_type === AUTOMIX_SOURCE && (isFreshAp(r) ? "allPurpose" : "housing") === seg);
     const N = sum(fresh.map((r) => Number(r.amount) || 0));
     const pay: number[] = [];
     const bal: number[] = [];
@@ -5403,6 +5450,12 @@ function prepare(
   //    bank's difference on top counted it twice);
   //  - a move to another bank: the system average.
   const priceBank: BankId = target ?? (tier.tier !== "nonbank" && variant === "bank" && incumbent ? incumbent : "system");
+  const newLender =
+    priceBank === "system"
+      ? null
+      : (mortgages.find((d) => BANK_WORDS[priceBank]?.test(d.lender))?.row.source_bank ??
+        BANKS.find((b) => b.id === priceBank)?.label ??
+        null);
   const priceExtra: Partial<Record<TrackKey, number>> = {};
   let priceBasis: Ctx["priceBasis"] = target ? "picked" : "system";
   if (!target && variant === "bank" && incumbent && tier.tier === "bank") {
@@ -5546,6 +5599,7 @@ function prepare(
     collateral,
     moveWhole,
     priceBank,
+    newLender,
     incumbent,
     priceBasis,
     priceExtra,
@@ -5711,6 +5765,7 @@ function buildIn(input: AutoMixInput): AutoMixResult {
   const lead = overrideCaveat(ctx, blocks);
   if (lead) for (const p of proposals) p.caveats.unshift(lead);
   const recommended = recommendationOf(ctx, proposals);
+  const mostSaving = mostSavingOf(ctx, proposals, recommended);
 
   const rate = (t: TrackKey, y: number) => round2(pricing.rate(t, Math.min(y, maxYears), "housing").rate);
   const asOf = input.market.levelPeriod;
@@ -5737,6 +5792,7 @@ function buildIn(input: AutoMixInput): AutoMixResult {
     findings: findingsOf(ctx, input.analysis),
     proposals,
     recommended,
+    mostSaving,
     pricing: {
       asOf,
       bank: ctx.priceBank,
@@ -5775,6 +5831,29 @@ function recommendationOf(ctx: Ctx, proposals: Proposal[]): GoalId | null {
   const typed = ctx.input.profile.budget;
   if (typed && typed > 0 && typed < ctx.ref.monthly - 0.5) for (const g of ["balanced", "payment"] as GoalId[]) if (offered(g)) return g;
   return null;
+}
+
+/**
+ * The offer that saves the most, when it is not the recommendation and saves
+ * materially more than it: a second badge on the sheet ("הכי חוסך"), so a
+ * mix that pays for a much larger saving with a higher payment is shown as the
+ * good option it is beside the recommended one (owner, 2026-11-28: מאוזן is
+ * recommended at ₪23,206 of saving while קיצור שנים saves ₪215,438 and ends
+ * 1.5 years sooner for ₪621 a month more; "מאוזן is also okay but קיצור שנים
+ * is also good"). Same bar as the recommendation: offered, no dearer than the
+ * reference in the forecast, within a budget the advisor typed.
+ */
+function mostSavingOf(ctx: Ctx, proposals: Proposal[], recommended: GoalId | null): GoalId | null {
+  const neutral = MATERIAL.neutral(ctx.ref.paid);
+  const typed = ctx.input.profile.budget;
+  const cap = typed && typed > 0 ? typed + 0.5 : Infinity;
+  const extra = (p: Proposal) => (p.stress[0] ? p.stress[0].totalPaid - p.stress[0].todayTotalPaid : 0);
+  const ok = proposals.filter((p) => p.status === "ok" && !p.sameAs && p.goal !== "payment" && extra(p) <= neutral && p.metrics.monthly <= cap);
+  const best = ok.reduce<Proposal | null>((b, p) => (!b || extra(p) < extra(b) ? p : b), null);
+  if (!best || best.goal === recommended) return null;
+  const rec = ok.find((p) => p.goal === recommended);
+  const margin = MATERIAL.cost(todayCostOf(ctx));
+  return !rec || extra(best) < extra(rec) - margin ? best.goal : null;
 }
 
 /** AutoMixResult.dueNow — the debt due now and the reference measured from it. */

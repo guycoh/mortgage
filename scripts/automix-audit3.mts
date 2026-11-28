@@ -195,7 +195,8 @@ function evalRow(l: ImportedLoan, inflation: number, discount: number): RowEval 
     months,
     path: Number(l.path_id),
     onProperty: l.group === "mortgage" || l.source_type === AUTOMIX,
-    housingLtv: l.group !== "loan",
+    // A fresh tranche's segment is its purpose; its סוג follows the debts it replaced.
+    housingLtv: l.source_type === AUTOMIX ? l.purpose !== "refi_any" : l.group !== "loan",
     typedMonthly: t.monthly,
     typedPaid: t.totalPaid,
     typedInterest: t.totalInterest,

@@ -121,6 +121,15 @@ export type AutoMixInput = {
    */
   analysis?: Analysis | null;
   /**
+   * Today's published anchors (/api/simulator/anchors, the source עדכון עוגנים
+   * reads), for the variable tracks new money is written on: prime, and the
+   * 5-year unlinked (מל"צ) and linked (מ"צ) bond anchors. When given, every new
+   * tranche sits on today's anchor with the engine's own spread over it, so the
+   * mix is priced as of today and the tab needs no refresh after it is made.
+   * Absent (scripts, or the request failed), the engine's own market anchors.
+   */
+  anchorsToday?: { prime?: number; mlz?: number; mz?: number };
+  /**
    * Back-test and calibration only (scripts/automix-backtest.mts); the sheet
    * never sets it. Absent, every output is byte-identical to the engine without
    * the field (scripts/automix-check.mts holds that with its golden copies).
@@ -434,6 +443,11 @@ export type AutoMixResult = {
   findings: Finding[];
   proposals: Proposal[];
   recommended: GoalId | null;
+  /**
+   * The offer that saves the most, when it is not `recommended` and saves materially
+   * more than it (index.ts mostSavingOf): the sheet's second badge, "הכי חוסך".
+   */
+  mostSaving?: GoalId | null;
   /** The market the new money was priced on — shown as provenance. */
   pricing: {
     asOf: string;

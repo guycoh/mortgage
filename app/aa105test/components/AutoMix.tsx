@@ -21,12 +21,16 @@ import { CaretDown, Plus, Warning, X } from "@phosphor-icons/react";
 import Btn from "@/app/aa102test/components/Btn";
 import Select from "@/app/aa102test/components/Select";
 import { TRACK_HEX, type ImportedLoan } from "@/app/aa102test/lib/credit";
+import { AUTOMIX_SOURCE } from "@/app/aa102test/lib/provenance";
 import type { Analysis } from "@/app/aa102test/lib/analysis";
 import type { Forecast } from "@/app/aa102test/lib/forecast";
 import { readProfile } from "@/app/aa102test/lib/profile-cache";
 import type { AbilityProfile } from "@/app/api/simulator/ability-profile/route";
 import { BANKS, TRACK_PATH, TRACK_SHORT, type BankId, type MarketSnapshot, type TrackKey } from "@/app/aa107test/lib/market";
 import fallback from "@/app/aa107test/lib/market-snapshot.json";
+import { lenderOf } from "@/app/aa102test/lib/lenders";
+import { BANK_RULES } from "@/lib/anchors/registry";
+import type { AnchorResponse, AnchorResultRow } from "@/lib/anchors/types";
 import type { SolveReply, SolveRequest } from "./automix.worker";
 import { DEFAULT_PROFILE, type AutoMixInput, type AutoMixResult, type ClientProfile, type DebtMove, type GoalId, type MixMetrics, type PricingTier, type Proposal } from "../lib/automix/types";
 import "../automix.css";
@@ -251,6 +255,9 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
   const reduce = useReducedMotion();
   const [market, setMarket] = useState<MarketSnapshot>(fallback as unknown as MarketSnapshot);
   const [marketReady, setMarketReady] = useState(false);
+  /** Today's anchors for new money (null while the request is out); see the effect below. */
+  const [anchorsToday, setAnchorsToday] = useState<AutoMixInput["anchorsToday"] | null>(null);
+  const [anchorMeta, setAnchorMeta] = useState<Partial<Record<"prime" | "mlz" | "mz", AnchorResultRow>>>({});
   const [profile, setProfile] = useState<ClientProfile>(() => {
     let bank: BankId = "system";
     try {
@@ -355,12 +362,55 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
     };
   }, []);
 
+  // TODAY'S ANCHORS, from the source עדכון עוגנים reads, before anything is
+  // solved: the mix is priced as of today, and its tab already carries today's
+  // anchors (owner, 2026-11-28). One question for the three tracks new money is
+  // written on. A 5-year bond anchor is a published family, the same at every
+  // bank with a rule on record, so the client's own lender is asked when it has
+  // one, else a bank that does; a value is taken only from the family the
+  // engine's spread is measured over. Failing or slow (3 s), the engine's own
+  // market anchors stand, as before.
+  useEffect(() => {
+    let alive = true;
+    const own = master.find((l) => !l.is_guarantor && l.group !== "loan" && l.source_bank);
+    const name = own ? lenderOf(own.source_bank).name : "";
+    const bank = BANK_RULES[name] ? name : "הפועלים";
+    const WANT = { prime: "prime", mlz: "bond_unlinked", mz: "bond_linked" } as const;
+    fetch("/api/simulator/anchors", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        rows: (["prime", "mlz", "mz"] as const).map((t) => ({ rowId: t, bank, pathId: TRACK_PATH[t], resetMonths: t === "prime" ? null : 60 })),
+      }),
+    })
+      .then((r) => (r.ok ? (r.json() as Promise<AnchorResponse>) : null))
+      .then((d) => {
+        if (!alive) return;
+        const out: NonNullable<AutoMixInput["anchorsToday"]> = {};
+        const meta: Partial<Record<"prime" | "mlz" | "mz", AnchorResultRow>> = {};
+        for (const r of d?.rows ?? []) {
+          const t = r.rowId as keyof typeof WANT;
+          if (!(t in WANT) || r.status !== "RESOLVED" || typeof r.anchor !== "number" || r.family !== WANT[t]) continue;
+          out[t] = r.anchor;
+          meta[t] = r;
+        }
+        setAnchorMeta(meta);
+        setAnchorsToday(out);
+      })
+      .catch(() => alive && setAnchorsToday({}));
+    const t = window.setTimeout(() => alive && setAnchorsToday((x) => x ?? {}), 3000);
+    return () => {
+      alive = false;
+      window.clearTimeout(t);
+    };
+  }, [master]);
+
   // Solve after the frame that shows the sheet, and after a pause in typing.
   useEffect(() => {
-    if (!marketReady) return;
+    if (!marketReady || anchorsToday === null) return;
     setBusy(true);
     const id = ++seq.current;
-    const input: AutoMixInput = { master, market, forecast, forecastOn, inflation, discountRate, profile, analysis };
+    const input: AutoMixInput = { master, market, forecast, forecastOn, inflation, discountRate, profile, analysis, anchorsToday };
     const settle = (reply: SolveReply) => {
       if (reply.id !== seq.current) return; // answered an older question
       if (reply.result) {
@@ -398,7 +448,7 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
     return () => window.clearTimeout(t);
     // `result` only chooses the delay; it must not re-run the solve.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [master, market, marketReady, forecast, forecastOn, inflation, discountRate, profile, analysis]);
+  }, [master, market, marketReady, anchorsToday, forecast, forecastOn, inflation, discountRate, profile, analysis]);
 
   const set = <K extends keyof ClientProfile>(k: K, v: ClientProfile[K]) => setProfile((p) => ({ ...p, [k]: v }));
 
@@ -489,7 +539,16 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
   const charged = leaving.filter((m) => m.fee > 0);
   const allEstimated = charged.length > 0 && charged.every((m) => m.feeEstimated);
 
-  const create = (ps: Proposal[]) => onApply(ps.map((p) => ({ rows: p.rows, name: p.label, target: p.target })));
+  // A new tranche on today's anchor carries where that anchor came from, as a
+  // row עדכון עוגנים has refreshed does: its date and family, so the tab says
+  // "נכון ל־" and a press of the button finds it already current.
+  const stamp = (r: ImportedLoan): ImportedLoan => {
+    const t = (Object.keys(TRACK_PATH) as TrackKey[]).find((k) => TRACK_PATH[k] === Number(r.path_id));
+    const a = t === "prime" || t === "mlz" || t === "mz" ? anchorMeta[t] : undefined;
+    if (r.source_type !== AUTOMIX_SOURCE || !a || typeof a.anchor !== "number" || Math.abs(Number(r.anchor) - a.anchor) > 0.005) return r;
+    return { ...r, anchor_asof: a.effectiveAt, anchor_source: a.familyLabel, anchor_family: a.family, anchor_verified: a.verified, anchor_stale: a.stale, anchor_cadence: a.cadence };
+  };
+  const create = (ps: Proposal[]) => onApply(ps.map((p) => ({ rows: p.rows.map(stamp), name: p.label, target: p.target })));
 
   const body = (
     <div className="am-scrim lgr-vars" dir="rtl" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
@@ -773,6 +832,11 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
                           <b>
                             {p.label}
                             {result.recommended === p.goal && ok && <em>מומלץ</em>}
+                            {result.mostSaving === p.goal && ok && (
+                              <em className="am-most" title="החוסך הגדול ביותר מבין התמהילים שאינם עולים יותר מהיום">
+                                הכי חוסך
+                              </em>
+                            )}
                           </b>
                           {ok && <span>{also.length ? `${p.tagline} (זהה גם ל${also.join(" ול")})` : p.tagline}</span>}
                         </span>
