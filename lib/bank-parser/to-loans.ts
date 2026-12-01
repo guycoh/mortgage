@@ -19,6 +19,7 @@ import type { BankStatement, BankTranche, FxCurrency } from "./types";
 import { PURPOSE_LABEL } from "./purpose";
 import { purposeFrom, type PurposeId } from "@/app/aa102test/lib/purposes";
 import { monthlyBasis } from "@/app/aa102test/lib/credit";
+import { GRANT_TYPE } from "@/app/aa102test/lib/price";
 
 /**
  * Which canonical track this tranche is.
@@ -218,7 +219,9 @@ function toRow(t: BankTranche, mixId: string, st: BankStatement): ImportedLoan {
     group: "mortgage",
     is_guarantor: false,
     source_bank: st.bankLabel,
-    source_type: "משכנתה",
+    // A מענק מותנה says so here, where it is saved: the board prices it at
+    // nothing and the optimizer keeps it (isGrant in app/aa102test/lib/price).
+    source_type: t.grant ? GRANT_TYPE : "משכנתה",
     source_track: t.rawTrack || trackLabelOf(t),
     // The lender's own wording, not the normalised label: on the board an
     // advisor is reading against the letter in front of them, and "רכישת דירה

@@ -31,7 +31,7 @@ import { AUTOMIX_SOURCE } from "@/app/aa102test/lib/provenance";
 
 /** A tranche this engine wrote for all-purpose money: its purpose says so (its סוג follows the debts it replaced). */
 const isFreshAp = (r: ImportedLoan) => r.source_type === AUTOMIX_SOURCE && r.purpose === "refi_any";
-import { priceLoan, type Econ } from "@/app/aa102test/lib/price";
+import { priceLoan, isGrant, type Econ } from "@/app/aa102test/lib/price";
 import { addMonths, parseDate, startOfToday, toIso } from "@/app/aa102test/lib/dates";
 import { lenderOf } from "@/app/aa102test/lib/lenders";
 import { FREQ_FIXED, FREQ_PRIME, freqLabel } from "@/lib/rate-frequency";
@@ -747,7 +747,8 @@ function debtsOf(master: ImportedLoan[], input: AutoMixInput, f: Forecast, skipp
     const zak = !!l.source_eligibility;
     const sched = Number(l.amortization_schedule_id) || 1;
     let lock: string | null = null;
-    if (zak) lock = "הלוואת זכאות, בריבית מסובסדת בחוק וללא עמלת פירעון, ומחזור מבטל את הזכאות";
+    if (isGrant(l)) lock = "מענק מותנה, ללא החזר חודשי, שנמחל בתום התקופה כל עוד תנאיו מתקיימים, ופירעונו מוותר על המענק";
+    else if (zak) lock = "הלוואת זכאות, בריבית מסובסדת בחוק וללא עמלת פירעון, ומחזור מבטל את הזכאות";
     else if (!(Number(l.rate) > 0) && !(Number(l.source_monthly) > 0)) lock = "הריבית וההחזר לא דווחו, ואין על מה לבסס החלטה";
     else if (!(Number(l.rate) > 0)) lock = "הריבית לא דווחה בדוח, ולכן נשארת עד שתתקבל";
     // Fees: by the fee order on anything secured by a home; consumer loans are not estimated.

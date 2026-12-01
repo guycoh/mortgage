@@ -71,6 +71,13 @@ export interface BankTranche {
    */
   fundingSource: string;
   funding: FundingKind;
+  /**
+   * True when the letter says the tranche is a מענק מותנה: state money with no
+   * monthly payment, forgiven at its end date while its conditions hold (Poalim
+   * prints it as סוג הלוואה, beside "בנק"). Not a debt the client repays, so the
+   * board prices it at nothing and the optimizer never moves it.
+   */
+  grant?: boolean;
 
   /* ---- money */
   /** יתרת קרן — principal outstanding, before linkage. */

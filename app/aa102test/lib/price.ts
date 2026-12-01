@@ -411,8 +411,43 @@ function forecastSchedule(l: Extra, f: Forecast): PricedLoan {
  */
 export const todayPayment = (res: PricedLoan, payment: number = res.monthlyPayment) => payment / (res.index[0] || 1);
 
+/**
+ * The row is a מענק מותנה: state money with no monthly payment, forgiven at its
+ * end date while its conditions hold. The import writes it into source_type —
+ * a saved column — so the mark survives a save and a reload with no migration.
+ */
+export const GRANT_TYPE = "מענק מותנה";
+export const isGrant = (l: { source_type?: string | null }) => (l.source_type ?? "").includes(GRANT_TYPE);
+
+/**
+ * A grant's schedule: nothing paid, no interest, the balance standing until the
+ * end date and gone there. Priced as the 2% CPI-linked loan its terms describe,
+ * the one on file (לוי, Hapoalim 25/11/2026) read ₪4,853 a month against a
+ * printed 0.00, and the optimizer offered to repay it.
+ */
+function grantSchedule(loan: Loan): PricedLoan {
+  const n = Math.max(0, Math.round(Number(loan.months) || 0));
+  const P = Number(loan.amount) || 0;
+  const schedule: ScheduleRow[] = [];
+  for (let m = 1; m <= n; m++)
+    schedule.push({ month: m, payment: 0, principal: 0, interest: 0, openingBalance: P, closingBalance: m === n ? 0 : P });
+  return {
+    amortization_schedule_id: Number(loan.amortization_schedule_id) || 1,
+    monthlyPayment: 0,
+    maxMonthlyPayment: 0,
+    totalPrincipal: 0,
+    totalInterest: 0,
+    totalPaid: 0,
+    isIndexed: false,
+    schedule,
+    rates: schedule.map(() => 0),
+    index: schedule.map(() => 1),
+  };
+}
+
 /** Price one row under the board's assumptions. */
 export function priceLoan(loan: Loan, assume: Assume): PricedLoan {
+  if (isGrant(loan as { source_type?: string })) return grantSchedule(loan);
   const econ = asEcon(assume);
   if (econ.forecast) return forecastSchedule(loan as Extra, econ.forecast);
   const res = calculateLoan(loan, econ.inflation);

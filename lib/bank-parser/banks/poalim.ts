@@ -418,6 +418,7 @@ export function parsePoalim(pages: RawPage[], dataPages: number[]): BankStatemen
       start: field(grid, L.start),
       first: field(grid, L.first),
       end: field(grid, L.end),
+      kind: field(grid, L.kind),
       amort: field(grid, L.amort),
       rateType: field(grid, L.rateType),
       basis: field(grid, L.basis),
@@ -452,6 +453,10 @@ export function parsePoalim(pages: RawPage[], dataPages: number[]): BankStatemen
         purposeKind: classifyPurpose(g.purpose[c]),
         fundingSource: "",
         funding: "unknown",
+        // סוג הלוואה reads "בנק" on every ordinary part. "מענק מותנה" (לוי,
+        // 25/11/2026: ₪71,832, monthly 0.00) is state money forgiven at its end
+        // date; priced as a loan it put ₪4,853 a month on the board.
+        grant: /מענק/.test(g.kind[c] ?? ""),
         principal: null,
         indexation: null,
         accruedInterest: null,

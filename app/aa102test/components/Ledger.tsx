@@ -36,7 +36,7 @@ import {
 } from "@phosphor-icons/react";
 import { schedules } from "@/app/data/amortization_schedules";
 import type { LoanPath } from "@/app/data/hooks/useLoanPaths";
-import { anchorReading, asEcon, priceLoan, todayPayment, type Assume } from "../lib/price";
+import { anchorReading, asEcon, isGrant, priceLoan, todayPayment, type Assume } from "../lib/price";
 import Select from "./Select";
 import DateField from "./DateField";
 import { BankIcon } from "./bankIcons";
@@ -1493,6 +1493,11 @@ export default function Ledger({
                               {loan.source_eligibility && (
                                 <span className="lgr-note" title="הלוואת זכאות — כספי המדינה">
                                   זכאות
+                                </span>
+                              )}
+                              {isGrant(loan) && (
+                                <span className="lgr-note" title="מענק מותנה: ללא החזר חודשי, נמחל בתום התקופה כל עוד תנאיו מתקיימים. לא נכלל בהחזר ובעלויות, ותמהיל אופטימלי לא ממחזר אותו.">
+                                  מענק
                                 </span>
                               )}
                             </div>

@@ -20,7 +20,7 @@
 //               forecast's own paths it reproduces priceLoan to the agora
 //               (scripts/automix-check.mts proves it on every row).
 
-import { priceLoan, ratePath, intervalOf, firstResetOf, todayPayment, type Econ } from "@/app/aa102test/lib/price";
+import { priceLoan, ratePath, intervalOf, firstResetOf, todayPayment, isGrant, type Econ } from "@/app/aa102test/lib/price";
 import { indexFactor, inflationAt, nominalAt, type Forecast } from "@/app/aa102test/lib/forecast";
 import { boardMonthly, type ImportedLoan } from "@/app/aa102test/lib/credit";
 import history from "./history.json";
@@ -117,6 +117,8 @@ type Extra = ImportedLoan & { reset_fresh?: boolean };
 export function scheduleOn(l: ImportedLoan, rates: number[], factors: number[]): Sched {
   const n = Math.max(0, Math.round(Number(l.months) || 0));
   const P = Number(l.amount) || 0;
+  // A מענק מותנה pays nothing in any economy (priceLoan's grantSchedule).
+  if (isGrant(l)) return { pay: Array(n).fill(0), bal: Array.from({ length: n }, (_, k) => (k === n - 1 ? 0 : P)), totalPaid: 0, totalInterest: 0 };
   const sched = Number(l.amortization_schedule_id) || 1;
   const legacyType = l.grace_type_id ?? 1;
   const legacyMonths = Math.max(Math.floor(l.grace_months ?? 0), 0);
