@@ -360,11 +360,18 @@ export function solveOnce(debtsIn: SolverDebt[], cols: Column[], s: Spec, relaxe
  * improves it by local search, and the check script measures the gap to brute
  * force.
  */
-export const NODE_CAP = 1500;
+/**
+ * Search effort (study 2026-12-02): scales the node caps, the rounds of the
+ * neighbourhood search and its radius, and adds pair flips of debt decisions.
+ * The owner allows the time when it buys a better answer.
+ */
+const ENV_EFFORT = typeof process !== "undefined" ? Number(process.env?.AUTOMIX_EFFORT) : NaN;
+export const EFFORT = Number.isFinite(ENV_EFFORT) && ENV_EFFORT > 0 ? ENV_EFFORT : 1;
+export const NODE_CAP = Math.round(1500 * EFFORT);
 /** Slack on the whole-property share rows, ₪ (see fix_all). */
 export const SHARE_SLACK = 100;
 /** The opening solve's cap (solveTerms): enough for a normal file, short of proving a hard one has no point. */
-export const FIRST_CAP = 500;
+export const FIRST_CAP = Math.round(500 * EFFORT);
 
 function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed: boolean, oneTerm: boolean, cap: number): Plan {
   // A deadline binds new money too: no column may end after it.
@@ -839,7 +846,7 @@ export function termsOf(plan: Plan, cols: Column[]): Record<string, number> {
   return out;
 }
 
-export function solveTerms(debtsIn: SolverDebt[], cols: Column[], s: Spec, seeds: Seed[] = [], startIn?: Plan, rounds = 6): Plan {
+export function solveTerms(debtsIn: SolverDebt[], cols: Column[], s: Spec, seeds: Seed[] = [], startIn?: Plan, rounds = Math.round(6 * EFFORT)): Plan {
   const debts = canonical(debtsIn);
   // A start on columns outside this search's grid is no start (a מאוזן probe
   // solved on the whole grid handed to a box restricted to the anchors' terms:
@@ -931,12 +938,13 @@ export function solveTerms(debtsIn: SolverDebt[], cols: Column[], s: Spec, seeds
   const neighbourhood = (p: Plan) => {
     const used = termsIn(p);
     const mixYears = new Set<number>();
-    for (const ys of Array.from(used.values())) for (const y of Array.from(ys)) for (let k = -3; k <= 3; k++) mixYears.add(y + k);
+    const R = EFFORT > 1 ? 6 : 3;
+    for (const ys of Array.from(used.values())) for (const y of Array.from(ys)) for (let k = -R; k <= R; k++) mixYears.add(y + k);
     const keep = new Set<string>();
     for (const f of families) {
       const ys = yearsOf.get(f)!;
       const pickIdx = new Set<number>();
-      if (used.has(f)) for (const y of Array.from(used.get(f)!)) for (let k = -3; k <= 3; k++) pickIdx.add(ys.indexOf(y) + k);
+      if (used.has(f)) for (const y of Array.from(used.get(f)!)) for (let k = -R; k <= R; k++) pickIdx.add(ys.indexOf(y) + k);
       else {
         for (let i = 0; i < ys.length; i += 5) pickIdx.add(i);
         pickIdx.add(ys.length - 1);
@@ -981,6 +989,18 @@ export function solveTerms(debtsIn: SolverDebt[], cols: Column[], s: Spec, seeds
         changed = true;
       }
     }
+    // 3b) (effort > 1) two groups at once, terms held: a pair that only pays together (one frees the payment
+    // the other needs) is invisible to single flips.
+    if (EFFORT > 1)
+      for (let i = 0; i < groups.length; i++)
+        for (let j = i + 1; j < groups.length; j++) {
+          const flip = (z: string[], g: string[]) => (g.every((id) => z.includes(id)) ? z.filter((x) => !g.includes(x)) : Array.from(new Set([...z, ...g])));
+          const p = solveOnce(debts, fixedTerms(best), held(flip(flip(best.refinance, groups[i]), groups[j])));
+          if (better(p, best)) {
+            best = p;
+            changed = true;
+          }
+        }
     // 4) every term move in the neighbourhood at once, decisions held
     const nb = solveOnce(debts, neighbourhood(best), held(best.refinance), false, true, FIRST_CAP);
     if (better(nb, best) && single(nb)) {
