@@ -910,6 +910,37 @@ function looseMatch(a: ImportedLoan, b: ImportedLoan): boolean {
 }
 
 /**
+ * The borrowers a document names, order-free. A bank letter lists a couple in
+ * whatever order that file was opened in — Mizrahi prints one דיין file as
+ * "דיין יפה, דיין משה" and the next as "דיין משה, דיין יפה" — and compared as
+ * text the same couple read as two different people: the board asked "same
+ * household?" about a household's own second תיק and named the mix twice.
+ */
+export function borrowers(name: string | null | undefined): string[] {
+  return Array.from(
+    new Set(
+      String(name ?? "")
+        .split(/[,،·]/)
+        .map((s) => s.replace(/\s+/g, " ").trim())
+        .filter(Boolean)
+    )
+  ).sort();
+}
+
+/** The same people, in any order. */
+export function sameBorrowers(a: string | null | undefined, b: string | null | undefined): boolean {
+  const x = borrowers(a);
+  const y = borrowers(b);
+  return x.length > 0 && x.length === y.length && x.every((n, i) => n === y[i]);
+}
+
+/** At least one person in common — the same household. */
+export function shareBorrower(a: string | null | undefined, b: string | null | undefined): boolean {
+  const y = new Set(borrowers(b));
+  return borrowers(a).some((n) => y.has(n));
+}
+
+/**
  * Fold a further report's rows into the mix.
  *
  * A debt already on the board is marked shared rather than added again, and the

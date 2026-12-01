@@ -154,6 +154,19 @@ export function detectBank(pages: RawPage[]): Detection | null {
 }
 
 /**
+ * Does this file open a letter of `bank` — is its first page the page that
+ * lender's letter starts with? False for a lender with no such marker.
+ *
+ * Several PDFs dropped at once: a file that opens a letter is a new letter, a
+ * file that does not is the rest of the one before it (lib/bank-parser/assemble).
+ */
+export function opensLetter(pages: RawPage[], bank: BankId): boolean | null {
+  const rule = RULES.find((r) => r.bank === bank);
+  if (!rule?.docStart || !pages.length) return null;
+  return has(pageText(pages[0]), rule.docStart);
+}
+
+/**
  * Split a file into separate statements.
  *
  * One Leumi sample is two complete statements in one PDF — the four pages of fee

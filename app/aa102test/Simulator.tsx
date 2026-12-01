@@ -74,6 +74,8 @@ import {
   mergeReportLoans,
   owedOnly,
   perShekel,
+  sameBorrowers,
+  shareBorrower,
   type ImportedLoan,
   toLoanRow,
   type ImportSummary,
@@ -289,7 +291,11 @@ function SaveButton({
 function nameFor(mix: Mix, summary: ImportSummary, first: boolean, held: string[] = []): string {
   if (!mix.is_base || !summary.clientName) return mix.mix_name;
   if (first) return `משכנתא נוכחית · ${summary.clientName}`;
-  const names = Array.from(new Set([...held, summary.clientName].map((n) => n.replace(/\s+/g, " ").trim()).filter(Boolean)));
+  // One entry per household member set: a couple printed in the other order
+  // (Mizrahi's next תיק) is the same couple, not a second name on the mix.
+  const names: string[] = [];
+  for (const n of [...held, summary.clientName].map((x) => x.replace(/\s+/g, " ").trim()).filter(Boolean))
+    if (!names.some((m) => sameBorrowers(m, n))) names.push(n);
   if (names.length <= 1) return `משכנתא נוכחית · ${names[0] ?? summary.clientName}`;
   if (names.length === 2) return `משכנתא נוכחית · ${names[0]} + ${names[1]}`;
   return `משכנתא נוכחית · ${names[0]} ועוד ${names.length - 1}`;
@@ -1071,7 +1077,7 @@ export default function Simulator({
         (r) =>
           (r.clientId && summary.clientId
             ? r.clientId === summary.clientId
-            : norm(r.clientName) === norm(summary.clientName)) &&
+            : sameBorrowers(r.clientName, summary.clientName)) &&
           r.reportDate === summary.reportDate &&
           r.kind === summary.kind &&
           (summary.kind !== "bank" || !fileSet(r) || !fileSet(summary) || fileSet(r) === fileSet(summary))
@@ -1123,9 +1129,7 @@ export default function Simulator({
         const sameClient = reports.some(
           (r) =>
             (!!r.clientId && !!summary.clientId && r.clientId === summary.clientId) ||
-            (!!r.clientName &&
-              !!summary.clientName &&
-              norm(r.clientName) === norm(summary.clientName))
+            shareBorrower(r.clientName, summary.clientName)
         );
         if (!sameClient) {
           setAskMerge({
@@ -1221,6 +1225,33 @@ export default function Simulator({
     },
     [applyImport, activeForecast]
   );
+
+  /**
+   * Several documents from one drop arrive one after another, and each must
+   * meet the board as it stands after the one before: applyImport reads
+   * `reports` and `mixes` to decide "first or fold", "already loaded" and "same
+   * household?". Called back to back they would all read the board as it was
+   * before the drop — the second would replace the first instead of folding
+   * in. So they queue, and the next is taken only after the board has
+   * re-rendered with the last one, and never while the household question is
+   * open (its answer decides how the next one lands).
+   */
+  const importQueue = useRef<ImportSummary[]>([]);
+  const importing = useRef(false);
+  const [queued, setQueued] = useState(0);
+  const enqueueImport = useCallback((s: ImportSummary) => {
+    importQueue.current.push(s);
+    setQueued((n) => n + 1);
+  }, []);
+  useEffect(() => {
+    if (importing.current || askMerge || !importQueue.current.length) return;
+    importing.current = true;
+    const next = importQueue.current.shift()!;
+    importDocument(next).finally(() => {
+      importing.current = false;
+      setQueued((n) => n - 1);
+    });
+  }, [queued, askMerge, importDocument]);
 
   /** Start over: drop the reports and give the mix its blank rows back. */
   const clearImport = useCallback(() => {
@@ -1708,7 +1739,7 @@ export default function Simulator({
                     mixId={activeMixId}
                     reports={reports}
                     onBoard={loans}
-                    onImport={importDocument}
+                    onImport={enqueueImport}
                     onClear={() => setAskClear(true)}
                     // The three readings of the loaded document, on the
                     // document's own receipt. A credit report and a bank

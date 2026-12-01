@@ -30,14 +30,42 @@ import {
   WarningCircle,
   X,
 } from "@phosphor-icons/react";
-import { extractPages, parsePdfFile } from "@/lib/credit-parser/extract.client";
-import { detectBank, parseBankStatement } from "@/lib/bank-parser";
+import { extractPages, reportFromPages } from "@/lib/credit-parser/extract.client";
+import { isCreditReport } from "@/lib/credit-parser/detect";
+import { parseBankStatement } from "@/lib/bank-parser";
+import { assembleDrop, type PdfPart } from "@/lib/bank-parser/assemble";
 import { bankStatementToLoans } from "@/lib/bank-parser/to-loans";
 import { track } from "../lib/track.client";
 import { FAMILY, importReportToLoans, type ImportedLoan, type ImportSummary } from "../lib/credit";
 import Btn from "./Btn";
 import ResetKey from "./ResetKey";
 import { settle, snap } from "../lib/transitions";
+
+/**
+ * One PDF out of the pages a split letter was put together from, in the order
+ * the reader used them — so "the original" the advisor opens is the whole
+ * letter, not its first attachment. pdf-lib copies the pages as they are.
+ */
+async function stitch(
+  from: { part: number; page: number }[],
+  parts: { file: File }[],
+  name: string
+): Promise<File> {
+  const { PDFDocument } = await import("pdf-lib");
+  const out = await PDFDocument.create();
+  const open = new Map<number, Awaited<ReturnType<typeof PDFDocument.load>>>();
+  for (const { part, page } of from) {
+    let src = open.get(part);
+    if (!src) {
+      src = await PDFDocument.load(await parts[part].file.arrayBuffer(), { ignoreEncryption: true });
+      open.set(part, src);
+    }
+    const [copy] = await out.copyPages(src, [page - 1]);
+    out.addPage(copy);
+  }
+  const bytes = await out.save();
+  return new File([bytes as BlobPart], name.endsWith(".pdf") ? name : `${name}.pdf`, { type: "application/pdf" });
+}
 
 /**
  * The mark: a document being lifted off a stack and read.
@@ -180,7 +208,7 @@ export default function Bay({
       // spouses' PDFs drops the second one straight after the first. That used
       // to be swallowed in silence — no error, no shake, nothing.
       if (busyRef.current) {
-        setError("קובץ אחד בכל פעם — המתינו לסיום הפענוח וגררו שוב");
+        setError("המסמך הקודם עדיין בפענוח — המתינו לסיום וגררו שוב");
         setRejects((n) => n + 1);
         return;
       }
@@ -201,10 +229,13 @@ export default function Bay({
 
   const handle = useCallback(
     async (files: FileList | File[] | null) => {
-      const pdf = Array.from(files ?? []).find(
+      // Every PDF in the drop, not the first one. An advisor holding a letter
+      // the bank sent as three attachments, or both spouses' reports, drops
+      // them together; the rest used to be ignored without a word.
+      const pdfs = Array.from(files ?? []).filter(
         (f) => /\.pdf$/i.test(f.name) || f.type === "application/pdf"
       );
-      if (!pdf) {
+      if (!pdfs.length) {
         setError("צריך קובץ PDF — חיווי אשראי או תדפיס משכנתא מהבנק.");
         setRejects((n) => n + 1);
         return;
@@ -212,77 +243,138 @@ export default function Bay({
       setBusy(true);
       setError("");
       const t0 = performance.now();
+      const many = pdfs.length > 1;
+      // What went wrong, per file. One file keeps the plain message it always
+      // had; several say which file each line is about.
+      const problems: string[] = [];
+      const say = (name: string, msg: string) => problems.push(many ? `${name}: ${msg}` : msg);
+      const ready: ImportSummary[] = [];
       try {
-        // Decode once, then decide what it is. A חיווי אשראי and a bank's own
-        // mortgage statement are alternatives — whichever arrives fills the same
-        // board — so the bank templates are tried first when they match, because
-        // the credit-report parser would reject them with a misleading message.
-        const pages = await extractPages(pdf);
-        // A screenshot "printed to PDF" (or a scan) is one image per page and no
-        // text layer — nothing here can read it, and the credit-report message
-        // that would otherwise follow sends the advisor looking for the wrong fault.
-        if (!pages.some((p) => p.items.some((i) => i.str.trim())))
-          throw new Error(
-            "הקובץ הוא תמונה (סריקה או צילום מסך שהודפס ל-PDF) ואין בו טקסט לקריאה. יש להוריד את המסמך המקורי מאתר הבנק או ממערכת נתוני אשראי."
-          );
-        const summary = detectBank(pages)
-          ? bankStatementToLoans(parseBankStatement(pages), mixId, pdf.name)
-          : importReportToLoans(await parsePdfFile(pdf), mixId, pdf.name);
-
-        if (!summary.loans.length) {
-          setRejects((n) => n + 1);
-          track("import", {
-            ok: false,
-            kind: summary.kind,
-            file_name: pdf.name,
-            pages: pages.length,
-            duration_ms: Math.round(performance.now() - t0),
-            skipped: summary.skipped.reduce((s, x) => s + x.count, 0),
-            error: "no-importable-rows",
-          });
-          setError(
-            summary.skipped.length
-              ? `בדוח נמצאו רק ${summary.skipped
-                  .map((s) => `${s.label} (${s.count})`)
-                  .join(" ו-")} — אלה אינם ניתנים לשילוב בתמהיל.`
-              : summary.kind === "bank"
-                ? "לא נמצאו בתדפיס הלוואות פעילות עם יתרה."
-                : "לא נמצאו בדוח התחייבויות פעילות עם יתרה."
-          );
-          return;
+        // Decode once, then decide what each file is.
+        const parts: (PdfPart & { file: File })[] = [];
+        for (const f of pdfs) {
+          try {
+            const pages = await extractPages(f);
+            // A screenshot "printed to PDF" (or a scan) is one image per page and
+            // no text layer — nothing here can read it, and the credit-report
+            // message that would otherwise follow sends the advisor looking for
+            // the wrong fault.
+            if (!pages.some((p) => p.items.some((i) => i.str.trim()))) {
+              say(
+                f.name,
+                "הקובץ הוא תמונה (סריקה או צילום מסך שהודפס ל-PDF) ואין בו טקסט לקריאה. יש להוריד את המסמך המקורי מאתר הבנק או ממערכת נתוני אשראי."
+              );
+              track("import", { ok: false, file_name: f.name, error: "image-only" });
+            } else parts.push({ name: f.name, pages, file: f });
+          } catch (e) {
+            say(f.name, (e as Error)?.message || "לא הצלחנו לקרוא את המסמך.");
+          }
         }
-        track("import", {
-          ok: true,
-          kind: summary.kind,
-          bank: summary.bank?.bank || undefined,
-          client_name: summary.clientName || undefined,
-          client_id: summary.clientId || undefined,
-          file_name: pdf.name,
-          pages: pages.length,
-          duration_ms: Math.round(performance.now() - t0),
-          mortgages: summary.mortgages.length,
-          loans: summary.others.length,
-          skipped: summary.skipped.reduce((s, x) => s + x.count, 0),
-          total_balance: Math.round(summary.totalBalance),
-          total_monthly: Math.round(summary.totalMonthly),
-        });
-        // Keep the file itself: the advisor reads the original alongside the
-        // analysis, and re-picking it just to look at it is friction.
-        onImport({ ...summary, file: pdf });
-      } catch (e) {
-        setRejects((n) => n + 1);
-        track("import", {
-          ok: false,
-          file_name: pdf.name,
-          duration_ms: Math.round(performance.now() - t0),
-          error: ((e as Error)?.message || "unreadable").slice(0, 300),
-        });
-        setError((e as Error)?.message || "לא הצלחנו לקרוא את המסמך.");
+
+        // A bank letter split over several files is put back together here —
+        // by the page numbers Mizrahi prints, by lender and order otherwise —
+        // and a credit report dropped alongside is left for its own reader
+        // (lib/bank-parser/assemble). One file is just one item.
+        const items = parts.length ? assembleDrop(parts, isCreditReport) : [];
+        const loaded = new Set<string>();
+        for (const it of items) {
+          const name = it.kind === "letter" ? it.names.join(" + ") : parts[it.part].name;
+          const pageCount = it.kind === "letter" ? it.pages.length : parts[it.part].pages.length;
+          try {
+            let summary: ImportSummary;
+            let file: File;
+            if (it.kind === "letter") {
+              const st = parseBankStatement(it.pages);
+              summary = bankStatementToLoans({ ...st, warnings: [...it.warnings, ...st.warnings] }, mixId, name);
+              file =
+                it.parts.length > 1
+                  ? // the reading never waits on the viewer copy: if pdf-lib
+                    // cannot write it, the first file stands in
+                    await stitch(it.from, parts, name).catch(() => parts[it.parts[0]].file)
+                  : parts[it.parts[0]].file;
+              // A letter that says it has pages the drop did not hold is read,
+              // but the advisor is told now — not only in the analysis.
+              if (it.missing.length) say(name, it.warnings[0]);
+            } else {
+              summary = importReportToLoans(reportFromPages(parts[it.part].pages), mixId, name);
+              file = parts[it.part].file;
+            }
+
+            if (!summary.loans.length) {
+              track("import", {
+                ok: false,
+                kind: summary.kind,
+                file_name: name,
+                pages: pageCount,
+                duration_ms: Math.round(performance.now() - t0),
+                skipped: summary.skipped.reduce((s, x) => s + x.count, 0),
+                error: "no-importable-rows",
+              });
+              say(
+                name,
+                summary.skipped.length
+                  ? `בדוח נמצאו רק ${summary.skipped
+                      .map((s) => `${s.label} (${s.count})`)
+                      .join(" ו-")} — אלה אינם ניתנים לשילוב בתמהיל.`
+                  : summary.kind === "bank"
+                    ? "לא נמצאו בתדפיס הלוואות פעילות עם יתרה."
+                    : "לא נמצאו בדוח התחייבויות פעילות עם יתרה."
+              );
+              continue;
+            }
+            // The same letter twice in one drop (a PDF holding the statement
+            // twice, cut between the copies) loads once.
+            const key = [
+              summary.kind,
+              summary.clientId || summary.clientName,
+              summary.reportDate,
+              (summary.bank?.loans ?? []).map((l) => l.loanNumber).sort().join(","),
+              summary.kind === "credit" ? summary.loans.length : "",
+            ].join("|");
+            if (loaded.has(key)) continue;
+            loaded.add(key);
+
+            track("import", {
+              ok: true,
+              kind: summary.kind,
+              bank: summary.bank?.bank || undefined,
+              client_name: summary.clientName || undefined,
+              client_id: summary.clientId || undefined,
+              file_name: name,
+              pages: pageCount,
+              duration_ms: Math.round(performance.now() - t0),
+              mortgages: summary.mortgages.length,
+              loans: summary.others.length,
+              skipped: summary.skipped.reduce((s, x) => s + x.count, 0),
+              total_balance: Math.round(summary.totalBalance),
+              total_monthly: Math.round(summary.totalMonthly),
+            });
+            // Keep the file itself: the advisor reads the original alongside the
+            // analysis, and re-picking it just to look at it is friction. A
+            // letter put together from several files is one PDF, in page order.
+            ready.push({ ...summary, file });
+          } catch (e) {
+            track("import", {
+              ok: false,
+              file_name: name,
+              duration_ms: Math.round(performance.now() - t0),
+              error: ((e as Error)?.message || "unreadable").slice(0, 300),
+            });
+            say(name, (e as Error)?.message || "לא הצלחנו לקרוא את המסמך.");
+          }
+        }
       } finally {
         setBusy(false);
         depth.current = 0;
         setDrag(false);
         if (inputRef.current) inputRef.current.value = "";
+      }
+      // Each document goes to the board on its own, in order: the board still
+      // asks "same household?" and refuses one already loaded, per document.
+      for (const s of ready) onImport(s);
+      if (problems.length) {
+        setError(problems.join(" · "));
+        if (!ready.length) setRejects((n) => n + 1);
       }
     },
     [mixId, onImport]
@@ -298,6 +390,7 @@ export default function Bay({
       ref={inputRef}
       type="file"
       accept="application/pdf,.pdf"
+      multiple
       className="hidden"
       onChange={(e) => handle(e.target.files)}
     />

@@ -58,6 +58,8 @@ import {
   mergeReportLoans,
   type ImportedLoan,
   type ImportSummary,
+  sameBorrowers,
+  shareBorrower,
 } from "@/app/aa102test/lib/credit";
 import { exportMixToExcel } from "@/app/aa102test/lib/excel";
 import { track } from "@/app/aa102test/lib/track.client";
@@ -214,7 +216,9 @@ function SaveButton({
 function nameFor(mix: Mix, summary: ImportSummary, first: boolean): string {
   if (!mix.is_base || !summary.clientName) return mix.mix_name;
   if (first) return `משכנתא נוכחית · ${summary.clientName}`;
-  return mix.mix_name.includes(summary.clientName) ? mix.mix_name : `${mix.mix_name} + ${summary.clientName}`;
+  // A couple printed in the other order (Mizrahi's next תיק) is the same couple.
+  const on = mix.mix_name.replace(/^משכנתא נוכחית · /, "").split(" + ");
+  return on.some((n) => sameBorrowers(n, summary.clientName)) ? mix.mix_name : `${mix.mix_name} + ${summary.clientName}`;
 }
 
 export default function Simulator({
@@ -533,11 +537,10 @@ export default function Simulator({
       // either side the drop passes, since refusing on missing data would
       // block real work.
       if (!first) {
-        const norm = (s: string) => s.replace(/\s+/g, " ").trim();
         const sameClient = reports.some((r) => {
           if (r.clientId && summary.clientId) return r.clientId === summary.clientId;
           if (r.clientName && summary.clientName)
-            return norm(r.clientName) === norm(summary.clientName);
+            return shareBorrower(r.clientName, summary.clientName);
           return true;
         });
         if (!sameClient) {
@@ -595,6 +598,24 @@ export default function Simulator({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [activeMixId, reports.length]
   );
+
+  /**
+   * A multi-file drop hands over several documents at once. Each must meet the
+   * board as the one before it left it (applyImport reads `reports` to decide
+   * first-or-fold), so they are applied one per render, not back to back.
+   */
+  const importQueue = useRef<ImportSummary[]>([]);
+  const [queued, setQueued] = useState(0);
+  const enqueueImport = useCallback((s: ImportSummary) => {
+    importQueue.current.push(s);
+    setQueued((n) => n + 1);
+  }, []);
+  useEffect(() => {
+    const next = importQueue.current.shift();
+    if (!next) return;
+    applyImport(next);
+    setQueued((n) => n - 1);
+  }, [queued, applyImport]);
 
   /** Start over: drop the reports and give the mix its blank rows back. */
   const clearImport = useCallback(() => {
@@ -801,7 +822,7 @@ export default function Simulator({
                 // receipt carrying names and chips and earns the rest of the row.
                 style={{ maxWidth: reports.length ? undefined : 760 }}
               >
-                <Bay mixId={activeMixId} reports={reports} onImport={applyImport} onClear={clearImport} />
+                <Bay mixId={activeMixId} reports={reports} onImport={enqueueImport} onClear={clearImport} />
               </motion.div>
             )}
           </AnimatePresence>

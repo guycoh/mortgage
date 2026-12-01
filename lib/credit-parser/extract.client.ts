@@ -42,7 +42,11 @@ export async function extractPages(file: File): Promise<RawPage[]> {
 }
 
 export async function parsePdfFile(file: File): Promise<CreditReport> {
-  const pages = await extractPages(file);
+  return reportFromPages(await extractPages(file));
+}
+
+/** The same reading from pages already decoded (a multi-file drop decodes once). */
+export function reportFromPages(pages: RawPage[]): CreditReport {
   const report = parseReport(pages);
   if (!report.client.idNumber && report.transactions.length === 0) {
     throw new Error(
