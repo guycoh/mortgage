@@ -20,9 +20,16 @@ import type { PropertyType } from "./types";
  * tracks; only a rate fixed for the whole term counts toward the third.
  * The old prime ≤ ⅓ limit was cancelled by circular 2647 (27/12/2020).
  * §7 applies to all-purpose loans too (§12.2 lets a bank exempt ≤ ₪120,000;
- * not assumed here). Q&A 5.1 (from 01/10/2026): when the same bank approves
- * new credit on the same property, the limit applies to ALL credit it secures
- * there. §9: a refinance may not create a breach or enlarge one.
+ * not assumed here). Q&A 5.1 (updated 08/02/2026, in force from 01/07/2026
+ * with circular 2840 §9): when the same bank approves new credit on a property
+ * it already secures, the limit applies to ALL the credit it secures there,
+ * not to the new part alone. So an internal refinance is held to the third on
+ * the bank's whole credit on the property (Spec.sameBank drops the new-money
+ * row); a loan from another bank is still held to it on its own. §9 and Q&A
+ * 7.2.2: a refinance may not create a breach or enlarge one, and may reduce one.
+ * Read 2026-12-01 from https://www.boi.org.il/media/emunmobp/202601.pdf after
+ * the engine refused a legal SmartNPV mix (Poalim, all new money in מל"צ, the
+ * property's credit 46% fixed after the move).
  */
 export const VARIABLE_MAX = 2 / 3;
 export const FIXED_MIN = 1 - VARIABLE_MAX;
@@ -50,7 +57,7 @@ export const AP_RELIEF_CAP = 200_000;
 
 export const RULE = {
   fixed: "הוראה 329 סעיף 7: ריבית משתנה עד 66.66% מההלוואה",
-  fixedAll: "הוראה 329 ש״ת 5.1 וסעיף 9: המגבלה חלה על כל האשראי בנכס, ומחזור לא יגדיל חריגה",
+  fixedAll: "הוראה 329 ש״ת 5.1 וסעיף 9: באשראי חדש מאותו בנק המגבלה חלה על כל האשראי שהוא מבטיח בנכס, ומחזור לא יגדיל חריגה",
   term: "הוראה 329 סעיף 8: עד 30 שנה",
   pti: "הוראה 329 סעיף 5: שיעור החזר מהכנסה עד 50%",
   ltv: "הוראה 329 סעיף 2: שיעור מימון",
@@ -60,16 +67,28 @@ export const RULE = {
 /* ------------------------------------------------------------- practice */
 
 /**
- * CPI-linked share of NEW housing money. Not a law. Bank of Israel new-business
+ * CPI-linked share of the property's credit after the move: at most max(⅓,
+ * today). Not a law. Until 2026-12-01 a second row also held the NEW housing
+ * money alone to ⅓; it only bound partial refinances whose kept loans were
+ * unlinked, the case the whole-mix row already covers. Bank of Israel new-business
  * data (BIR_MRTG_99, 08/2026) puts CPI-linked tracks at ~10% of new housing
  * credit (₪1.07M of ₪10.9M); a third is three times the market's own appetite
  * and the most an advisor would put a household's money into CPI risk.
  */
 export const LINKED_MAX = 1 / 3;
 /**
- * One track's share of new housing money, except in the stability goal (which
- * may be all fixed). Tapers for small amounts so a mix too small to split into
- * two ₪50,000 tranches can still be one tranche:  track ≤ ⅔·N + ⅓·2·MIN.
+ * One track's share of ALL the credit the property secures after the move,
+ * except in the stability goal (which may be all fixed):
+ *   track after ≤ max(⅔, its share today)·T + ⅓·2·MIN   (T = the property's credit after the move)
+ * The engine's own diversification guardrail, not law: a linear solver left
+ * alone puts all the new money on the track the forecast likes best. Until
+ * 2026-12-01 it was measured on the NEW money alone, which on a partial
+ * refinance forbade a well-spread result (לוי, Poalim: both CPI-linked parts
+ * into one מל"צ, leaving 29% prime, 36% קל"צ, 26% מל"צ, 9% grant) while the
+ * kept loans already carried the spread. On a full refinance the two readings
+ * coincide. max(⅔, today) keeps a move from being refused for a concentration
+ * the client already holds (the same form as the CPI row, LINKED_MAX). The
+ * ⅓·2·MIN term lets a mortgage too small for two ₪50,000 tranches be one.
  * קל"צ is exempt in every goal (TRACK_SHARE_EXEMPT): the one track with neither
  * a rate nor an index risk needs no diversification, and the Bank of Israel's own
  * uniform basket 1, which every bank must quote, is 100% fixed unlinked
@@ -79,8 +98,14 @@ export const LINKED_MAX = 1 / 3;
  */
 export const TRACK_SHARE_MAX = 2 / 3;
 export const TRACK_SHARE_EXEMPT: readonly string[] = ["klz"];
+/** The tracks the whole-mix ceiling applies to (every track but the exempt one). */
+export const SHARE_TRACKS = ["prime", "kz", "mlz", "mz"] as const;
+/** A track's ceiling as a share of the property's credit: ⅔, or more where the client already holds more. */
+export const trackCap = (today: number) => Math.max(TRACK_SHARE_MAX, today);
 /** Smallest tranche worth opening — practice (banks rarely open a track under ~₪50k). A segment's only tranche is exempt (a small mix is one tranche), except the bank all-purpose minimum below. */
 export const MIN_TRANCHE = 50_000;
+/** The small-mortgage allowance on every whole-mix track row, ₪. */
+export const TRACK_SHARE_SLACK = (1 - TRACK_SHARE_MAX) * 2 * MIN_TRANCHE;
 /**
  * The smallest home-secured all-purpose loan a bank writes. Practice, from the
  * one bank that publishes a floor: Mizrahi-Tefahot, "הלוואה החל מ-40,000 ₪

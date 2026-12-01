@@ -460,6 +460,8 @@ export type AutoMixResult = {
     asOf: string;
     /** The bank whose prices `rows` show: the picked bank, else the bank that holds the mortgage (an internal refinance), else "system". */
     bank: BankId;
+    /** An internal refinance at the bank that holds the whole mortgage: 329 §7 is measured on all its credit on the property (Q&A 5.1), not on the new money alone. */
+    sameBank?: boolean;
     /** The tier the new money was priced at, and — when it was read from the document — why. */
     tier: PricingTier;
     tierWhy: string;

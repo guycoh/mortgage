@@ -16,7 +16,7 @@
 import { household, FIXTURE_SETS } from "./automix-fixtures.mts";
 import { buildAutoMix, DEFAULT_PROFILE, __test, type AutoMixInput, type AutoMixResult, type ClientProfile, type GoalId, type Proposal } from "../app/aa105test/lib/automix";
 import { ECONOMIES, scheduleIn } from "../app/aa105test/lib/automix/econ";
-import { MIN_TRANCHE, FIXED_MIN, LINKED_MAX, TRACK_SHARE_MAX, TRACK_SHARE_EXEMPT, LTV_MAX, PTI_MAX } from "../app/aa105test/lib/automix/rules";
+import { MIN_TRANCHE, FIXED_MIN, LINKED_MAX, TRACK_SHARE_MAX, TRACK_SHARE_EXEMPT, SHARE_TRACKS, TRACK_SHARE_SLACK, trackCap, LTV_MAX, PTI_MAX } from "../app/aa105test/lib/automix/rules";
 import { NONBANK_LTV, resolveTier, loanEvents, pricingRecord, EVENT_SHARE } from "../app/aa105test/lib/automix/tiers";
 import { averageRateIn } from "../app/aa105test/lib/automix/fees";
 import { EARLY } from "../app/aa105test/lib/automix/solve";
@@ -685,14 +685,36 @@ section("G. optimality — solver vs brute force (small cases)");
                         else xs.push({ c, a: sh[i] * NH });
                       });
                       const fixed = sh[1] + sh[2];
-                      if (fixed < FIXED_MIN - 1e-9 || sh[2] > LINKED_MAX + 1e-9) okk = false;
-                      if (spec.shareCap && sh.some((x, i) => !TRACK_SHARE_EXEMPT.includes(H[i]) && x * NH > TRACK_SHARE_MAX * NH + (1 - TRACK_SHARE_MAX) * 2 * MIN_TRANCHE)) okk = false;
+                      // 329 §7: on the new money, or — at the bank that holds the
+                      // mortgage (Q&A 5.1) — on all its credit on the property.
+                      if (spec.sameBank) {
+                        const keptM = ctx.debts.filter((d, j) => !z[j] && d.group === "mortgage");
+                        const sec = spec.secured ?? { balance: 0, fixed: 0, linked: 0 };
+                        const all = keptM.reduce((t, d) => t + d.balance, 0) + sec.balance + NH + NA;
+                        const fx = keptM.reduce((t, d) => t + (d.fixed ? d.balance : 0), 0) + sec.fixed + fixed * NH + (ap?.track === "klz" ? NA : 0);
+                        if (fx < Math.min(FIXED_MIN, spec.fixedToday) * all - 100) okk = false;
+                      } else if (fixed < FIXED_MIN - 1e-9) okk = false;
+                      // The engine's guardrails on ALL the property's credit after the move (rules.ts
+                      // LINKED_MAX, TRACK_SHARE_MAX): kept mortgage rows + secured + the new money.
+                      {
+                        const sec = spec.secured ?? { balance: 0, fixed: 0, linked: 0 };
+                        const mort = ctx.debts.filter((d) => d.group === "mortgage");
+                        const todayAll = mort.reduce((t, d) => t + d.balance, 0) + sec.balance;
+                        const todayOn = (t: string) => mort.filter((d) => d.track === t).reduce((a, d) => a + d.balance, 0) + (sec.tracks?.[t as never] ?? 0);
+                        const keptM = ctx.debts.filter((d, j) => !z[j] && d.group === "mortgage");
+                        const all = keptM.reduce((t, d) => t + d.balance, 0) + sec.balance + NH + NA;
+                        const newOn = (t: string) => H.reduce((a, h, i) => a + (h === t ? sh[i] * NH : 0), 0) + (ap?.track === t ? NA : 0);
+                        const lk = keptM.reduce((t, d) => t + (d.linked ? d.balance : 0), 0) + sec.linked + newOn("kz");
+                        if (lk > Math.max(LINKED_MAX, spec.linkedToday) * all + 100) okk = false;
+                        if (spec.shareCap && SHARE_TRACKS.some((t) => keptM.filter((d) => d.track === t).reduce((a, d) => a + d.balance, 0) + (sec.tracks?.[t] ?? 0) + newOn(t) > trackCap(todayAll > 0 ? todayOn(t) / todayAll : 0) * all + TRACK_SHARE_SLACK))
+                          okk = false;
+                      }
                       const open = xs.filter((x) => x.a > 0);
                       if (open.length > 1 && open.some((x) => x.a < MIN_TRANCHE)) okk = false;
                     } else if (a || b) continue;
                     if (!okk) continue;
                     if (ap) {
-                      if (ap.track !== "klz") continue; // one AP tranche must itself be ≥ ⅓ fixed
+                      if (ap.track !== "klz" && !spec.sameBank) continue; // one AP tranche must itself be ≥ ⅓ fixed (another bank's loan)
                       xs.push({ c: ap, a: NA });
                     }
                     const e = evalPlan(z, xs);
@@ -717,7 +739,8 @@ section("H. timing (Node)");
     return [id, performance.now() - t] as const;
   });
   console.log("  " + times.map(([id, ms]) => `${id} ${ms.toFixed(0)}ms`).join(" · "));
-  for (const [id, ms] of times) check(ms < 2000, `${id}: ${ms.toFixed(0)}ms`);
+  // The owner allows the optimizer time when it buys a better answer (10 s to a minute, 2026-12-01).
+  for (const [id, ms] of times) check(ms < 15000, `${id}: ${ms.toFixed(0)}ms`);
 }
 
 {

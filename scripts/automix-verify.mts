@@ -2,7 +2,7 @@
 // (automix-check.mts) and the corpus/fuzz run (automix-corpus.mts).
 import { __test, type AutoMixInput, type AutoMixResult, type GoalId, type Proposal } from "../app/aa105test/lib/automix";
 import { ECONOMIES, scheduleIn, pvOf } from "../app/aa105test/lib/automix/econ";
-import { MIN_TRANCHE, FIXED_MIN, LINKED_MAX, TRACK_SHARE_MAX, TRACK_SHARE_EXEMPT, LTV_MAX, PTI_MAX, MATERIAL, AP_LTV, AP_LTV_RELIEF, AP_RELIEF_CAP, YEARS_STRETCH, REFI_COST_MAX, SLIVER_SHARE, BREAK_EVEN_MAX, SEASONING_MONTHS, SMALL_MOVE, STABLE_PRICE, BANK_AP_MIN, AP_GREEN } from "../app/aa105test/lib/automix/rules";
+import { COST_EARNED, MIN_TRANCHE, FIXED_MIN, LINKED_MAX, TRACK_SHARE_MAX, TRACK_SHARE_EXEMPT, SHARE_TRACKS, TRACK_SHARE_SLACK, trackCap, LTV_MAX, PTI_MAX, MATERIAL, AP_LTV, AP_LTV_RELIEF, AP_RELIEF_CAP, YEARS_STRETCH, REFI_COST_MAX, SLIVER_SHARE, BREAK_EVEN_MAX, SEASONING_MONTHS, SMALL_MOVE, STABLE_PRICE, BANK_AP_MIN, AP_GREEN } from "../app/aa105test/lib/automix/rules";
 import { NONBANK_LTV } from "../app/aa105test/lib/automix/tiers";
 import { EARLY } from "../app/aa105test/lib/automix/solve";
 import { priceLoan, todayPayment } from "../app/aa102test/lib/price";
@@ -212,11 +212,18 @@ export function verifier(market: MarketSnapshot, forecast: Forecast | null) {
     void STABLE_PRICE;
   }
 
-  /** One track's share cap on the housing money, קל"צ exempt (rules.ts TRACK_SHARE_EXEMPT). */
-  function shareCapOk(p: Proposal): boolean {
-    const h = p.tranches.filter((t) => t.segment === "housing");
-    const N = h.reduce((a, t) => a + t.amount, 0);
-    return h.every((t) => TRACK_SHARE_EXEMPT.includes(t.track) || t.amount <= TRACK_SHARE_MAX * N + (1 - TRACK_SHARE_MAX) * 2 * MIN_TRANCHE + 1000);
+  /**
+   * One track's share of all the property's credit after the move, קל"צ exempt (rules.ts TRACK_SHARE_MAX):
+   * at most max(⅔, its share today) of it, ₪1,000 of rounding allowed.
+   */
+  function shareCapOk(p: Proposal, master: ImportedLoan[]): boolean {
+    const onProperty = (ls: ImportedLoan[]) => owedOnly(ls).filter((l) => l.group === "mortgage" || l.source_type === "תמהיל אוטומטי");
+    const TRACK: Record<number, string> = { 1: "prime", 2: "klz", 3: "kz", 4: "mlz", 5: "mz" };
+    const on = (ls: ImportedLoan[], t: string) => ls.filter((l) => TRACK[Number(l.path_id)] === t).reduce((a, l) => a + Number(l.amount), 0);
+    const all = (ls: ImportedLoan[]) => ls.reduce((a, l) => a + Number(l.amount), 0);
+    const now = onProperty(master);
+    const after = onProperty(p.rows);
+    return SHARE_TRACKS.every((t) => on(after, t) <= trackCap(all(now) > 0 ? on(now, t) / all(now) : 0) * all(after) + TRACK_SHARE_SLACK + 1000);
   }
 
   /** Tallies of this wave's rules across builds (the corpus prints them). */
@@ -313,7 +320,8 @@ export function verifier(market: MarketSnapshot, forecast: Forecast | null) {
         const N = ts.reduce((a, t) => a + t.amount, 0);
         const fixed = ts.filter((t) => t.track === "klz" || t.track === "kz").reduce((a, t) => a + t.amount, 0);
         // 329 binds banks only (circular 2852); a non-bank mix answers to the Fair Credit Law below.
-        if (!nonbank) check(fixed / N >= FIXED_MIN - 0.005, `${tag(p.goal)}: ${seg} fixed ${(fixed / N).toFixed(3)} < ⅓ (329 §7)`);
+        // At the bank that holds the mortgage, Q&A 5.1 measures all its credit on the property (checked below), not the new money.
+        if (!nonbank && !r.pricing.sameBank) check(fixed / N >= FIXED_MIN - 0.005, `${tag(p.goal)}: ${seg} fixed ${(fixed / N).toFixed(3)} < ⅓ (329 §7)`);
         check(new Set(ts.map((t) => t.track)).size === ts.length, `${tag(p.goal)}: ${seg} two tranches on one track`);
         check(ts.length <= (seg === "housing" ? 4 : 2), `${tag(p.goal)}: ${seg} has ${ts.length} tranches`);
         if (ts.length > 1) check(ts.every((t) => t.amount >= MIN_TRANCHE - 1000), `${tag(p.goal)}: ${seg} tranche under ₪${MIN_TRANCHE}`);
@@ -328,10 +336,7 @@ export function verifier(market: MarketSnapshot, forecast: Forecast | null) {
           const said = ts.every((t) => !!t.keptSmall && t.keptSmall.includes(`₪${BANK_AP_MIN.toLocaleString("en-US")}`)) && p.caveats.some((c) => c === ts[0].keptSmall);
           check((forced || green) && said, `${tag(p.goal)}: all-purpose loan ₪${fmt(N)} under the bank minimum ₪${fmt(BANK_AP_MIN)} (${forced ? "money it must lend" : green ? "green track" : "no exception"}, ${said ? "stated" : "not stated"})`);
         }
-        if (seg === "housing") {
-          const linked = ts.filter((t) => t.track === "kz" || t.track === "mz").reduce((a, t) => a + t.amount, 0);
-          check(linked / N <= LINKED_MAX + 0.005, `${tag(p.goal)}: CPI-linked ${(linked / N).toFixed(3)} > ⅓`);
-        }
+        // The CPI guardrail is on all the property's credit (checked below), not on the new money (rules.ts LINKED_MAX).
         for (const t of ts) {
           check(Number.isInteger(t.years) && t.years >= 1 && t.years <= 30, `${tag(p.goal)}: term ${t.years}`);
           if (input.profile.age && !input.profile.override) check(input.profile.age + t.years <= 80, `${tag(p.goal)}: age ${input.profile.age}+${t.years} > 80`);
@@ -500,7 +505,12 @@ export function verifier(market: MarketSnapshot, forecast: Forecast | null) {
       // 7a. One-off costs out of proportion to the debt are never offered (override off).
       if (p.status === "ok" && !input.profile.override && p.tranches.length) {
         const newMoney = p.tranches.reduce((a, t) => a + t.amount, 0);
-        check(p.costs.prepaymentFees + p.costs.setup <= REFI_COST_MAX * newMoney + 0.5, `${tag(p.goal)}: "ok" with one-off costs ${fmt(p.costs.prepaymentFees + p.costs.setup)} over ${REFI_COST_MAX * 100}% of ${fmt(newMoney)} new money`);
+        // …unless the refinance plainly pays for them (rules.ts COST_EARNED, the engine's own test since 8abdc4e).
+        const costs = p.costs.prepaymentFees + p.costs.setup;
+        const pvToday = input.forecastOn ? r.today.outlook?.pv : r.today.pv;
+        const pvMix = input.forecastOn ? p.metrics.outlook?.pv : p.metrics.pv;
+        const earned = pvToday !== undefined && pvMix !== undefined && pvToday - pvMix >= COST_EARNED.pvMultiple * costs && p.costs.breakEvenMonths !== null && p.costs.breakEvenMonths <= COST_EARNED.months;
+        check(earned || costs <= REFI_COST_MAX * newMoney + 0.5, `${tag(p.goal)}: "ok" with one-off costs ${fmt(costs)} over ${REFI_COST_MAX * 100}% of ${fmt(newMoney)} new money`);
       }
       // 7b. מאוזן's two measures: stated, consistent with the figures, in a reason, and its status rule.
       if (p.goal === "balanced") {
@@ -619,7 +629,7 @@ export function verifier(market: MarketSnapshot, forecast: Forecast | null) {
     if (savD && savD.status === "ok")
       for (const g of ["years", "balanced", "consolidate", "stable"] as GoalId[]) {
         const p = by(g);
-        if (!p || p.status !== "ok" || p.sameAs === "savings" || p.metrics.monthly > budget + 0.5 || !shareCapOk(p) || !pvOk(p)) continue;
+        if (!p || p.status !== "ok" || p.sameAs === "savings" || p.metrics.monthly > budget + 0.5 || !shareCapOk(p, input.master) || !pvOk(p)) continue;
         // …and none of the debts savings holds as cheaper than new money (CHEAP_KEEP: another goal may lift it on its own measure).
         if (p.moves.some((m) => m.action !== "keep" && savD.moves.some((x) => x.id === m.id && x.heldCheap !== undefined))) continue;
         if (savD.metrics.totalCost <= p.metrics.totalCost + 1 + slack(savD, p, "cost")) continue;
@@ -632,10 +642,12 @@ export function verifier(market: MarketSnapshot, forecast: Forecast | null) {
         // Only against mixes within years' own rules: the track share cap (a non-bank savings may
         // adopt stable's single-track mix, corpus Z150), no eligibility loan repaid where years may not,
         // and no more paid in total than the reference (forecast and typed, within the neutral residue).
-        if (!p || !shareCapOk(p)) continue;
+        if (!p || !shareCapOk(p, input.master)) continue;
         // …and its five-year guard at its ceiling (a mix that breaks it is outside years' rules).
         // (Its caps are shown rounded up; the engine tests a rival at the cap itself, to the shekel.)
-        if (years.guard && years.guard.kind !== "none" && !guardOk(p.rows, input.inflation, years.guard.caps.map((c) => c - 1))) continue;
+        // On every month 1–60, as the engine holds years' guard on a rival's rows (rowsHold, audit 3 R4): at the
+        // solver's samples only, fuzz Z331 counted three 234-month mixes that break it between samples.
+        if (years.guard && years.guard.kind !== "none" && !guardOk(p.rows, input.inflation, years.guard.caps.map((c) => c - 1), EVERY60)) continue;
         if (p.moves.some((m) => m.action !== "keep" && years.moves.some((x) => x.id === m.id && x.heldCheap !== undefined))) continue;
         const pn = MATERIAL.neutral(p.stress[0]?.todayTotalPaid ?? 0);
         if ((p.stress[0] ? p.stress[0].totalPaid - p.stress[0].todayTotalPaid : 0) > pn || (due ? p.metrics.totalPaid - due.reference.totalPaid : p.delta.totalPaid) > pn) continue;
@@ -650,7 +662,7 @@ export function verifier(market: MarketSnapshot, forecast: Forecast | null) {
       const nt = MATERIAL.neutral(sav.stress[0]?.todayTotalPaid ?? 0);
       for (const g of ["years", "balanced", "consolidate", "stable"] as GoalId[]) {
         const p = by(g);
-        if (!p || p.status !== "ok" || p.metrics.monthly > budget + 0.5 || !shareCapOk(p) || !pvOk(p)) continue;
+        if (!p || p.status !== "ok" || p.metrics.monthly > budget + 0.5 || !shareCapOk(p, input.master) || !pvOk(p)) continue;
         if ((due ? p.metrics.totalPaid - due.reference.totalPaid : p.delta.totalPaid) > nt) continue;
         // …and none of the debts savings keeps as cheaper than new money (CHEAP_KEEP; the consolidation does not keep them).
         if (p.moves.some((m) => m.action !== "keep" && sav.moves.some((x) => x.id === m.id && x.heldCheap !== undefined))) continue;
@@ -662,7 +674,7 @@ export function verifier(market: MarketSnapshot, forecast: Forecast | null) {
       const st = by("stable");
       const stTyped = st ? (due ? st.metrics.totalPaid - due.reference.totalPaid : st.delta.totalPaid) : Infinity;
       const stLifts = !!st && st.moves.some((m) => m.action !== "keep" && sav.moves.some((x) => x.id === m.id && x.heldCheap !== undefined));
-      if (st && !stLifts && sav.status !== "unavailable" && st.status === "ok" && sav.status === "ok" && shareCapOk(st) && pvOk(st) && stTyped <= nt) {
+      if (st && !stLifts && sav.status !== "unavailable" && st.status === "ok" && sav.status === "ok" && shareCapOk(st, input.master) && pvOk(st) && stTyped <= nt) {
         const w = (p: Proposal) => Math.max(...p.stress.map((x) => x.totalPaid));
         const pv = (p: Proposal) => p.metrics.outlook?.pv ?? p.metrics.pv;
         const m = 0.0015;
@@ -756,7 +768,10 @@ export function verifier(market: MarketSnapshot, forecast: Forecast | null) {
     if ("fail" in prep) return;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const cols: any[] = prep.ctx.cols;
-    const others = p.rows.filter((l) => !(l.source_type === AUTOMIX && l.group !== "loan"));
+    // Everything but the new HOUSING money, which the basket replaces. All-purpose tranches stay: since they are
+    // labelled משכנתא when they replace one (97cb972), "group !== loan" dropped them too, and the basket then
+    // lent only the housing part (L36: ₪216k of all-purpose money vanished, read as "₪404k cheaper").
+    const others = p.rows.filter((l) => !(l.source_type === AUTOMIX && l.purpose !== "refi_any"));
     const owedOf = (rows: ImportedLoan[]) => owedOnly(rows).filter((l) => Number(l.months) > 0 && Number(l.amount) > 0);
     const figures = (rows: ImportedLoan[]) => {
       let monthly = 0;

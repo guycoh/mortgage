@@ -71,7 +71,9 @@ import {
   PTI_RISK,
   RULE,
   TERM_MAX_YEARS,
-  TRACK_SHARE_MAX,
+  SHARE_TRACKS,
+  TRACK_SHARE_SLACK,
+  trackCap,
   BREAK_EVEN_MAX,
   COST_EARNED,
   YEARS_STRETCH,
@@ -798,6 +800,7 @@ function debtsOf(master: ImportedLoan[], input: AutoMixInput, f: Forecast, skipp
       label,
       rate: Number(l.rate) || 0,
       path,
+      track: TRACK_OF[path],
       zak,
       interestOnly: sched === 3 || sched === 4,
       feeEstimated,
@@ -930,9 +933,10 @@ function rowsOf(ctx: Ctx, plan: Plan): { rows: ImportedLoan[]; tranches: NewTran
     const LNK = (t: TrackKey) => t === "kz" || t === "mz";
     const bankLaw = ctx.pricing.tier.tier !== "nonbank";
     // Every limit the solver held, re-tested on the rounded amounts: 329 §7 on
-    // this segment (law, exact); the fixed share of ALL the property's credit
-    // (§9, law, exact); one track's share of the housing money and the CPI
-    // thirds (the engine's own guardrails, ₪1,000 rounding may cross them by a
+    // this segment (law, exact; at the bank that holds the mortgage only on all
+    // its credit, Q&A 5.1); the fixed share of ALL the property's credit (§9,
+    // law, exact); one track's share and the CPI share of all the property's
+    // credit (the engine's own guardrails, ₪1,000 rounding may cross them by a
     // few hundred shekels). The other segment is taken at the solver's amounts.
     const other = Object.entries(plan.amounts)
       .map(([k, a]) => ({ c: byKey.get(k)!, a }))
@@ -944,9 +948,16 @@ function rowsOf(ctx: Ctx, plan: Plan): { rows: ImportedLoan[]; tranches: NewTran
     const keptLinked = sum(keptMort.filter((d) => d.linked).map((d) => d.balance)) + sec.linked + sum(other.filter((p) => LNK(p.c.track)).map((p) => p.a));
     const phi = Math.min(FIXED_MIN, ctx.base.fixedToday);
     const psi = Math.max(LINKED_MAX, ctx.base.linkedToday);
-    // The share cap held in the solve (every goal but stable) shows in its amounts.
-    const capOf = (N: number) => TRACK_SHARE_MAX * N + (1 - TRACK_SHARE_MAX) * 2 * MIN_TRANCHE;
-    const shareCapOn = parts.every((p) => p.a <= capOf(sum(parts.map((x) => x.a))) + 1);
+    // The whole-mix track ceiling, held in the solve by every goal but stable (spec.shareCap).
+    const keptOn = (t: TrackKey) =>
+      sum(keptMort.filter((d) => d.track === t).map((d) => d.balance)) + (sec.tracks?.[t] ?? 0) + sum(other.filter((p) => p.c.track === t).map((p) => p.a));
+    const todayBal = sum(ctx.debts.filter((d) => d.group === "mortgage").map((d) => d.balance)) + sec.balance;
+    const todayOn = (t: TrackKey) => sum(ctx.debts.filter((d) => d.group === "mortgage" && d.track === t).map((d) => d.balance)) + (sec.tracks?.[t] ?? 0);
+    const total0 = sum(parts.map((p) => p.a));
+    const capHolds = (on: (t: TrackKey) => number, all: number, tol: number) =>
+      SHARE_TRACKS.every((t) => keptOn(t) + on(t) <= trackCap(todayBal > 0 ? todayOn(t) / todayBal : 0) * all + TRACK_SHARE_SLACK + SHARE_SLACK + tol * all);
+    // Held in the solve when the solver's own amounts keep it (the stable goal's do not have to).
+    const shareCapOn = capHolds((t) => sum(parts.filter((p) => p.c.track === t).map((p) => p.a)), keptBal + total0, 1e-6);
     const attempt = (absorber: (typeof parts)[number], up: (t: TrackKey) => boolean) => {
       let used = 0;
       const amt = new Map<string, number>();
@@ -962,11 +973,10 @@ function rowsOf(ctx: Ctx, plan: Plan): { rows: ImportedLoan[]; tranches: NewTran
       const allBal = keptBal + total;
       const law =
         amt.get(absorber.c.key)! >= (parts.length > 1 ? MIN_TRANCHE : 1) &&
-        (!bankLaw || (share(FIX) >= FIXED_MIN - 1e-9 && keptFixed + of(FIX) >= phi * allBal - SHARE_SLACK));
+        (!bankLaw || ((ctx.base.sameBank || share(FIX) >= FIXED_MIN - 1e-9) && keptFixed + of(FIX) >= phi * allBal - SHARE_SLACK));
       const guard = (tol: number) =>
-        (seg === "allPurpose" || share(LNK) <= LINKED_MAX + tol) &&
         keptLinked + of(LNK) <= psi * allBal + SHARE_SLACK + tol * allBal &&
-        (seg === "allPurpose" || !shareCapOn || parts.every((p) => amt.get(p.c.key)! <= capOf(total) + tol * total));
+        (!shareCapOn || capHolds((t) => of((x) => x === t), allBal, tol));
       // Rounding may not raise the month-one payment the solver promised (the
       // budget holds on the board's read-out): an absorber dearer per shekel than
       // the cheapest may only be used where the payment does not rise.
@@ -1028,6 +1038,22 @@ function breakEven(today: Book, prop: Book, switchCost: number): number | null {
   return hit === 1 ? 0 : hit;
 }
 
+/**
+ * The whole-mix track ceiling (rules.ts TRACK_SHARE_MAX) on a finished mix: no
+ * track but קל"צ above max(⅔, its share today) of all the property's credit
+ * after the move. `tol` absorbs the ₪1,000 rounding of the tranches.
+ */
+function trackShareOk(ctx: Ctx, rows: ImportedLoan[], tol: number): boolean {
+  const onProperty = owedOnly(rows).filter((r) => r.group !== "loan" || r.source_type === AUTOMIX_SOURCE);
+  const T = sum(onProperty.map((r) => Number(r.amount) || 0));
+  const sec = ctx.base.secured;
+  const todayBal = sum(ctx.debts.filter((d) => d.group === "mortgage").map((d) => d.balance)) + (sec?.balance ?? 0);
+  const todayOn = (t: TrackKey) => sum(ctx.debts.filter((d) => d.group === "mortgage" && d.track === t).map((d) => d.balance)) + (sec?.tracks?.[t] ?? 0);
+  return SHARE_TRACKS.every(
+    (t) => sum(onProperty.filter((r) => TRACK_OF[Number(r.path_id)] === t).map((r) => Number(r.amount) || 0)) <= trackCap(todayBal > 0 ? todayOn(t) / todayBal : 0) * T + TRACK_SHARE_SLACK + tol
+  );
+}
+
 function checksOf(ctx: Ctx, rows: ImportedLoan[], plan: Plan, metrics: MixMetrics, goal: GoalId, ceiling: number = ctx.budget): Check[] {
   const out: Check[] = [];
   const owed = owedOnly(rows);
@@ -1052,7 +1078,10 @@ function checksOf(ctx: Ctx, rows: ImportedLoan[], plan: Plan, metrics: MixMetric
       rule: FAIR_CREDIT_RULE,
     });
   }
-  for (const [label, rs] of (nonbankLaw ? [] : [["שליש בריבית קבועה, דיור", freshH], ["שליש בריבית קבועה, כל מטרה", freshAp]]) as [string, ImportedLoan[]][]) {
+  // The new money's own third binds only when another bank lends it (329 Q&A
+  // 5.1): at the bank that holds the mortgage the check below, on all the
+  // credit the property secures, is the one the law applies.
+  for (const [label, rs] of (nonbankLaw || ctx.base.sameBank ? [] : [["שליש בריבית קבועה, דיור", freshH], ["שליש בריבית קבועה, כל מטרה", freshAp]]) as [string, ImportedLoan[]][]) {
     if (!rs.length) continue;
     const share = fixedOf(rs) / amt(rs);
     out.push({ label, ok: share >= FIXED_MIN - 0.005, value: pct(share), rule: RULE.fixed });
@@ -1068,9 +1097,16 @@ function checksOf(ctx: Ctx, rows: ImportedLoan[], plan: Plan, metrics: MixMetric
       rule: RULE.fixedAll,
     });
   }
-  if (freshH.length) {
-    const linked = amt(freshH.filter((r) => isLinkedPath(Number(r.path_id)))) / amt(freshH);
-    out.push({ label: "חשיפה למדד בכסף החדש", ok: linked <= LINKED_MAX + 0.005, value: pct(linked), rule: "מדיניות התמהיל: צמוד מדד עד שליש (בשוק כ-10% מהאשראי החדש, לפי בנק ישראל)" });
+  if (fresh.length && secured.length) {
+    // The engine's CPI guardrail on all the property's credit (rules.ts LINKED_MAX).
+    const linked = amt(secured.filter((r) => isLinkedPath(Number(r.path_id)))) / amt(secured);
+    const before = ctx.base.linkedToday;
+    out.push({
+      label: "חשיפה למדד בכל האשראי בנכס",
+      ok: linked <= Math.max(LINKED_MAX, before) + 0.005,
+      value: `${pct(linked)} (היום ${pct(before)})`,
+      rule: "מדיניות התמהיל: צמוד מדד עד שליש מכל האשראי בנכס, או לא יותר מהיום (בשוק כ-10% מהאשראי החדש, לפי בנק ישראל)",
+    });
   }
   const longest = Math.max(0, ...fresh.map((r) => Number(r.months) || 0));
   if (fresh.length) {
@@ -1142,6 +1178,8 @@ function stressOf(today: Book, prop: Book): StressRow[] {
 
 /** Every final answer joins the pool the next solves start from (solve.ts Seed). */
 let POOL: Seed[] = [];
+/** Seeds every solve of the next runGoals starts with: the old rules' answers (LEGACY_GOALS). */
+let SEED_EXTRA: Seed[] = [];
 function addToPool(p: Plan, cols: Column[]) {
   const seed = { refinance: p.refinance.slice().sort(), terms: termsOf(p, cols) };
   const key = JSON.stringify(seed);
@@ -1645,8 +1683,22 @@ function solveYears(ctx: Ctx): Solved {
     const g1 = ceiling > ctx.budget + 0.5 ? gAt(ceiling) : null;
     const stretched = g1 ? earliestFinish(ctx, ceiling, unlock, g1) : null;
     const useStretch = !!stretched?.ok && (!base.ok || base.T - stretched.T >= MATERIAL.months);
-    const pick = useStretch ? stretched! : base;
-    return { base, stretched, useStretch, pick, g: useStretch ? g1! : g0 };
+    let pick = useStretch ? stretched! : base;
+    let g = useStretch ? g1! : g0;
+    // A typed budget above the default ceilings: whatever the default ceilings reach under the same guard tier
+    // fits under it too, so the search may never end later than they do (fuzz Z33: 180 months at today's
+    // payment + 10%, 204 under a typed ₪22,824 — the guarded searches are bounded and not monotone in the cap).
+    for (const c of given ? [ctx.ref.monthly, Math.round(ctx.ref.monthly * (1 + YEARS_STRETCH))] : []) {
+      if (c >= ctx.budget - 0.5) continue;
+      const gc = gAt(c);
+      if (gc.kind !== g.kind) continue;
+      const alt = earliestFinish(ctx, c, unlock, gc);
+      if (alt.ok && (!pick.ok || alt.T < pick.T)) {
+        pick = alt;
+        g = gc;
+      }
+    }
+    return { base, stretched, useStretch, pick, g };
   };
   // Materiality before the tier: the strongest guard tier with a MATERIAL
   // shortening wins (absolute, then relative, then none with its caveat); only
@@ -1671,14 +1723,22 @@ function solveYears(ctx: Ctx): Solved {
     };
     const sv0 = yearsAtFrom(ctx, r.pick.T, r.pick.ok ? r.pick.seed?.() : undefined, r.pick.budget, unlock, r.g);
     let out = at1(r.pick.T, sv0);
-    if (!out) {
+    // Holding the guard can push the end out (holdGuard lowers the caps, so the terms lengthen), and the earliest
+    // end that holds may lie between: fuzz Z33 under a ₪22,824 budget, the LP's early end broke the absolute guard
+    // in the stress economies, holding it lowered the budget to ₪13,979 and ended at 204 months (the age cap),
+    // while a 180-month mix holds it as it is. So every later end is tried, while the shortening stays material
+    // and the end is earlier than what is in hand (the owner allows the time, 2026-12-01).
+    const endOf = (x: { sv: Solved } | null) => (x?.sv.plan.ok ? shown(ctx, x.sv.plan).months : Infinity);
+    if (!out || endOf(out) > r.pick.T) {
       const later = Array.from(new Set([...Array.from({ length: ctx.maxYears }, (_, i) => 12 * (i + 1)), ...ctx.debts.map((d) => d.months)]))
-        .filter((m) => m > r.pick.T && ctx.ref.months - m >= MATERIAL.months)
-        .sort((a, b) => a - b)
-        .slice(0, 2);
+        .filter((m) => m > r.pick.T && m < endOf(out) && ctx.ref.months - m >= MATERIAL.months)
+        .sort((a, b) => a - b);
       for (const T of later) {
+        if (T >= endOf(out)) break;
         const sv = yearsAtFrom(ctx, T, undefined, r.pick.budget, unlock, r.g);
-        if (sv.plan.ok && (out = at1(T, sv))) break;
+        const o2 = sv.plan.ok ? at1(T, sv) : null;
+        if (o2 && endOf(o2) < endOf(out)) out = o2;
+        if (out && endOf(out) <= T) break;
       }
     }
     const res = out ?? { sv: sv0, holds: false, T: r.pick.T };
@@ -4883,7 +4943,106 @@ function overrideCaveat(ctx: BlockCtx, blocks: Block[]): string | null {
 
 type Variant = "bank" | "bankMove" | "firstLien" | "secondLien";
 const isBankVariant = (v: Variant) => v === "bank" || v === "bankMove";
-type Run = { ctx: Ctx; solvedBy: Map<GoalId, Solved>; unavailableConsolidate: Proposal | null };
+type Run = { ctx: Ctx; solvedBy: Map<GoalId, Solved>; unavailableConsolidate: Proposal | null; legacy?: Run };
+
+/**
+ * NEVER WORSE THAN THE OLD RULES (2026-12-01). The whole-mix guardrails and the
+ * same-bank reading of 329 §7 (rules.ts) only widen what is legal, but two goals
+ * do not simply minimise one number over it: the lowest payment breaks its ties
+ * on cost with a bounded search, and מאוזן aims between its two ends, which move
+ * when the space grows. Measured against the build before (scripts/automix-
+ * regress.mts), the wider rules alone made 6 payment answers ₪51k–82k dearer at
+ * the same payment and moved 23 מאוזן answers along the frontier (more relief for
+ * less saving, or the reverse). So each structure is first solved for these
+ * goals under the old rules (Spec.legacy); those answers seed every solve of the
+ * real run, and an answer that still loses to the old one on the goal's own
+ * measure (the regress verdict: payment within the read-out's tolerance and the
+ * forecast; מאוזן relief and saving) is re-solved at the old answer's level
+ * (atIncumbentLevel), which can only match or beat it there.
+ */
+const LEGACY_GOALS: GoalId[] = ["payment", "balanced", "years"];
+const LEGACY_STATS = { checked: 0, repaired: 0, fellBack: 0 };
+
+/** Does `x` lose to `o` on the goal's own measure (the regress verdict, at the neutral residue)? */
+function losesTo(goal: GoalId, x: Solved, o: Solved): boolean {
+  const cx = x.ctx!;
+  const R = cx.ref;
+  const rx = rowsOf(cx, x.plan);
+  const ro = rowsOf(o.ctx!, o.plan);
+  const bx = bookOf(rx.rows, cx.input, cx.f);
+  const bo = bookOf(ro.rows, o.ctx!.input, o.ctx!.f);
+  const tolM = SLIVER_GIVE.monthly(R.monthly) + 0.5 * Math.max(rx.tranches.length, ro.tranches.length);
+  const neutral = MATERIAL.neutral(R.paid);
+  const nm = bx.metrics.monthly;
+  const om = bo.metrics.monthly;
+  // קיצור שנים: not one month later (stricter than the regress's 12; a wider budget may never end later: fuzz Z33).
+  // Compared under the same five-year guard tier only: the goal takes the strongest tier it can reach first
+  // (solveYears), and an earlier end under a weaker guard is not a better answer (fuzz Z33: 180 months under
+  // the absolute guard against 120 under the relative one).
+  if (goal === "years") return (x.guard?.kind ?? 0) === (o.guard?.kind ?? 0) && bo.metrics.months < bx.metrics.months;
+  if (goal === "payment") {
+    // The payment goal's own roof (solvePayment's cost stage): never above the reference, and a material
+    // relief stays material. An old answer above it is not one this goal may give.
+    const material = R.monthly - MATERIAL.monthly(R.monthly);
+    const roof = nm <= material ? material : R.monthly - 1;
+    if (om > roof + 0.5) return false;
+    return om < nm - tolM || (Math.abs(om - nm) <= tolM && bo.paid[0] < bx.paid[0] - neutral);
+  }
+  return om < nm - tolM || bo.paid[0] < bx.paid[0] - neutral;
+}
+
+/**
+ * The old answer's structure (its debts moved, its tracks and terms) with the
+ * amounts re-solved under today's rules for the goal, as the regress proof
+ * re-solves it (regressOf: the same specs, the new answer's guard caps). The
+ * wider rules can make an old structure better than it was (r04 payment: the
+ * old structure reaches ₪4,893 under them, ₪51k cheaper than the new ₪4,880).
+ */
+function structureCandidate(goal: GoalId, best: Solved, old: Solved): Solved | null {
+  const cx = best.ctx!;
+  const keys = new Set(Object.keys(old.plan.amounts));
+  const cols = cx.cols.filter((c) => keys.has(c.key));
+  if (cols.length !== keys.size) return null;
+  const unlock = eligibilityIds(cx);
+  const caps = best.guard?.kind ? capOf(best.guard) : null;
+  const B = reliefBudget(cx);
+  const finish = Math.max(0, ...cx.debts.filter((d) => !old.plan.refinance.includes(d.id)).map((d) => d.months), ...cols.map((c) => c.years * 12));
+  const spec =
+    goal === "payment"
+      ? specFor(cx, { wMonthly: 1, wCost: 1e-3, lambda: 0, budget: null, hold: undefined, peakCap: caps, ...(unlock.length ? { unlock } : {}) })
+      : goal === "years"
+        ? specFor(cx, { wMonthly: 1, wCost: 1e-3, lambda: 0, budget: best.spec?.budget ?? cx.budget, finish, peakCap: caps, ...yearsCaps(cx), ...(unlock.length ? { unlock } : {}) })
+        : specFor(cx, { wMonthly: 0, wCost: 1, lambda: lambdaOf(cx, goal), budget: Math.min(cx.base.budget ?? B, B), peakCap: caps, typedPaidCap: cx.ref.typedPaid, ...pvCapOf(cx, "balanced") });
+  const plan = solveOnce(cx.debts, cols, { ...spec, fixZ: old.plan.refinance }, false, true);
+  return plan.ok ? { ...best, plan, spec, cols: cx.cols, ctx: cx, meta: { ...(best.meta ?? {}), matched: 1 } } : null;
+}
+
+function neverWorse(goal: GoalId, best: Solved, old: Solved | undefined): Solved {
+  if (!old?.plan.ok || !best.plan.ok || !best.ctx || !old.ctx) return best;
+  LEGACY_STATS.checked++;
+  const refs = [old, structureCandidate(goal, best, old)].filter((x): x is Solved => !!x?.plan.ok);
+  const beaten = (x: Solved) => refs.some((r) => losesTo(goal, x, r));
+  if (!beaten(best)) return best;
+  // קיצור שנים has no "level" to re-solve at: the earliest-ending reference that its gates still pass.
+  if (goal === "years") {
+    const pick = refs
+      .filter((r) => !beaten(r) && quickJudge(r.ctx!, goal, r).status === "ok")
+      .sort((a, b) => shown(a.ctx!, a.plan).months - shown(b.ctx!, b.plan).months || shown(a.ctx!, a.plan).monthly - shown(b.ctx!, b.plan).monthly)[0];
+    if (pick) LEGACY_STATS.repaired++;
+    return pick ?? best;
+  }
+  // Re-solve at each reference's level (strongest first): the most it can do there matches or beats it.
+  for (const ref of refs.slice().reverse()) {
+    const m = atIncumbentLevel(goal, best, ref);
+    if (m?.plan.ok && !beaten(m)) {
+      LEGACY_STATS.repaired++;
+      return m;
+    }
+  }
+  // Nothing re-solved beats both: the better reference itself (each obeys today's rules).
+  LEGACY_STATS.fellBack++;
+  return refs.find((r) => !refs.some((q) => q !== r && losesTo(goal, r, q))) ?? old;
+}
 
 /** Which structures this client has: a bank lends as a bank; a non-bank lender behind the mortgage, or in its place. */
 function variantsFor(ctx: Ctx): Variant[] {
@@ -4913,7 +5072,7 @@ function variantsFor(ctx: Ctx): Variant[] {
 
 /** One structure's full pipeline: every goal solved, polished against the others, and the display order enforced. */
 function runGoals(ctx: Ctx, consolidateOk: boolean, wanted: Set<GoalId>): Run {
-  POOL = [];
+  POOL = SEED_EXTRA.slice();
   const solvedBy = new Map<GoalId, Solved>();
   let unavailableConsolidate: Proposal | null = null;
   const tag = (sv: Solved): Solved => ({ ...sv, ctx });
@@ -4984,7 +5143,9 @@ function runGoals(ctx: Ctx, consolidateOk: boolean, wanted: Set<GoalId>): Run {
       const finishOf = (p: Plan) => Math.max(0, ...ctx.debts.filter((d) => !p.refinance.includes(d.id)).map((d) => d.months), ...Object.keys(p.amounts).map((k) => Number(k.split("|")[2]) * 12));
       let T = yrs0.meta.finish;
       for (const [g, sv] of Array.from(solvedBy.entries())) {
-        if (g === "years" || g === "payment" || !sv.plan.ok || !sv.spec || !sv.spec.shareCap) continue;
+        // A goal solved without the track cap (stable) qualifies when its mix keeps it anyway (the whole-mix
+        // ceiling, rules.ts TRACK_SHARE_MAX; the regress's own test, verify shareCapOk).
+        if (g === "years" || g === "payment" || !sv.plan.ok || !sv.spec || !(sv.spec.shareCap || trackShareOk(ctx, rowsOf(ctx, sv.plan).rows, 1000))) continue;
         const f = finishOf(sv.plan);
         if (f < T) {
           const ceiling = typeof yrs0.meta.budget === "number" ? yrs0.meta.budget : ctx.base.budget ?? ctx.budget;
@@ -5280,9 +5441,7 @@ function adoptAcross(ctx: Ctx, solvedBy: Map<GoalId, Solved>) {
   // nothing, or the stable goal's all-fixed mix within the cap, qualifies).
   const shareOk = (sv: Solved) => {
     if (!isBankVariant(sv.ctx?.variant ?? "bank") || !sv.spec || sv.spec.shareCap) return true;
-    const h = rowsOf(sv.ctx ?? ctx, sv.plan).tranches.filter((t) => t.segment === "housing");
-    const N = sum(h.map((t) => t.amount));
-    return h.every((t) => t.amount <= TRACK_SHARE_MAX * N + (1 - TRACK_SHARE_MAX) * 2 * MIN_TRANCHE + 1000);
+    return trackShareOk(sv.ctx ?? ctx, rowsOf(sv.ctx ?? ctx, sv.plan).rows, 1000);
   };
   const holds = (sv: Solved) => sv.plan.ok && view(sv).monthly <= ctx.budget + 0.5 && shareOk(sv);
   // Across structures the same materiality as the structure choice applies: a
@@ -5511,6 +5670,7 @@ function prepare(
     balance: sum(stuck.map((l) => Number(l.amount))),
     fixed: sum(stuck.filter((l) => isFixedPath(Number(l.path_id))).map((l) => Number(l.amount))),
     linked: sum(stuck.filter((l) => isLinkedPath(Number(l.path_id))).map((l) => Number(l.amount))),
+    tracks: Object.fromEntries(SHARE_TRACKS.map((t) => [t, sum(stuck.filter((l) => TRACK_OF[Number(l.path_id)] === t).map((l) => Number(l.amount)))])) as Partial<Record<TrackKey, number>>,
   };
   // Today's shares of the property's credit: every owed mortgage-secured row as
   // the board holds it, a past-due one included (under the override it is paid
@@ -5573,6 +5733,9 @@ function prepare(
     law: nonbankLaw ? "nonbank" : "bank",
     shareCap: true,
     moveWhole,
+    // An internal refinance: the bank pricing the new money holds every
+    // mortgage row (329 Q&A 5.1, see Spec.sameBank).
+    sameBank: !nonbankLaw && !moveWhole && !!incumbent && priceBank === incumbent,
     ptiCap: profile.income && profile.income > 0 ? PTI_MAX * profile.income : null,
     ltv,
     fixedToday,
@@ -5681,7 +5844,13 @@ function buildIn(input: AutoMixInput): AutoMixResult {
     // way to clear the debt due now (solved, with its costs), mortgage kept.
     if (!shared) shared = referenceOf(p.ctx);
     applyReference(p.ctx, shared);
-    runs.push(runGoals(p.ctx, p.consolidateOk, wanted));
+    // The old rules first, on a copy of this structure, every goal (its polish seeds each goal with the others, as
+    // the build before did): their answers seed the real run, and bound it on LEGACY_GOALS.
+    const legacy = runGoals({ ...p.ctx, base: { ...p.ctx.base, legacy: true } }, p.consolidateOk, wanted);
+    SEED_EXTRA = legacy ? Array.from(legacy.solvedBy.values()).filter((sv) => sv.plan.ok && sv.cols).map((sv) => seedOf(sv.plan, sv.cols!)) : [];
+    const run = runGoals(p.ctx, p.consolidateOk, wanted);
+    SEED_EXTRA = [];
+    runs.push({ ...run, legacy });
   }
   if (shared) applyReference(ctx, shared);
   const solvedBy = new Map<GoalId, Solved>();
@@ -5719,6 +5888,7 @@ function buildIn(input: AutoMixInput): AutoMixResult {
           break;
         }
       }
+    if (LEGACY_GOALS.includes(goal)) best = neverWorse(goal, best, runs.find((r) => r.ctx === best.ctx)?.legacy?.solvedBy.get(goal));
     const other = solvedOk.filter((x) => x !== best).reduce<Solved | null>((b, x) => (!b || better(score(goal, x, anchors), score(goal, b, anchors)) ? x : b), null);
     const missing = runs.length > 1 && !other ? runs.find((r) => r.ctx.variant !== best.ctx!.variant && r.solvedBy.has(goal)) : undefined;
     const floorPlan = missing?.solvedBy.get("payment");
@@ -5805,6 +5975,7 @@ function buildIn(input: AutoMixInput): AutoMixResult {
     pricing: {
       asOf,
       bank: ctx.priceBank,
+      sameBank: !!ctx.base.sameBank,
       tier: tier.tier,
       tierWhy: tier.why,
       rows: tier.tracks.map((t) => ({ track: t, label: TRACK_SHORT[t], rate10: rate(t, 10), rate20: rate(t, 20), rate30: rate(t, 30) })),
@@ -6051,4 +6222,4 @@ function regressOf(input: AutoMixInput, goal: GoalId, mix: RegressMix, guardCaps
   return { ok: true, rule: null, ...measure(plan, fix) };
 }
 
-export const __test = { SWAP_STATS, regressOf, STATS, SLIVER_STATS, GATE_STATS, DISPLAY_STATS, PAYMENT_STAGE, ALIGN_STATS, runGoals, sliversOf, sliverTest, SLIVER_REASON, unsliver, solveBalanced, frontierPoint, solveGuarded, variantsFor, referenceOf, applyReference, prepare, solveTermsRaw, specFor, LAMBDA, bookOf, rowsOf, priceRow, debtsOf, columnsFor, pricingFor, trancheRow, SETUP_HOUSING, SETUP_AP_ALONE, isIndexedPath };
+export const __test = { SWAP_STATS, LEGACY_STATS, regressOf, STATS, SLIVER_STATS, GATE_STATS, DISPLAY_STATS, PAYMENT_STAGE, ALIGN_STATS, runGoals, sliversOf, sliverTest, SLIVER_REASON, unsliver, solveBalanced, frontierPoint, solveGuarded, variantsFor, referenceOf, applyReference, prepare, solveTermsRaw, specFor, LAMBDA, bookOf, rowsOf, priceRow, debtsOf, columnsFor, pricingFor, trancheRow, SETUP_HOUSING, SETUP_AP_ALONE, isIndexedPath };

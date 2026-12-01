@@ -35,7 +35,7 @@
 
 import { solve, type Model } from "yalps";
 import type { TrackKey } from "@/app/aa107test/lib/market";
-import { FIXED_MIN, LINKED_MAX, MAX_AP_TRANCHES, MAX_HOUSING_TRANCHES, MIN_TRANCHE, TRACK_SHARE_MAX, TRACK_SHARE_EXEMPT } from "./rules";
+import { FIXED_MIN, LINKED_MAX, MAX_AP_TRANCHES, MAX_HOUSING_TRANCHES, MIN_TRANCHE, SHARE_TRACKS, TRACK_SHARE_MAX, TRACK_SHARE_SLACK, trackCap } from "./rules";
 
 export const U = 1000; // money variables in ₪ thousands — binaries next to millions are badly conditioned
 /** Per opened tranche, ₪ — the read-out's per-row rounding (see the budget row). */
@@ -62,6 +62,8 @@ export type SolverDebt = {
   months: number;
   fixed: boolean;
   linked: boolean;
+  /** Its track, for the whole-mix track ceiling (rules.ts TRACK_SHARE_MAX); absent on a foreign-currency or unknown path. */
+  track?: TrackKey;
   /** Typed month-one payment (the board's figure). */
   monthly: number;
   /** Every future payment, per economy, ₪. */
@@ -228,6 +230,20 @@ export type Spec = {
   /** Mortgage tranches of one lender move together (moving to another bank). */
   moveWhole: boolean;
   /**
+   * The new money is lent by the bank that already holds every mortgage row on
+   * the property (an internal refinance). 329 Q&A 5.1, from 01/07/2026: the
+   * variable-rate limit then applies to ALL the credit that bank secures there
+   * (fix_all), not to the new part alone, so the per-segment row is dropped.
+   */
+  sameBank?: boolean;
+  /**
+   * The rules before 2026-12-01, for the never-worse guard only (index.ts
+   * LEGACY): 329 §7 on the new money even at the same bank, and the two
+   * guardrails on the new housing money alone (⅓ CPI-linked, ⅔ per track)
+   * instead of on the whole mix. Its answers seed and bound the real solve.
+   */
+  legacy?: boolean;
+  /**
    * Locked debts this goal may repay anyway (קיצור שנים: a state-eligibility
    * loan that alone holds the end date, and costs nothing to repay).
    */
@@ -242,7 +258,7 @@ export type Spec = {
    * the property (LTV, the fixed and CPI shares of all its credit) exactly as
    * the proposal's checks count it.
    */
-  secured?: { balance: number; fixed: number; linked: number };
+  secured?: { balance: number; fixed: number; linked: number; tracks?: Partial<Record<TrackKey, number>> };
   /** Today's fixed share of the property's credit (for 329 §9). */
   fixedToday: number;
   /** Today's CPI-linked share of it — the mix after the move may not be more linked than max(⅓, this). */
@@ -467,8 +483,11 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
       add("P", "ptop", 1);
     }
   }
-  // 329 §7 on the new money, per segment — bank law only.
-  if (bankLaw) {
+  // 329 §7 on the new money, per segment — bank law only, and only when another
+  // bank lends it: at the bank that holds the mortgage, Q&A 5.1 measures the
+  // whole of its credit on the property (fix_all below) instead.
+  const newMoneyLaw = bankLaw && (!s.sameBank || !!s.legacy);
+  if (newMoneyLaw) {
     C.set("fix_h", { min: 0 });
     C.set("fix_ap", { min: 0 });
   }
@@ -481,11 +500,17 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
   // (SHARE_SLACK) breaks the tie; rowsOf re-tests the shares on the rounded
   // amounts, and ₪100 is under a thousandth of a point of any real mortgage.
   if (bankLaw) C.set("fix_all", { min: -(mortgageFixed - phi * mortgageBal) / U - SHARE_SLACK / U });
-  C.set("link_h", { max: 0 });
   // Practice on the whole secured mix: the move may not leave it more CPI-linked than max(⅓, today).
   const psi = Math.max(LINKED_MAX, s.linkedToday);
   const mortgageLinked = sum(debts.filter((d) => d.group === "mortgage" && d.linked).map((d) => d.balance)) + (s.secured?.linked ?? 0);
   C.set("link_all", { max: -(mortgageLinked - psi * mortgageBal) / U + SHARE_SLACK / U });
+  // Practice: one track's share of the property's credit after the move (rules.ts
+  // TRACK_SHARE_MAX), every goal but stable. Same form as link_all: today's
+  // balance on the track, less what is refinanced off it, plus the new money on it.
+  const keptOn = (t: TrackKey) => sum(debts.filter((d) => d.group === "mortgage" && d.track === t).map((d) => d.balance)) + (s.secured?.tracks?.[t] ?? 0);
+  if (s.legacy) C.set("link_h", { max: 0 });
+  const wsh = s.shareCap && !s.legacy ? SHARE_TRACKS.filter((t) => use.some((c) => c.track === t) || keptOn(t) > 0).map((t) => ({ t, cap: trackCap(mortgageBal > 0 ? keptOn(t) / mortgageBal : 0) })) : [];
+  for (const { t, cap } of wsh) C.set(`wsh:${t}`, { max: -(keptOn(t) - cap * mortgageBal) / U + TRACK_SHARE_SLACK / U });
   if (s.ltv) {
     // 329 §9: a refinance may not create a breach or enlarge one — so the cap is
     // the rule or today's balance, whichever is higher (a household already over
@@ -522,12 +547,11 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
       if (s.riseCap != null) add(v, "rise", -c.monthly * U);
       if (s.riseShare != null) add(v, "riseS", -(1 + s.riseShare) * c.monthly * U);
     }
-    if (bankLaw) {
-      add(v, `fix_${seg}`, (FIXED[c.track] ? 1 : 0) - FIXED_MIN);
-      add(v, "fix_all", (FIXED[c.track] ? 1 : 0) - phi);
-    }
-    if (seg === "h") add(v, "link_h", (LINKED[c.track] ? 1 : 0) - LINKED_MAX);
+    if (newMoneyLaw) add(v, `fix_${seg}`, (FIXED[c.track] ? 1 : 0) - FIXED_MIN);
+    if (bankLaw) add(v, "fix_all", (FIXED[c.track] ? 1 : 0) - phi);
     add(v, "link_all", (LINKED[c.track] ? 1 : 0) - psi);
+    for (const { t, cap } of wsh) add(v, `wsh:${t}`, (c.track === t ? 1 : 0) - cap);
+    if (s.legacy && seg === "h") add(v, "link_h", (LINKED[c.track] ? 1 : 0) - LINKED_MAX);
     if (s.ltv) {
       if (seg === "h") add(v, "ltv_h", 1);
       add(v, "ltv_all", 1);
@@ -572,6 +596,11 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
         add(`x:${c.key}`, `up:${tk}`, 1);
         add(`x:${c.key}`, `lo:${tk}`, 1);
       }
+      // Legacy only: one track's share of the new housing money (the pre-2026-12-01 guardrail).
+      if (s.legacy && s.shareCap && seg === "h" && SHARE_TRACKS.includes(list[0].track as never)) {
+        C.set(`share:${tk}`, { max: TRACK_SHARE_SLACK / U });
+        for (const c of use) if (c.segment === "housing") add(`x:${c.key}`, `share:${tk}`, (c.track === list[0].track ? 1 : 0) - TRACK_SHARE_MAX);
+      }
       // One term per track: a binary per (track, term), at most one of them, only if the track is open.
       if (oneTerm && list.length > 1) {
         C.set(`bt:${tk}`, { max: 0 });
@@ -584,10 +613,6 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
           add(`x:${c.key}`, `bx:${c.key}`, 1);
           add(b, `bx:${c.key}`, -bigM);
         }
-      }
-      if (s.shareCap && seg === "h" && !TRACK_SHARE_EXEMPT.includes(list[0].track)) {
-        C.set(`share:${tk}`, { max: ((1 - TRACK_SHARE_MAX) * 2 * MIN_TRANCHE) / U });
-        for (const c of use) if (c.segment === "housing") add(`x:${c.key}`, `share:${tk}`, (c.track === list[0].track ? 1 : 0) - TRACK_SHARE_MAX);
       }
     }
   }
@@ -706,6 +731,7 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
       // sign as fix_all above (it was added, which counted a refinanced linked
       // debt twice and an unlinked one as negative).
       put("link_all", -((d.linked ? 1 : 0) - psi) * (d.balance / U));
+      for (const { t, cap } of wsh) put(`wsh:${t}`, -((d.track === t ? 1 : 0) - cap) * (d.balance / U));
       if (s.ltv) {
         // Refinanced, its balance leaves the kept side (and returns as x).
         put("ltv_h", -d.balance / U);

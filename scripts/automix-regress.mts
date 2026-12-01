@@ -209,6 +209,22 @@ for (const c of await cases()) {
           const r = verdict(goal, ro, rn);
           v = r.v;
           line = `${head}${v.padEnd(26)}${r.why} | old ${show(ro)} | new ${show(rn)}`;
+          // מאוזן's answer is a point between its two ends, not the cheapest mix of its structure, so re-solving
+          // both structures for cost can read a better answer as "mixed" (2026-12-01: L01 today ₪6,538 / ₪2,029,105
+          // against the old ₪6,556 / ₪2,032,456, re-solved ₪6,690 against ₪6,580). Then the ANSWERS decide: today's
+          // is better only if it beats both the old answer and the old structure re-solved, on payment and forecast.
+          if (goal === "balanced" && v === "mixed") {
+            const nm = n.metrics.monthly;
+            const np = n.stress[0]?.totalPaid ?? NaN;
+            const om = o.metrics.monthly;
+            const op = o.stress[0]?.totalPaid ?? NaN;
+            const neutral = rn.reference?.neutral ?? 500;
+            const beats = (m: number, pd: number) => nm <= m + 0.5 && np <= pd + neutral;
+            if (beats(om, op) && beats(ro.monthly!, ro.paid![0])) {
+              v = "new better";
+              line = `${head}${"new better (answers)".padEnd(26)}today ₪${fmt(nm)}/₪${fmt(np)} beats the old answer ₪${fmt(om)}/₪${fmt(op)} and its structure re-solved ₪${fmt(ro.monthly!)}/₪${fmt(ro.paid![0])} (re-solved, the two read: ${r.why})`;
+            }
+          }
         }
       }
       tally.set(v, (tally.get(v) ?? 0) + 1);

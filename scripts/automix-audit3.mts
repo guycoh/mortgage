@@ -30,8 +30,9 @@ import {
   MIN_TRANCHE,
   FIXED_MIN,
   LINKED_MAX,
-  TRACK_SHARE_MAX,
-  TRACK_SHARE_EXEMPT,
+  SHARE_TRACKS,
+  TRACK_SHARE_SLACK,
+  trackCap,
   LTV_MAX,
   PTI_MAX,
   AP_LTV,
@@ -224,16 +225,22 @@ type Mix = {
   propBal: number;
   propFixed: number;
   propLinked: number;
+  /** The property's credit per track (whole-mix track ceiling, rules.ts TRACK_SHARE_MAX). */
+  propTrack: Record<string, number>;
   housingBal: number;
   securedBal: number;
   ptiMonthly: number;
 };
 
+const PATH_TRACK: Record<number, string> = { 1: "prime", 2: "klz", 3: "kz", 4: "mlz", 5: "mz" };
+/** A track's whole-mix ceiling as the engine holds it: max(⅔, today's share). */
+const capToday = (w: { today: Mix }, t: string) => trackCap(w.today.propBal > 0 ? (w.today.propTrack[t] ?? 0) / w.today.propBal : 0);
+
 function emptyMix(H: number): Mix {
-  return { monthly: 0, typedPaid: 0, priced: 0, balance: 0, months: 0, paid: ECONOMIES.map(() => 0), reg: ECONOMIES.map(() => new Array(H).fill(0)), cb0: new Array(H).fill(0), pv: 0, propBal: 0, propFixed: 0, propLinked: 0, housingBal: 0, securedBal: 0, ptiMonthly: 0 };
+  return { monthly: 0, typedPaid: 0, priced: 0, balance: 0, months: 0, paid: ECONOMIES.map(() => 0), reg: ECONOMIES.map(() => new Array(H).fill(0)), cb0: new Array(H).fill(0), pv: 0, propBal: 0, propFixed: 0, propLinked: 0, propTrack: {}, housingBal: 0, securedBal: 0, ptiMonthly: 0 };
 }
 function copyMix(m: Mix): Mix {
-  return { ...m, paid: m.paid.slice(), reg: m.reg.map((r) => r.slice()), cb0: m.cb0.slice() };
+  return { ...m, paid: m.paid.slice(), reg: m.reg.map((r) => r.slice()), cb0: m.cb0.slice(), propTrack: { ...m.propTrack } };
 }
 /** m += row (in place). */
 function addRow(m: Mix, e: RowEval) {
@@ -261,6 +268,8 @@ function addRow(m: Mix, e: RowEval) {
     m.propBal += e.amount;
     if (isFixedPath(e.path)) m.propFixed += e.amount;
     if (isLinkedPath(e.path)) m.propLinked += e.amount;
+    const tk = PATH_TRACK[e.path];
+    if (tk) m.propTrack[tk] = (m.propTrack[tk] ?? 0) + e.amount;
   }
   if (e.housingLtv) m.housingBal += e.amount;
   if (e.housingLtv || e.onProperty) {
@@ -607,6 +616,8 @@ type World = {
   budget: number;
   reliefBudget: number;
   bankLaw: boolean;
+  /** Internal refinance: 329 §7 on all the bank's credit on the property (Q&A 5.1), not on the new money. */
+  sameBank: boolean;
   phi: number;
   psi: number;
   income: number | null;
@@ -710,6 +721,7 @@ function worldOf(id: string, profileName: string, input: AutoMixInput, res: Auto
     budget,
     reliefBudget: given && given > R.monthly ? R.monthly : budget,
     bankLaw: ctx.pricing.tier.tier !== "nonbank",
+    sameBank: !!ctx.base.sameBank,
     phi: Math.min(FIXED_MIN, fixedToday),
     psi: Math.max(LINKED_MAX, linkedToday),
     income: pr.income && pr.income > 0 ? pr.income : null,
@@ -928,18 +940,13 @@ function failures(c: Cand, r: Rules, statusOk = true): string[] {
     const N = sum(ts.map((t) => t.amount));
     const us = ts.map((t) => w.unitByKey.get(t.key)!);
     const fixed = sum(ts.filter((t) => w.unitByKey.get(t.key)!.fixed).map((t) => t.amount));
-    if (w.bankLaw && fixed / N < FIXED_MIN - 0.005) out.push(`${seg} fixed ${(fixed / N).toFixed(3)}`);
+    if (w.bankLaw && !w.sameBank && fixed / N < FIXED_MIN - 0.005) out.push(`${seg} fixed ${(fixed / N).toFixed(3)}`);
     if (new Set(us.map((u) => u.track)).size !== us.length) out.push(`${seg} two tranches on one track`);
     if (ts.length > (seg === "housing" ? MAX_HOUSING_TRANCHES : MAX_AP_TRANCHES)) out.push(`${seg} count`);
     if (ts.length > 1 && ts.some((t) => t.amount < MIN_TRANCHE)) out.push(`${seg} tranche under ₪50k`);
     if (ts.length > 1 && ts.some((t) => t.amount < SLIVER_SHARE * N)) out.push(`${seg} sliver`);
     if (ts.filter((t) => t.amount % 1000 !== 0).length > 1) out.push(`${seg} rounding`);
     if (ts.some((t) => !(t.amount > 0) || !Number.isInteger(t.amount))) out.push(`${seg} amount`);
-    if (seg === "housing") {
-      const linked = sum(ts.filter((t) => w.unitByKey.get(t.key)!.linked).map((t) => t.amount));
-      if (linked / N > LINKED_MAX + 0.005) out.push(`linked ${(linked / N).toFixed(3)}`);
-      if (r.shareCap) for (const t of ts) if (!TRACK_SHARE_EXEMPT.includes(w.unitByKey.get(t.key)!.track) && t.amount > TRACK_SHARE_MAX * N + (1 - TRACK_SHARE_MAX) * 2 * MIN_TRANCHE + 1000) out.push("share cap");
-    }
     for (const u of us) {
       if (u.years > (seg === "allPurpose" ? w.apYears : w.maxYears) || u.years < MIN_YEARS[u.track]) out.push(`term ${u.years}`);
       if (w.age && w.age + u.years > 80) out.push("age");
@@ -954,6 +961,7 @@ function failures(c: Cand, r: Rules, statusOk = true): string[] {
     const lk = m.propLinked / m.propBal;
     if (w.bankLaw && fx < w.phi - 0.005) out.push(`property fixed ${fx.toFixed(3)}`);
     if (lk > w.psi + 0.005) out.push(`property linked ${lk.toFixed(3)}`);
+    if (r.shareCap) for (const t of SHARE_TRACKS) if ((m.propTrack[t] ?? 0) > capToday(w, t) * m.propBal + TRACK_SHARE_SLACK + 1000) out.push(`share cap ${t}`);
   }
   if (w.income && m.ptiMonthly > PTI_MAX * w.income + 0.5) out.push("PTI");
   if (w.ltv && c.tr.length) {
@@ -1042,19 +1050,19 @@ function solveAmounts(w: World, b: Base, r: Rules, colsIn: Unit[], obj: Obj, ex:
   const open = integer ? cols.length : 0;
   if (useH) rows.push({ a: vec((u) => (u.seg === "housing" ? 1 : 0)), lo: b.NH / U, hi: b.NH / U });
   if (useA) rows.push({ a: vec((u) => (u.seg === "allPurpose" ? 1 : 0)), lo: b.NA / U, hi: b.NA / U });
-  if (w.bankLaw) {
+  if (w.bankLaw && !w.sameBank) {
     if (useH) rows.push({ a: vec((u) => (u.seg === "housing" ? (u.fixed ? 1 : 0) - FIXED_MIN : 0)), lo: 0 });
     if (useA) rows.push({ a: vec((u) => (u.seg === "allPurpose" ? (u.fixed ? 1 : 0) - FIXED_MIN : 0)), lo: 0 });
   }
-  if (useH) rows.push({ a: vec((u) => (u.seg === "housing" ? (u.linked ? 1 : 0) - LINKED_MAX : 0)), hi: 0 });
   const allProp = K.propBal + b.NH + b.NA;
   if (allProp > 0 && w.today.propBal > 0) {
     if (w.bankLaw) rows.push({ a: vec((u) => (u.fixed ? 1 : 0)), lo: (w.phi * allProp - K.propFixed) / U });
     rows.push({ a: vec((u) => (u.linked ? 1 : 0)), hi: (w.psi * allProp - K.propLinked) / U });
   }
-  if (r.shareCap && useH)
-    for (const t of ["prime", "kz", "mlz", "mz"] as TrackKey[])
-      if (cols.some((u) => u.track === t && u.seg === "housing")) rows.push({ a: vec((u) => (u.track === t && u.seg === "housing" ? 1 : 0)), hi: (TRACK_SHARE_MAX * b.NH + (1 - TRACK_SHARE_MAX) * 2 * MIN_TRANCHE) / U });
+  // The whole-mix track ceiling: the property's credit on a track after the move (kept + new) ≤ max(⅔, today)·all + slack.
+  if (r.shareCap && allProp > 0 && w.today.propBal > 0)
+    for (const t of SHARE_TRACKS)
+      if (cols.some((u) => u.track === t)) rows.push({ a: vec((u) => (u.track === t ? 1 : 0)), hi: (capToday(w, t) * allProp - (K.propTrack[t] ?? 0) + TRACK_SHARE_SLACK) / U });
   const mRow = vec((u) => u.m * U);
   if (r.ceiling !== null) rows.push({ a: mRow, hi: r.ceiling - K.monthly - 0.6 * open });
   if (ex.monthlyMax !== undefined) rows.push({ a: mRow, hi: ex.monthlyMax - K.monthly - 0.6 * open });
