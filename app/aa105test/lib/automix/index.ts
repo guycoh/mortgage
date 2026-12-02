@@ -423,6 +423,10 @@ function bookOf(rows: ImportedLoan[], input: AutoMixInput, f: Forecast): Book {
   let totalInterest = 0;
   let totalPaid = 0;
   let pricedBalance = 0;
+  // A מענק מותנה is in the balance and the track shares (it is on the letter and
+  // the optimizer keeps it), but it is never repaid: it is no part of the
+  // principal ריבית והצמדה is measured from, nor of the average rate.
+  let grantBalance = 0;
   let rateW = 0;
   let months = 0;
   const typedPay: number[] = [];
@@ -451,7 +455,8 @@ function bookOf(rows: ImportedLoan[], input: AutoMixInput, f: Forecast): Book {
     p.bal.forEach((x, k) => addInto(bal[k], x));
     if (Number(l.months) > 0 && amount > 0) {
       pricedBalance += amount;
-      rateW += amount * (Number(l.rate) || 0);
+      if (isGrant(l)) grantBalance += amount;
+      else rateW += amount * (Number(l.rate) || 0);
       months = Math.max(months, Math.round(Number(l.months)));
       const t = TRACK_OF[Number(l.path_id)];
       if (t) byTrack.set(t, (byTrack.get(t) ?? 0) + amount);
@@ -478,10 +483,10 @@ function bookOf(rows: ImportedLoan[], input: AutoMixInput, f: Forecast): Book {
     peakMonthly: typedRegular.length ? Math.max(...typedRegular) : 0,
     months,
     totalPaid,
-    totalCost: totalPaid - pricedBalance,
+    totalCost: totalPaid - (pricedBalance - grantBalance),
     totalInterest,
     pv: pvOf(typedPay, input.discountRate),
-    avgRate: pricedBalance ? rateW / pricedBalance : 0,
+    avgRate: pricedBalance - grantBalance ? rateW / (pricedBalance - grantBalance) : 0,
     shares,
     fixedShare: shareOf((t) => t === "klz" || t === "kz"),
     linkedShare: shareOf((t) => t === "kz" || t === "mz"),
@@ -489,7 +494,7 @@ function bookOf(rows: ImportedLoan[], input: AutoMixInput, f: Forecast): Book {
       ? {
           peakMonthly: outlookPay.length ? Math.max(...outlookPay) : 0,
           totalPaid: outlookPaid,
-          totalCost: outlookPaid - pricedBalance,
+          totalCost: outlookPaid - (pricedBalance - grantBalance),
           pv: outlookPv,
         }
       : null,

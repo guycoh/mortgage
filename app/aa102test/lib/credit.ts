@@ -12,7 +12,7 @@ import { fxCurrencyOf } from "@/lib/fx";
 import type { CreditReport } from "@/lib/credit-parser/types";
 import type { BankStatement } from "@/lib/bank-parser/types";
 import { extractLoans, type ExtractedLoan } from "@/lib/credit-parser/loan-mapping";
-import { priceLoan, type Assume } from "./price";
+import { isGrant, priceLoan, type Assume } from "./price";
 import type { Loan } from "@/app/private/crm/leads/simulators/components/LoanTable";
 import { creditReportPurpose } from "@/lib/bank-parser/purpose";
 import { purposeFrom, type PurposeId } from "./purposes";
@@ -75,6 +75,9 @@ export function perShekel(
   let principal = 0;
   let unpriced = 0;
   for (const l of rows) {
+    // A מענק מותנה is neither: it is priced (at nothing, by its terms) and it is
+    // not repaid, so it belongs in no denominator and in no "ללא תקופה" count.
+    if (isGrant(l)) continue;
     const amount = Math.round(Number(l.amount) || 0);
     const res = priceLoan(l, annualInflation);
     if (res.totalPaid > 0) {
@@ -332,15 +335,23 @@ export function masterTotals(rows: ImportedLoan[]) {
   let principal = 0;
   let indexation = 0;
   let fee = 0;
+  let grantFee = 0;
   let balance = 0;
   for (const l of rows) {
     principal += principalOf(l);
     indexation += indexationOf(l);
-    fee += feeOf(l);
+    // A מענק מותנה stays as it is in every proposal (the optimizer locks it too):
+    // nobody repays it to refinance, so its printed fee is no cost of moving and
+    // no new principal. It stays on the master as the letter printed it.
+    if (isGrant(l)) grantFee += feeOf(l);
+    else fee += feeOf(l);
     balance += Math.round(money(l.amount));
   }
-  return { principal, indexation, fee, balance, withFees: balance + fee };
+  return { principal, indexation, fee, grantFee, balance, withFees: balance + fee };
 }
+
+/** The fee a copy "עם עמלות" adds to this row: none on a grant, which is kept, not repaid. */
+export const foldableFeeOf = (l: ImportedLoan) => (isGrant(l) ? 0 : feeOf(l));
 
 /**
  * ONE ROW OF THE MASTER, AS A ROW OF A PROPOSAL.
@@ -360,7 +371,7 @@ export function masterTotals(rows: ImportedLoan[]) {
  * own rate, in today's money — as SmartNPV prices its שכפול משכנתה נוכחית.
  */
 export function foldMasterRow(l: ImportedLoan, withFees: boolean, mixId: string): ImportedLoan {
-  const fee = withFees ? feeOf(l) : 0;
+  const fee = withFees ? foldableFeeOf(l) : 0;
   // `amount` IS principal + indexation — the balance the rail already states —
   // so it is taken as it stands rather than re-derived from the two parts.
   const balance = Math.round(money(l.amount));

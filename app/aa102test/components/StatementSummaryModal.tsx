@@ -35,6 +35,7 @@ const TRACK_PLAIN: Record<string, string> = {
   "variable-linked": "מתעדכנת וגם צמודה למדד",
   fx: "צמודה למטבע חוץ",
   unknown: "",
+  grant: "מענק מהמדינה — אינו נפרע כל עוד התנאים מתקיימים",
 };
 
 export default function StatementSummaryModal({

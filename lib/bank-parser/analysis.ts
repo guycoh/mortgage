@@ -139,6 +139,7 @@ export const TRACK_LABEL: Record<string, string> = {
   "fx-eur": 'מט"ח יורו',
   fx: 'צמודת מט"ח',
   unknown: "לא מסווג",
+  grant: "מענק מותנה",
 };
 
 /** Matches TRACK_HEX on the board — paths 6 and 7 carry the same two hues. */
@@ -152,10 +153,14 @@ export const TRACK_COLOR: Record<string, string> = {
   "fx-eur": "#4d7c0f",
   fx: "#6b53d8",
   unknown: "#8b93a7",
+  grant: "#64748b",
 };
 
 /** The composition key a tranche belongs to. */
 export function trackKey(t: BankTranche): string {
+  // A grant is no track's money: filed under its printed linkage it read as a
+  // קבועה צמודה slice with no rate.
+  if (t.grant) return "grant";
   if (t.linkage === "fx")
     return t.fxCurrency === "USD" ? "fx-usd" : t.fxCurrency === "EUR" ? "fx-eur" : "fx";
   if (t.rateKind === "prime") return "prime";
@@ -284,6 +289,11 @@ export function analyseStatement(st: BankStatement): StatementAnalysis {
   const loanArrears = st.loans.reduce((s, l) => s + (l.printed.arrears ?? 0), 0);
   const loanOther = st.loans.reduce((s, l) => s + (l.printed.otherCharges ?? 0), 0);
   const trancheFees = sum((t) => t.breakFee);
+  // A מענק מותנה stands in the balance and the payoff exactly as the bank
+  // prints them (both reconcile to the letter), but it is not priced money: it
+  // carries no rate to average and is never worth moving — repaying it only
+  // forfeits the grant. So it is left out of every rate and every ranking.
+  const priced = (t: BankTranche) => (t.grant ? null : t.rate);
 
   /* ---- composition */
   const byKey = new Map<string, BankTranche[]>();
@@ -302,7 +312,7 @@ export function analyseStatement(st: BankStatement): StatementAnalysis {
         balance: b,
         share: balance > 0 ? b / balance : 0,
         monthly: ts.reduce((s, t) => s + (t.monthly ?? 0), 0),
-        rate: weighted(ts.map((t) => ({ balance: t.balance, value: t.rate }))),
+        rate: weighted(ts.map((t) => ({ balance: t.balance, value: priced(t) }))),
         count: ts.length,
         variable: ts.some((t) => t.rateKind === "variable" || t.rateKind === "prime"),
         linked: ts.some((t) => t.linkage === "linked"),
@@ -339,6 +349,7 @@ export function analyseStatement(st: BankStatement): StatementAnalysis {
 
   /* ---- recycle ranking */
   const recycle: RecycleCandidate[] = live
+    .filter((t) => !t.grant)
     .map((t) => {
       // An unprinted fee stays unknown all the way down — no ratio, no ranking
       // as a cheap exit. It sorts after every priced tranche of a similar rate.
@@ -381,8 +392,8 @@ export function analyseStatement(st: BankStatement): StatementAnalysis {
       operationalFee,
       accruedInterest: sum((t) => t.accruedInterest),
       arrears: sum((t) => t.arrears) + loanArrears,
-      rate: weighted(live.map((t) => ({ balance: t.balance, value: t.rate }))),
-      forecastRate: weighted(live.map((t) => ({ balance: t.balance, value: t.forecastRate }))),
+      rate: weighted(live.map((t) => ({ balance: t.balance, value: priced(t) }))),
+      forecastRate: weighted(live.map((t) => ({ balance: t.balance, value: t.grant ? null : t.forecastRate }))),
       longestMonths: live.reduce<number | null>(
         (m, t) => (t.months && (m === null || t.months > m) ? t.months : m),
         null
@@ -398,7 +409,7 @@ export function analyseStatement(st: BankStatement): StatementAnalysis {
       indexationDrag: principal > 0 ? indexation / principal : 0,
     },
     recycle,
-    freeToBreak: live.filter((t) => t.breakFee === 0),
+    freeToBreak: live.filter((t) => t.breakFee === 0 && !t.grant),
     feeUnreported: live.filter((t) => t.breakFee === null),
     feeUnreportedCovered: (() => {
       const loans = st.loans.filter((l) => l.tranches.some((t) => (t.balance ?? 0) > 0 && t.breakFee === null));

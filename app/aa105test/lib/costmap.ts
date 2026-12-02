@@ -51,6 +51,8 @@ export interface CostRow {
   balloon: boolean;
   interestOnly: boolean;
   shared: boolean;
+  /** מענק מותנה — on the map with its balance, but it costs nothing and is not repaid. */
+  grant: boolean;
   marks: { text: string; tone: PainTone }[];
   /** The row's worst mark, for ordering and the rate cell's colour. */
   heat: 0 | 1 | 2;
@@ -182,6 +184,8 @@ interface Debt {
   interestOnly: boolean;
   shared: boolean;
   breakFee?: number | null;
+  /** מענק מותנה: no payment, forgiven at its end date — no cost, no principal repaid. */
+  grant?: boolean;
 }
 
 /** From a credit report (דוח ריכוז נתונים). */
@@ -230,7 +234,7 @@ export function buildCostMapFromStatement(a: StatementAnalysis, inflation: numbe
       uid: t.uid,
       family: "mortgage",
       bank: st.bankLabel,
-      track: TRACK_LABEL[trackKey(t)] ?? "לא מסווג",
+      track: t.grant ? "מענק מותנה" : (TRACK_LABEL[trackKey(t)] ?? "לא מסווג"),
       purpose: t.purpose,
       startDate: t.startDate,
       endDate: t.endDate,
@@ -249,6 +253,7 @@ export function buildCostMapFromStatement(a: StatementAnalysis, inflation: numbe
       interestOnly: false,
       shared: false,
       breakFee: t.breakFee,
+      grant: !!t.grant,
     }));
   return finish(debts, st.client.name, st.statementDate, inflation);
 }
@@ -263,19 +268,25 @@ function finish(debts: Debt[], client: string, reportDate: string, inflation: nu
     const months = d.months && d.months > 0 ? d.months : null;
     let interest: number | null = null;
     let indexation = 0;
-    if (months && rate !== null) {
+    if (d.grant) {
+      // Its terms (a 2% linked loan) describe what is owed if the conditions
+      // fail, not what will be paid: nothing is paid and nothing accrues.
+      interest = 0;
+    } else if (months && rate !== null) {
       const p = project(d.balance, rate, months, linked, inflation, d.interestOnly || d.balloon);
       series.push(p);
       interest = sum(p, (x) => x.interest);
       indexation = sum(p, (x) => x.indexation);
     }
-    const total = d.balance + (interest ?? 0) + indexation;
+    // What will be paid from here: a grant's balance is forgiven, not repaid.
+    const total = (d.grant ? 0 : d.balance) + (interest ?? 0) + indexation;
     const start = yearOf(d.startDate);
     const yearsHeld = start ? Math.max(0, nowY - start) : null;
     const owedShare = d.original > 0 ? d.balance / d.original : null;
 
     const marks: CostRow["marks"] = [];
-    const dear = rate !== null && (family === "loan" ? rate >= 8 : rate >= 5);
+    if (d.grant) marks.push({ text: "מענק מותנה, ללא החזר", tone: "warn" });
+    const dear = !d.grant && rate !== null && (family === "loan" ? rate >= 8 : rate >= 5);
     if (d.overdue > 0) marks.push({ text: `₪${ils(d.overdue)} בפיגור`, tone: "pen" });
     if (dear) marks.push({ text: `ריבית ${pct(rate!, 2)}%`, tone: "pen" });
     if (d.balloon) marks.push({ text: "תשלום בלון", tone: "pen" });
@@ -288,7 +299,7 @@ function finish(debts: Debt[], client: string, reportDate: string, inflation: nu
             : `היתרה ירדה ב-${Math.round((1 - owedShare) * 100)}% ב-${Math.round(yearsHeld)} שנים`,
         tone: "warn",
       });
-    if (d.breakFee && d.breakFee > 0) marks.push({ text: `עמלת פירעון מוקדם ₪${ils(d.breakFee)}`, tone: "warn" });
+    if (d.breakFee && d.breakFee > 0 && !d.grant) marks.push({ text: `עמלת פירעון מוקדם ₪${ils(d.breakFee)}`, tone: "warn" });
     const heat: CostRow["heat"] = marks.some((m) => m.tone === "pen") ? 2 : marks.length ? 1 : 0;
 
     return {
@@ -311,7 +322,7 @@ function finish(debts: Debt[], client: string, reportDate: string, inflation: nu
       interest,
       indexation,
       total,
-      perShekel: interest !== null ? total / d.balance : null,
+      perShekel: interest !== null && !d.grant ? total / d.balance : null,
       owedShare,
       yearsHeld,
       overdue: d.overdue,
@@ -319,18 +330,23 @@ function finish(debts: Debt[], client: string, reportDate: string, inflation: nu
       balloon: d.balloon,
       interestOnly: d.interestOnly,
       shared: d.shared,
+      grant: !!d.grant,
       marks,
       heat,
     };
   });
 
-  const priced = rows.filter((r) => r.interest !== null);
+  const priced = rows.filter((r) => r.interest !== null && !r.grant);
   const balance = sum(rows, (r) => r.balance);
   const interest = sum(rows, (r) => r.interest ?? 0);
   const indexation = sum(rows, (r) => r.indexation);
-  const total = balance + interest + indexation;
+  // A grant's balance is on the map (it is what the letter prints) but it is
+  // forgiven, so it is in no cost: not in "total to pay", not in החזר לשקל's
+  // denominator, not in the average rate.
+  const grantBal = sum(rows.filter((r) => r.grant), (r) => r.balance);
+  const total = balance - grantBal + interest + indexation;
   const pricedBal = sum(priced, (r) => r.balance);
-  const rateRows = rows.filter((r) => r.rate !== null);
+  const rateRows = rows.filter((r) => r.rate !== null && !r.grant);
   const rateBal = sum(rateRows, (r) => r.balance);
 
   const totals: CostMap["totals"] = {
@@ -346,7 +362,7 @@ function finish(debts: Debt[], client: string, reportDate: string, inflation: nu
       mortgage: sum(rows.filter((r) => r.family === "mortgage"), (r) => r.balance),
       loan: sum(rows.filter((r) => r.family === "loan"), (r) => r.balance),
     },
-    unpriced: rows.length - priced.length,
+    unpriced: rows.filter((r) => r.interest === null).length,
   };
 
   /* ---------------------------------------------------------------- pains */
@@ -370,7 +386,7 @@ function finish(debts: Debt[], client: string, reportDate: string, inflation: nu
 
   // The dearest rate, when it is a real outlier and not a rounding-error balance.
   const avg = totals.rate ?? 0;
-  const dearest = rows.filter((r) => (r.rate ?? 0) > 0).sort((x, y) => (y.rate ?? 0) - (x.rate ?? 0));
+  const dearest = rows.filter((r) => !r.grant && (r.rate ?? 0) > 0).sort((x, y) => (y.rate ?? 0) - (x.rate ?? 0));
   if (dearest.length) {
     const top = dearest[0].rate ?? 0;
     const same = dearest.filter((r) => Math.abs((r.rate ?? 0) - top) < 0.01);
@@ -419,8 +435,8 @@ function finish(debts: Debt[], client: string, reportDate: string, inflation: nu
     pains.push({ id: "balloon", label: "תשלום בלון", tone: "pen", figure: `₪${ils(sum(balloons, (r) => r.balance))}`, title: "יוחזרו בתשלום אחד בסוף התקופה", uids: balloons.map((r) => r.uid) });
 
   const varBal = sum(rows.filter((r) => r.variable), (r) => r.balance);
-  if (balance > 0 && varBal / balance >= 0.33)
-    pains.push({ id: "var", label: "ריבית משתנה", tone: "warn", figure: `${Math.round((varBal / balance) * 100)}%`, title: "מהחוב עלול להתייקר כשהריבית עולה", uids: rows.filter((r) => r.variable).map((r) => r.uid) });
+  if (balance - grantBal > 0 && varBal / (balance - grantBal) >= 0.33)
+    pains.push({ id: "var", label: "ריבית משתנה", tone: "warn", figure: `${Math.round((varBal / (balance - grantBal)) * 100)}%`, title: "מהחוב עלול להתייקר כשהריבית עולה", uids: rows.filter((r) => r.variable).map((r) => r.uid) });
 
   /* --------------------------------------------------------------- tracks */
   const byTrack = new Map<string, CostRow[]>();

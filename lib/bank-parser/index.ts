@@ -200,7 +200,21 @@ function auditTranches(st: BankStatement): string[] {
 }
 
 /** Carry the detection's own findings onto the statement. */
+/**
+ * A מענק is a grant on every bank's letter, whatever column says so. Poalim
+ * prints it as סוג הלוואה (its reader sets `grant`); another bank may put the
+ * word in the track, the funding source (Mizrahi's סוג ההלוואה), the repayment
+ * method or the purpose. One rule for every template, after every reader, so a
+ * new bank's grant is not priced as a loan until someone notices.
+ */
+function markGrants(st: BankStatement) {
+  const all = [...st.tranches, ...st.loans.flatMap((l) => l.tranches)];
+  for (const t of all)
+    if (!t.grant && /מענק/.test(`${t.rawTrack} ${t.fundingSource} ${t.amortization} ${t.purpose}`)) t.grant = true;
+}
+
 function withMeta(st: BankStatement, det: Detection): BankStatement {
+  markGrants(st);
   settlePaymentDay(st);
   const warnings = [
     ...st.warnings,

@@ -1653,7 +1653,9 @@ export default function Ledger({
                                   data-dirty={dirty.has("prepayment_fee") || undefined} data-moved={moved.has("prepayment_fee") || undefined}
                                   title={
                                     feeOf(loan) > 0
-                                      ? `עמלת פרעון מוקדם ${feeOf(loan).toLocaleString("he-IL")} — תתווסף לקרן בשכפול עם עמלות`
+                                      ? isGrant(loan)
+                                        ? `עמלת פרעון מוקדם ${feeOf(loan).toLocaleString("he-IL")} — המחיר של פירעון המענק. המענק נשאר בכל תמהיל, ולכן העמלה אינה נוספת לקרן בשכפול`
+                                        : `עמלת פרעון מוקדם ${feeOf(loan).toLocaleString("he-IL")} — תתווסף לקרן בשכפול עם עמלות`
                                       : "עמלת פרעון מוקדם — לא הוזנה"
                                   }
                                 >

@@ -417,7 +417,13 @@ export const todayPayment = (res: PricedLoan, payment: number = res.monthlyPayme
  * a saved column — so the mark survives a save and a reload with no migration.
  */
 export const GRANT_TYPE = "מענק מותנה";
-export const isGrant = (l: { source_type?: string | null }) => (l.source_type ?? "").includes(GRANT_TYPE);
+/**
+ * Any grant wording, not one bank's phrase: "מענק מותנה" (Poalim), "מענק מקום",
+ * a bare "מענק" typed or read elsewhere. Every reader writes GRANT_TYPE, but a
+ * row saved, typed or merged from another source may carry its own words, and a
+ * grant missed here is priced as a loan and counted as principal everywhere.
+ */
+export const isGrant = (l: { source_type?: string | null }) => /מענק/.test(l.source_type ?? "");
 
 /**
  * A grant's schedule: nothing paid, no interest, the balance standing until the

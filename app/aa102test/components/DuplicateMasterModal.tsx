@@ -21,7 +21,7 @@ import { motion } from "motion/react";
 import { X } from "@phosphor-icons/react";
 import Btn from "./Btn";
 import Money from "./Money";
-import { masterTotals, owedOnly, type ImportedLoan } from "../lib/credit";
+import { foldableFeeOf, masterTotals, owedOnly, type ImportedLoan } from "../lib/credit";
 
 export default function DuplicateMasterModal({
   mixName,
@@ -41,7 +41,7 @@ export default function DuplicateMasterModal({
   // states the figures the advisor will recognise from the sheet above.
   const owed = useMemo(() => owedOnly(loans), [loans]);
   const t = useMemo(() => masterTotals(owed), [owed]);
-  const feeRows = owed.filter((l) => (Number(l.prepayment_fee) || 0) > 0).length;
+  const feeRows = owed.filter((l) => foldableFeeOf(l) > 0).length;
   const hasFees = t.fee > 0;
 
   // Focus lands on the answer most advisors give — fund the fees — when there
@@ -127,6 +127,19 @@ export default function DuplicateMasterModal({
                 <Money value={t.fee} weight={600} sign color={hasFees ? "var(--warn)" : undefined} />
               </dd>
             </div>
+            {/* The grant's own fee is what repaying the grant would cost. The copy
+                keeps the grant, so that fee is named and left out, not hidden. */}
+            {t.grantFee > 0 && (
+              <div className="lgr-ask-line" data-quiet>
+                <dt>
+                  עמלת המענק המותנה
+                  <em>המענק נשאר, לא נפרע</em>
+                </dt>
+                <dd>
+                  <Money value={t.grantFee} weight={600} />
+                </dd>
+              </div>
+            )}
           </dl>
         </div>
 

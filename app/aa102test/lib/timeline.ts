@@ -9,7 +9,7 @@
 // the number the החזר חודשי column sums to.
 
 import { boardMonthly, isIndexedPath, type ImportedLoan } from "./credit";
-import { asEcon, priceLoan, todayPayment, type Assume, type PricedLoan } from "./price";
+import { asEcon, isGrant, priceLoan, todayPayment, type Assume, type PricedLoan } from "./price";
 import { inflationAt } from "./forecast";
 
 /**
@@ -116,7 +116,9 @@ export function buildTimeline(loans: ImportedLoan[], annualInflation: Assume): T
     let den = 0;
     for (const r of rows) {
       const row = r.res.schedule[m - 1];
-      if (!row || row.openingBalance <= 0) continue;
+      // A מענק מותנה is never repaid and costs nothing; at 0% it would read as
+      // the cheapest shekel in the mix and pull the average down.
+      if (!row || row.openingBalance <= 0 || isGrant(r.loan)) continue;
       // The rate the month was actually priced at — the forecast path when the
       // board runs on one, the typed rate otherwise.
       num += (r.res.rates[m - 1] ?? r.rate) * row.openingBalance;
@@ -231,7 +233,7 @@ export function buildMixLine(loans: ImportedLoan[], assume: Assume): MixLine | n
       // paid − principal; year by year it is what the year really cost.
       const grow = (r.res.index[m - 1] || 1) / (m > 1 ? r.res.index[m - 2] || 1 : 1) - 1;
       yearCost[Math.floor((m - 1) / 12)] += row.interest + row.openingBalance * grow;
-      if (row.openingBalance > 0) {
+      if (row.openingBalance > 0 && !isGrant(r.l)) {
         const eff = Math.pow(1 + (r.res.rates[m - 1] || 0) / 1200, 12) * (r.linked ? 1 + cpi / 100 : 1) - 1;
         num += eff * 100 * row.openingBalance;
         den += row.openingBalance;
