@@ -145,6 +145,13 @@ export const NONBANK_LTV = { first: 0.8, combined: 0.8 };
  * ladder was built on (Midroog pool report; the CEO's "about 7.5%"), so FLOOR_TO_TYPICAL = 1.8 points, and
  * the grade's spread (LADDER_SPREAD) is added on top of that, as on the ladder. The lien is in the floor
  * itself (each lender states its second-lien floor), so SECOND_LIEN_SPREAD is not added again.
+ * Checked 2026-12-02 against Mimun Yashir's own reported averages (Globes, as cited by shakoof.org.il): fixed
+ * CPI-linked 7.47% in Q1 2026 (8.29% in 2024), prime 9.6% (10.24%). 7.47 − 5.6 = 1.87 points, over a book of
+ * first AND second liens and before the rate cuts that followed: 1.8 on the first-lien floor is at or slightly
+ * above the market, and the second-lien floor + 1.8 (9.3%) above the book's average, so non-bank offers are
+ * priced on the cautious side. Prime: 9.6% is about prime + 4 at Q1 2026 rates, NONBANK.primeMargin.
+ * Credito's pool (S&P Maalot, 21/01/2026) is all fixed CPI-linked, 90.5% first lien, OLTV 50.65%; no average
+ * rate is published there.
  *
  * Who takes whom: grade A any lender; grades B and C only a lender marked for complex clients
  * (לקוחות מורכבים); grade D none (credit in insolvency needs the trustee). No lender in the table is
