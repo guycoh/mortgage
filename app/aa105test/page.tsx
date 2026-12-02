@@ -20,5 +20,5 @@ export default async function Aa105TestPage({
     redirect(`/aa105test/${id}${initialTool === "mix" ? "" : `?tool=${initialTool}`}`);
   }
 
-  return <Simulator lead={null} initialTool={initialTool} variant="v105" base="/aa105test" />;
+  return <Simulator lead={null} initialTool={initialTool} variant="v105" base="/aa105test" noPicker />;
 }

@@ -316,6 +316,7 @@ export default function Simulator({
   lead,
   endpoint = "/api/aa100/mixes",
   locked = false,
+  noPicker = false,
   initialTool = "mix",
   variant,
   base = "/aa102test",
@@ -338,6 +339,12 @@ export default function Simulator({
    * was taken out of the URL.
    */
   locked?: boolean;
+  /**
+   * No lead picker and no "בחרו ליד כדי לשמור": a lead, when there is one, is
+   * shown as a static label (as when locked) and saves as usual; without one
+   * the save button is not rendered. /aa105test, by the owner's call.
+   */
+  noPicker?: boolean;
   /**
    * Which tool the surface opens on, resolved on the server from ?tool= so a
    * deep link paints the right one on the first frame instead of showing the
@@ -1379,7 +1386,7 @@ export default function Simulator({
           />
 
           <div className="lgr-nav-end">
-            {locked ? (
+            {noPicker && !lead ? null : locked || noPicker ? (
               // Same picker, no way out of it: the client is stated, not chosen.
               <span className="lgr-picker" data-static="" title="הליד שאליו משויך התמהיל">
                 <span className="lgr-avatar">{initialOf(lead?.name)}</span>
@@ -1438,7 +1445,7 @@ export default function Simulator({
           </motion.h1>
 
           <AnimatePresence initial={false}>
-            {tool === "mix" && (
+            {tool === "mix" && !(noPicker && !lead) && (
               <motion.div
                 key="mix-controls"
                 className="lgr-masthead-tools"

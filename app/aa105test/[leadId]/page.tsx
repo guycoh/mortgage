@@ -34,5 +34,5 @@ export default async function LeadBoardPage({
   const { data, error } = await supabase.from("leads").select("id, name").eq("id", id).limit(1);
   if (error || !data?.length) notFound();
 
-  return <Simulator lead={data[0]} initialTool={parseTool(tool)} variant="v105" base="/aa105test" />;
+  return <Simulator lead={data[0]} initialTool={parseTool(tool)} variant="v105" base="/aa105test" noPicker />;
 }
