@@ -64,6 +64,8 @@ export type SolverDebt = {
   linked: boolean;
   /** Its track, for the whole-mix track ceiling (rules.ts TRACK_SHARE_MAX); absent on a foreign-currency or unknown path. */
   track?: TrackKey;
+  /** A balloon today (בלון חלקי or מלא): what a like-for-like balloon may replace (rules.ts BALLOON). */
+  bullet?: boolean;
   /** Typed month-one payment (the board's figure). */
   monthly: number;
   /** Every future payment, per economy, ₪. */
@@ -93,6 +95,14 @@ export type Column = {
   track: TrackKey;
   segment: Segment;
   years: number;
+  /**
+   * A balloon (rules.ts BALLOON): 3 = בלון חלקי, interest only and the principal at the end; 4 = בלון מלא,
+   * nothing paid until the end. Absent on an amortizing (שפיצר) column. Its own track family (famOf), so it
+   * can sit beside an amortizing tranche of the same track.
+   */
+  sched?: 3 | 4;
+  /** A balloon's last payment (what falls due at its end), per ₪1 lent, the forecast economy: the end-of-term cap (rules.ts BALLOON). */
+  endPer?: number;
   /** Per ₪1 of principal. */
   monthly: number;
   paid: Vec;
@@ -243,6 +253,12 @@ export type Spec = {
    * instead of on the whole mix. Its answers seed and bound the real solve.
    */
   legacy?: boolean;
+  /**
+   * Balloon columns (rules.ts BALLOON) and their limits; null or absent: none. `ltvCap` (₪) bounds all
+   * balloon money (half the home's value, the 60+ product); `likeForLike` bounds it by the balloons it
+   * replaces (their balance and fee). Off in the legacy run, קיצור שנים and יציבות מרבית.
+   */
+  balloon?: { ltvCap: number | null; likeForLike: boolean; endCap?: number | null } | null;
   /**
    * Locked debts this goal may repay anyway (קיצור שנים: a state-eligibility
    * loan that alone holds the end date, and costs nothing to repay).
@@ -406,7 +422,8 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
 
   const needH = movable.some((d) => d.segment === "housing");
   const needAp = movable.some((d) => d.segment === "allPurpose") || cureAll > 0;
-  const use = cols.filter((c) => (c.segment === "housing" ? needH : needAp));
+  const balloonsOn = !!s.balloon && !s.legacy;
+  const use = cols.filter((c) => (c.segment === "housing" ? needH : needAp) && (!c.sched || balloonsOn));
 
   // ---- money
   C.set("fund_h", { equal: 0 });
@@ -518,6 +535,15 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
   if (s.legacy) C.set("link_h", { max: 0 });
   const wsh = s.shareCap && !s.legacy ? SHARE_TRACKS.filter((t) => use.some((c) => c.track === t) || keptOn(t) > 0).map((t) => ({ t, cap: trackCap(mortgageBal > 0 ? keptOn(t) / mortgageBal : 0) })) : [];
   for (const { t, cap } of wsh) C.set(`wsh:${t}`, { max: -(keptOn(t) - cap * mortgageBal) / U + TRACK_SHARE_SLACK / U });
+  // Balloon money (rules.ts BALLOON): at most half the home's value (60+), or at most the balloons it replaces.
+  const balloonCols = balloonsOn && use.some((c) => c.sched);
+  if (balloonCols && s.balloon!.ltvCap !== null) C.set("bl_ltv", { max: s.balloon!.ltvCap / U });
+  if (balloonCols && s.balloon!.likeForLike) C.set("bl_lfl", { max: 0 });
+  // Everything the balloons leave due at their end within the cap (the 60+ product, rules.ts BALLOON); with no
+  // cap (no known home value, or a like-for-like roll) no full balloon at all.
+  const endCap = balloonCols ? s.balloon!.endCap ?? null : null;
+  if (balloonCols && endCap !== null) C.set("bl_end", { max: endCap / U });
+  if (balloonCols && endCap === null && use.some((c) => c.sched === 4)) C.set("bl_full", { max: 0 });
   if (s.ltv) {
     // 329 §9: a refinance may not create a breach or enlarge one — so the cap is
     // the rule or today's balance, whichever is higher (a household already over
@@ -558,12 +584,19 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
     if (bankLaw) add(v, "fix_all", (FIXED[c.track] ? 1 : 0) - phi);
     add(v, "link_all", (LINKED[c.track] ? 1 : 0) - psi);
     for (const { t, cap } of wsh) add(v, `wsh:${t}`, (c.track === t ? 1 : 0) - cap);
+    if (balloonCols && c.sched && endCap !== null) add(v, "bl_end", c.endPer ?? 1e6);
+    if (balloonCols && c.sched === 4 && endCap === null) add(v, "bl_full", 1);
+    if (balloonCols && c.sched) {
+      if (s.balloon!.ltvCap !== null) add(v, "bl_ltv", 1);
+      if (s.balloon!.likeForLike) add(v, "bl_lfl", 1);
+    }
     if (s.legacy && seg === "h") add(v, "link_h", (LINKED[c.track] ? 1 : 0) - LINKED_MAX);
     if (s.ltv) {
       if (seg === "h") add(v, "ltv_h", 1);
       add(v, "ltv_all", 1);
     }
-    const tk = `${c.track}|${seg}`;
+    // Keyed on the short segment (h / ap): the per-track rows below select by it.
+    const tk = famOf({ ...c, segment: seg });
     if (!tracksOf.has(tk)) tracksOf.set(tk, []);
     tracksOf.get(tk)!.push(c);
   }
@@ -739,6 +772,8 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
       // debt twice and an unlinked one as negative).
       put("link_all", -((d.linked ? 1 : 0) - psi) * (d.balance / U));
       for (const { t, cap } of wsh) put(`wsh:${t}`, -((d.track === t ? 1 : 0) - cap) * (d.balance / U));
+      // A balloon refinanced frees its balance and fee for like-for-like balloon money.
+      if (balloonCols && s.balloon!.likeForLike && d.bullet) put("bl_lfl", -(d.balance + d.fee) / U);
       if (s.ltv) {
         // Refinanced, its balance leaves the kept side (and returns as x).
         put("ltv_h", -d.balance / U);
@@ -836,12 +871,15 @@ const better = (a: Plan, b: Plan) => a.ok && (!b.ok || a.objective < b.objective
 /** A starting point another goal reached: which debts moved and each track's term. */
 export type Seed = { refinance: string[]; terms: Record<string, number> };
 
+/** A column's track family: its track, its schedule when it is a balloon, and its segment (one term per family). */
+export const famOf = (c: { track: string; segment: string; sched?: number }) => `${c.track}${c.sched === 3 || c.sched === 4 ? `~${c.sched}` : ""}|${c.segment}`;
+
 export function termsOf(plan: Plan, cols: Column[]): Record<string, number> {
   const byKey = new Map(cols.map((c) => [c.key, c]));
   const out: Record<string, number> = {};
   for (const k of Object.keys(plan.amounts)) {
     const c = byKey.get(k);
-    if (c) out[`${c.track}|${c.segment}`] = c.years;
+    if (c) out[`${famOf(c)}`] = c.years;
   }
   return out;
 }
@@ -857,11 +895,11 @@ export function solveTerms(debtsIn: SolverDebt[], cols: Column[], s: Spec, seeds
   //    longest term) — the neighbourhood step below refines on the full grid.
   const grid = new Map<string, number[]>();
   for (const c of cols) {
-    const f = `${c.track}|${c.segment}`;
+    const f = `${famOf(c)}`;
     grid.set(f, [...(grid.get(f) ?? []), c.years]);
   }
   const coarse = cols.filter((c) => {
-    const ys = grid.get(`${c.track}|${c.segment}`)!;
+    const ys = grid.get(`${famOf(c)}`)!;
     const lo = Math.min(...ys);
     const hi = Math.max(...ys);
     return ys.length <= 8 || (c.years - lo) % 2 === 0 || c.years === hi;
@@ -902,7 +940,7 @@ export function solveTerms(debtsIn: SolverDebt[], cols: Column[], s: Spec, seeds
     if (!first.ok) return first;
   }
   const byKey = new Map(cols.map((c) => [c.key, c]));
-  const famKey = (c: Column) => `${c.track}|${c.segment}`;
+  const famKey = (c: Column) => `${famOf(c)}`;
   const families = Array.from(new Set(cols.map(famKey)));
   const yearsOf = new Map<string, number[]>();
   for (const f of families) yearsOf.set(f, Array.from(new Set(cols.filter((c) => famKey(c) === f).map((c) => c.years))).sort((x, y) => x - y));

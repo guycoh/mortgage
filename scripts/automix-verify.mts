@@ -185,7 +185,8 @@ export function verifier(market: MarketSnapshot, forecast: Forecast | null) {
       }
     }
     // The appraisal is one for the property: both files together pay it once.
-    if (p.tranches.some((t) => t.segment === "housing") && p.tranches.some((t) => t.segment === "allPurpose") && r.pricing.tier !== "nonbank")
+    // (Two lenders, two appraisals: the combined row's non-bank part, and the non-bank איחוד, are a lender of their own.)
+    if (p.tranches.some((t) => t.segment === "housing") && p.tranches.some((t) => t.segment === "allPurpose") && r.pricing.tier !== "nonbank" && p.goal !== "consolidateNonbank" && !(p.goal === "together" && p.structure !== "bank"))
       check(p.costs.setup <= __test.SETUP_HOUSING + __test.SETUP_AP_ALONE - 2500 + 1, `${tag}: setup ${p.costs.setup} pays the appraisal twice`);
     // The notice fee caveat only where a lender other than the debt's own refinances it.
     if (p.refinance === "internal" && p.structure === "bank" && !!p.priceBank && p.priceBank !== "system") check(!p.caveats.some((c) => c.includes("הודעה מוקדמת של 10 ימים")), `${tag}: notice-fee caveat on an internal refinance`);
@@ -271,9 +272,12 @@ export function verifier(market: MarketSnapshot, forecast: Forecast | null) {
     // With debt due now (override) the budget and every "versus today" are the reference's.
     const due = r.dueNow;
     const budget = due?.budget ?? input.profile.budget ?? r.today.monthly;
-    const nonbank = r.pricing.tier === "nonbank";
+    const nonbankTier = r.pricing.tier === "nonbank";
     const masterById = new Map(input.master.map((l) => [l.id, l]));
     for (const p of r.proposals) {
+      // A line priced at a non-bank lender answers to the law that binds it (the separation, 2026-12-02: איחוד
+      // חוץ בנקאי, and מחזור ואיחוד יחד when one of its two lenders is a non-bank one).
+      const nonbank = nonbankTier || p.goal === "consolidateNonbank" || (p.goal === "together" && p.structure !== "bank");
       if (p.status === "unavailable") {
         check(!!p.note, `${tag(p.goal)}: unavailable without a note`);
         continue;
@@ -322,7 +326,8 @@ export function verifier(market: MarketSnapshot, forecast: Forecast | null) {
         // 329 binds banks only (circular 2852); a non-bank mix answers to the Fair Credit Law below.
         // At the bank that holds the mortgage, Q&A 5.1 measures all its credit on the property (checked below), not the new money.
         if (!nonbank && !r.pricing.sameBank) check(fixed / N >= FIXED_MIN - 0.005, `${tag(p.goal)}: ${seg} fixed ${(fixed / N).toFixed(3)} < ⅓ (329 §7)`);
-        check(new Set(ts.map((t) => t.track)).size === ts.length, `${tag(p.goal)}: ${seg} two tranches on one track`);
+        // A balloon is its own family beside an amortizing tranche of the same track (solve.ts famOf).
+        check(new Set(ts.map((t) => `${t.track}~${t.schedule ?? 1}`)).size === ts.length, `${tag(p.goal)}: ${seg} two tranches on one track`);
         check(ts.length <= (seg === "housing" ? 4 : 2), `${tag(p.goal)}: ${seg} has ${ts.length} tranches`);
         if (ts.length > 1) check(ts.every((t) => t.amount >= MIN_TRANCHE - 1000), `${tag(p.goal)}: ${seg} tranche under ₪${MIN_TRANCHE}`);
         // A bank writes no home-secured all-purpose loan under BANK_AP_MIN (rules.ts), unless the rule's own
@@ -382,7 +387,8 @@ export function verifier(market: MarketSnapshot, forecast: Forecast | null) {
         else {
           // The non-bank lender's own policy: first lien, or first + second together.
           const secured = owed.filter((l) => l.group !== "loan" || l.source_type === "תמהיל אוטומטי").reduce((a, l) => a + Number(l.amount), 0);
-          const cap = p.structure === "secondLien" ? NONBANK_LTV.combined : NONBANK_LTV.first;
+          // (The named lender's own cap where the line states one: tiers.ts NONBANK_LENDERS.)
+          const cap = p.lender?.ltv ?? (p.structure === "secondLien" ? NONBANK_LTV.combined : NONBANK_LTV.first);
           check(secured <= cap * input.profile.propertyValue + 1, `${tag(p.goal)}: non-bank LTV ${(secured / input.profile.propertyValue).toFixed(3)} > ${cap}`);
         }
       }
@@ -391,7 +397,7 @@ export function verifier(market: MarketSnapshot, forecast: Forecast | null) {
       // (priceLoan at the typed inflation) as an IRR on the money received.
       if (nonbank && p.status !== "unavailable") {
         const fresh = owed.filter((l) => l.source_type === "תמהיל אוטומטי");
-        const fee = 0.01;
+        const fee = p.lender?.fee ?? 0.01;
         const received = fresh.reduce((a, l) => a + Number(l.amount), 0) * (1 - fee);
         if (fresh.length && received <= 1_197_707) {
           const ceiling = market.boi.rate + 15;
@@ -413,7 +419,8 @@ export function verifier(market: MarketSnapshot, forecast: Forecast | null) {
           }
           check(p.checks.some((c) => c.label === "תקרת העלות בחוק אשראי הוגן" && c.ok), `${tag(p.goal)}: non-bank proposal without a holding Fair Credit check`);
         }
-        check(!p.checks.some((c) => c.rule.includes("הוראה 329 סעיף 7")), `${tag(p.goal)}: a 329 check on a non-bank mix`);
+        // (Not on the two-lender combined line: its מחזור part is a bank's, and carries the bank's checks.)
+        if (p.goal !== "together") check(!p.checks.some((c) => c.rule.includes("הוראה 329 סעיף 7")), `${tag(p.goal)}: a 329 check on a non-bank mix`);
       }
       if (p.status === "ok") check(p.checks.every((c) => c.ok), `${tag(p.goal)}: ok with a failing check ${p.checks.filter((c) => !c.ok).map((c) => c.label)}`);
       // 4. kept rows are the board's own copy of the master row
@@ -479,6 +486,9 @@ export function verifier(market: MarketSnapshot, forecast: Forecast | null) {
         const own: Record<GoalId, boolean> = {
           payment: relief > -0.5 && (ref ? true : d.monthly < 0),
           consolidate: relief > -0.5 && (ref ? true : d.monthly < 0),
+          consolidateNonbank: relief > -0.5 && (ref ? true : d.monthly < 0),
+          // מחזור ואיחוד יחד: relief, or a saving at no higher a payment.
+          together: (relief > -0.5 && (ref ? true : d.monthly < 0)) || (fP < 0 && tP <= neutral && relief >= -0.5),
           // קיצור שנים never costs more than the reference, forecast or typed.
           years: (ref ? p.metrics.months < ref.months : d.months < 0) && fP <= neutral && tP <= neutral,
           savings: fP < 0 && tP <= neutral,
@@ -613,6 +623,9 @@ export function verifier(market: MarketSnapshot, forecast: Forecast | null) {
     if (pay?.status === "ok")
       for (const p of r.proposals) {
         if (p === pay || p.status === "unavailable") continue;
+        // The payment goal is the lowest payment of the מחזור lines (Proposal.section): איחוד and the combined
+        // row move other debts, and are their own products.
+        if ((p.section ?? "refi") !== "refi") continue;
         // A mix above the payment goal's ceiling (today's payment, or the reference) is not one it may take.
         if (!reliefFirst && p.metrics.monthly > refMonthly + 0.5) continue;
         check(payValue(pay) <= payValue(p) + slack(pay, p, "monthly") + 1, `${name}: payment ${pay.metrics.monthly} > ${p.goal} ${p.metrics.monthly} (displayed, value ${Math.round(payValue(pay))} > ${Math.round(payValue(p))})`);
@@ -676,7 +689,8 @@ export function verifier(market: MarketSnapshot, forecast: Forecast | null) {
         // …and none of the debts savings keeps as cheaper than new money (CHEAP_KEEP; the consolidation does not keep them).
         if (p.moves.some((m) => m.action !== "keep" && sav.moves.some((x) => x.id === m.id && x.heldCheap !== undefined))) continue;
         if (sav.status === "ok" && (p.costs.breakEvenMonths === null || p.costs.breakEvenMonths > BREAK_EVEN_MAX) && p.costs.prepaymentFees + p.costs.setup > 0) continue;
-        check(J(sav) <= J(p) * 1.0015 + 500 + slack(sav, p, "cost"), `${name}: savings cost ${fmt(J(sav))} > ${g} ${fmt(J(p))}`);
+        // (Within the מחזור lines: איחוד and the combined row move other debts — Proposal.section.)
+        if ((p.section ?? "refi") === "refi") check(J(sav) <= J(p) * 1.0015 + 500 + slack(sav, p, "cost"), `${name}: savings cost ${fmt(J(sav))} > ${g} ${fmt(J(p))}`);
       }
       // Audit S2: stable never beats savings on payment, forecast, worst economy and present value at once.
       // (Within savings' rules: a stable mix the typed read-out contradicts is one savings may not offer, L11 at 0% inflation.)
@@ -698,12 +712,16 @@ export function verifier(market: MarketSnapshot, forecast: Forecast | null) {
       const fP = (p: Proposal) => (p.stress[0] ? p.stress[0].totalPaid - p.stress[0].todayTotalPaid : 0);
       const nt = MATERIAL.neutral(r.proposals[0]?.stress[0]?.todayTotalPaid ?? 0);
       const offered = (g: GoalId) => r.proposals.find((p) => p.goal === g && p.status === "ok" && !p.sameAs);
-      const first = (["balanced", "savings", "stable", "years", "consolidate"] as GoalId[]).find((g) => {
+      const first = (["balanced", "savings", "stable", "years", "consolidate", "consolidateNonbank"] as GoalId[]).find((g) => {
         const p = offered(g);
         return p && fP(p) <= nt;
       });
       const asked = !!(input.profile.budget && input.profile.budget < (due?.reference.monthly ?? r.today.monthly) - 0.5);
-      const want = first ?? (asked ? (["balanced", "payment"] as GoalId[]).find((g) => offered(g)) : undefined) ?? null;
+      // מחזור ואיחוד יחד when it costs no more than the reference and is worth more than the line the rule picks.
+      const W = (p: Proposal) => p.metrics.monthly + fP(p) / RELIEF_PRICE_MAX;
+      const both = offered("together");
+      const alone = first ? offered(first) : undefined;
+      const want = both && fP(both) <= nt && (!alone || W(both) < W(alone) - 1) ? "together" : first ?? (asked ? (["balanced", "payment"] as GoalId[]).find((g) => offered(g)) : undefined) ?? null;
       check(r.recommended === want, `${name}: recommended ${r.recommended} where the rule picks ${want}`);
       if (r.recommended === null && r.proposals.some((p) => p.status === "ok")) wave.recNull++;
     }

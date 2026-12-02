@@ -114,9 +114,12 @@ const section = (s: string) => console.log(`\n### ${s}`);
  */
 function sameUnderOverride(on: AutoMixResult, off: AutoMixResult): boolean {
   const gated = new Set(off.proposals.filter((p) => (p.note ?? "").startsWith("הכסף החדש")).map((p) => p.goal));
+  // מחזור ואיחוד יחד is built from the איחוד lines: one the cost share gated is gated in it too.
+  const derived = new Set<string>();
+  if (gated.has("consolidate") || gated.has("consolidateNonbank")) derived.add("together");
   for (const p of on.proposals) if (gated.has(p.goal) && p.status === "ok") check(p.caveats.some((c) => c.includes("גבוהות מדי ביחס לחוב")), `${p.goal}: built past the cost share without saying so`);
   const cut = (x: AutoMixResult) =>
-    JSON.stringify({ ...x, ms: 0, ...(gated.size ? { recommended: null } : {}), proposals: x.proposals.map((p) => (gated.has(p.goal) ? { goal: p.goal } : gated.size ? { ...p, sameAs: undefined } : p)) });
+    JSON.stringify({ ...x, ms: 0, ...(gated.size ? { recommended: null } : {}), proposals: x.proposals.map((p) => (gated.has(p.goal) || derived.has(p.goal) ? { goal: p.goal } : gated.size ? { ...p, sameAs: undefined } : p)) });
   return cut(on) === cut(off);
 }
 
@@ -275,7 +278,7 @@ const cases: Case[] = [
     profile: { propertyValue: 2_000_000 },
     expect: (r) => [
       [r.proposals.filter((p) => p.status === "ok").every((p) => p.checks.some((c) => c.label.startsWith("שיעור מימון") && c.ok)), "LTV reported and holding"],
-      [r.proposals.every((p) => p.tranches.every((t) => t.segment === "housing")), "no all-purpose money above the §10א cap"],
+      [r.proposals.filter((p) => p.goal !== "consolidateNonbank" && !(p.goal === "together" && p.structure !== "bank")).every((p) => p.tranches.every((t) => t.segment === "housing")), "no all-purpose money above the §10א cap"],
       [r.proposals.some((p) => p.status === "ok"), "housing moves stay possible"],
     ],
   },
@@ -388,7 +391,7 @@ const bad: BadCase[] = [
     profile: { tier: "nonbank" },
     expect: (on, off) => [
       [off.proposals.every((p) => p.status !== "ok"), "off: nothing moves without collateral"],
-      [on.proposals.some((p) => p.goal === "consolidate" && p.status === "ok"), "on: consolidation against a property to be pledged"],
+      [on.proposals.some((p) => (p.goal === "consolidate" || p.goal === "consolidateNonbank") && p.status === "ok"), "on: consolidation against a property to be pledged"],
     ],
   },
   {
@@ -598,7 +601,11 @@ if (!QUICK)
         // Its five-year guard is held at the same ceiling, so a guard that binds within the same 1% is the same threshold (r02 at −0.05pp: 20 years with the stress peak at the ceiling, then 21).
         const binds = (x: Proposal) => x.budget !== undefined && (x.metrics.monthly >= x.budget - Math.max(100, 0.01 * x.budget) || !guardOk(x.rows, input.inflation, x.budget - Math.max(100, 0.01 * x.budget)));
         const yearStep = p.goal === "years" && [p, q].some(binds) && (Math.abs(q.metrics.months - p.metrics.months) >= 12 || dPaid < 0.03);
-        const tie = costTie || tTie || yearStep;
+        // The same for the other goals held to a budget: a payment at its ceiling that moves with today's payment
+        // admits one more debt on one side of the line (r01 יציבות מרבית at +0.05pp: ₪11,430 of ₪11,439, then
+        // ₪11,490 of ₪11,491 with a ₪212k מל"צ refinanced too, cheaper and steadier).
+        const budgetStep = (p.goal === "stable" || p.goal === "savings") && [p, q].every(binds);
+        const tie = costTie || tTie || yearStep || budgetStep;
         if (tie) ties.push(`${id}/${p.goal} @ balance×${db} rate${dr >= 0 ? "+" : ""}${dr} (${yearStep ? "a whole year at the ceiling, " : tTie ? `t ${p.balance!.t} vs ${q.balance!.t}, ` : ""}cost Δ ${(dPaid * 100).toFixed(2)}%, payment Δ ${(dMonthly * 100).toFixed(1)}%)`);
         const flip = (changed && !tie) || (dMonthly > 0.03 && !yearStep);
         check(!flip, `${id}/${p.goal} @ balance×${db} rate${dr >= 0 ? "+" : ""}${dr}: moved-overlap ${jacc.toFixed(2)}, track-shift ${l1.toFixed(2)}, payment Δ ${(dMonthly * 100).toFixed(1)}%, cost Δ ${(dPaid * 100).toFixed(2)}%`);
@@ -662,6 +669,8 @@ section("G. optimality — solver vs brute force (small cases)");
       const H = ["prime", "klz", "kz"] as const;
       for (let mask = 0; mask < 1 << ctx.debts.length; mask++) {
         const z = ctx.debts.map((_, j) => !!(mask & (1 << j)));
+        // The מחזור goals move the mortgage only (the separation, 2026-12-02): no mask moves a consumer loan they may not.
+        if (!spec.loansAllowed && ctx.debts.some((d, j) => z[j] && d.group === "loan" && !d.forced)) continue;
         const needH = ctx.debts.reduce((t, d, j) => t + (z[j] && d.group === "mortgage" ? d.balance + d.fee : 0), 0);
         const needAp = ctx.debts.reduce((t, d, j) => t + (z[j] && d.group === "loan" ? d.balance + d.fee : 0), 0);
         const NH = needH ? needH + spec.setupHousing : 0;

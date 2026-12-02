@@ -117,6 +117,32 @@ export const trackCap = (today: number) => Math.max(TRACK_SHARE_MAX, today);
  */
 export const RELIEF_PRICE_MAX = 360;
 
+/**
+ * Balloon money: בלון חלקי (interest only, the principal at the end) and בלון מלא (nothing paid until
+ * the end). Banks write it in two cases (practice, read 2026-12-02):
+ *   · from age 60, against the home, for any purpose including paying debts, up to half the home's value:
+ *     Leumi "משכנתא זהב" (https://www.leumi.co.il/he/gold_mortgage) — full balloon, partial balloon or
+ *     principal and interest, combinable;
+ *   · in place of a balloon the same bank already holds: a client's bullet rolled at today's price (גונן:
+ *     ₪938k of 5.4% CPI-linked bullets at Leumi, worth ₪242k in the forecast as an unlinked bullet).
+ * Priced as the bank's money for the purpose it replaces. Not for קיצור שנים (a balloon does not end the
+ * debt sooner, it moves it to one payment) nor for יציבות מרבית (that lump is the opposite of a steady
+ * payment). Under 329 the interest it pays counts in the payment-to-income ratio like any other.
+ */
+export const BALLOON = { ageMin: 60, ltvMax: 0.5, endLtvMax: 0.8 } as const;
+/*
+ * A balloon's limit is also where it ends: everything the balloons leave due then (a full balloon
+ * compounds to it) at most endLtvMax of the home's value today (the reverse-mortgage logic: the debt must stay below the home it is
+ * secured on). Without a known value no full balloon is offered. Before this cap, גונן at 60 took ₪1.16M
+ * growing to ₪3.8M in 2044 on a ₪2.6M home.
+ */
+/*
+ * And a balloon never brings the lump forward: its term reaches at least the household's last payment
+ * today (index.ts columnsFor, balloonFrom). Shorter, it scored as "cheaper" only because it cleared the
+ * debt years sooner in one payment the client has no source for (גונן at 60: ₪265 a month and ₪1.55M due
+ * in 2030 against payments today that run to 2044).
+ */
+
 /** Smallest tranche worth opening — practice (banks rarely open a track under ~₪50k). A segment's only tranche is exempt (a small mix is one tranche), except the bank all-purpose minimum below. */
 export const MIN_TRANCHE = 50_000;
 /** The small-mortgage allowance on every whole-mix track row, ₪. */

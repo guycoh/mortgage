@@ -164,6 +164,13 @@ function left(of: DebtMove[]): string {
   return Math.min(...ms) === hi ? span(hi) : `עד ${span(hi)}`;
 }
 
+/** The heading over each product's lines (Proposal.section), shown when the file has more than one. */
+const SECTION_HEAD: Record<NonNullable<Proposal["section"]>, { title: string; sub: string }> = {
+  refi: { title: "מחזור המשכנתא", sub: "המשכנתא בלבד, וההלוואות הצרכניות נשארות כמות שהן" },
+  consolidate: { title: "איחוד הלוואות", sub: "ההלוואות הצרכניות בלבד, כנגד נכס בבעלות הלקוח. המשכנתא נשארת כמות שהיא" },
+  together: { title: "מחזור ואיחוד", sub: "שניהם יחד" },
+};
+
 /** Which mix opens when the engine recommends none: the order its own recommendation walks, the lowest payment last. */
 const OPEN_ORDER: GoalId[] = ["balanced", "savings", "stable", "years", "consolidate", "payment"];
 
@@ -457,6 +464,7 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
 
   const offered = useMemo(() => (result?.proposals ?? []).filter((p) => !p.sameAs), [result]);
   const usable = useMemo(() => offered.filter((p) => p.status === "ok"), [offered]);
+  const sections = useMemo(() => new Set(offered.map((p) => p.section ?? "refi")).size, [offered]);
   // The open line: the advisor's pick while it still exists, else the recommendation.
   const current: Proposal | null = useMemo(() => {
     const byId = (id: GoalId | null) => usable.find((p) => p.goal === id) ?? null;
@@ -468,6 +476,47 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
    * budget typed under today's. Said in one line, so a missing badge is not read
    * as an oversight.
    */
+  // What opens a saving the goals cannot reach today (AutoMixResult.unlock): a higher budget, and the income
+  // the payment-to-income cap needs, each a button that sets it.
+  const unlockLine = result?.unlock ? (
+    <div className="am-unlock">
+      <p>
+        בהחזר של <b><Nis v={result.unlock.monthly} /></b> בחודש{result.unlock.income ? <> ובהכנסה של <b><Nis v={result.unlock.income} /></b> לפחות</> : null}, התמהיל חוסך <b><Nis v={result.unlock.saving} /></b> בסך התשלומים, לפי התחזית.
+      </p>
+      <Btn className="lgr-btn lgr-btn-sm" onClick={() => set("budget", result.unlock!.budget)}>
+        חישוב בהחזר של <Nis v={result.unlock.budget} />
+      </Btn>
+      {result.unlock.income ? (
+        <Btn className="lgr-btn lgr-btn-sm" onClick={() => set("income", result.unlock!.income!)}>
+          חישוב בהכנסה של <Nis v={result.unlock.income} />
+        </Btn>
+      ) : null}
+    </div>
+  ) : null;
+  // משכנתא הפוכה (AutoMixResult.reverse): for a client of 58 and over whom no goal relieves.
+  const rv = result?.reverse ?? null;
+  const reverseLine = rv ? (
+    <div className="am-unlock">
+      <p>
+        {rv.age < 60 ? <>בעוד {60 - rv.age === 1 ? "שנה" : "שנתיים"}, מגיל 60, </> : null}
+        <b>משכנתא הפוכה</b> {rv.age < 60 ? "תאפשר" : "מאפשרת"} לפרוע את החובות בהלוואה על הבית שאין בה החזר חודשי: הריבית נצברת ונפרעת במכירת הנכס.{" "}
+        בטבלת גופי המימון:{" "}
+        {rv.lenders.map((l, i) => (
+          <span key={l.lender}>
+            {i ? ", " : ""}
+            {l.lender} ({l.kind}{l.ltv ? `, עד ${l.ltv}% משווי הנכס` : ""}, מגיל {l.minAge}, ריבית מינימום {l.floor}%)
+          </span>
+        ))}
+        .{" "}
+        {rv.share !== null ? (
+          <>
+            החובות היום, <b><Nis v={rv.owed} /></b>, הם {Math.round(rv.share * 100)}% משווי הנכס{rv.fits === true ? ", בתוך המסגרת הגבוהה בטבלה" : rv.fits === false ? ", מעל המסגרת הגבוהה בטבלה, וחלק מהם יישאר" : ""}.{" "}
+          </>
+        ) : null}
+        השיעור שמלווה נותן עולה עם הגיל, ואת הסכום בודקים בכלי משכנתא הפוכה.
+      </p>
+    </div>
+  ) : null;
   const unadvised = useMemo(() => {
     if (!result?.ok || result.recommended || usable.length === 0) return null;
     const dearer = (p: Proposal) => (p.stress[0] ? p.stress[0].totalPaid - p.stress[0].todayTotalPaid : 0) > 0;
@@ -593,6 +642,9 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
               />
               <NumField label="הכנסה נטו" unit="₪" width={116} value={profile.income} onChange={(v) => set("income", v)} />
               <NumField label="שווי הנכס" unit="₪" width={132} value={profile.propertyValue} onChange={(v) => set("propertyValue", v)} />
+              {hasLoans && (
+                <NumField label="נכס נוסף ללא משכנתא" unit="₪" width={132} value={profile.freeProperty ?? null} onChange={(v) => set("freeProperty", v)} />
+              )}
               <NumField label="גיל הלווה הצעיר" width={64} max={99} value={profile.age} onChange={(v) => set("age", v)} />
               <label className="am-field">
                 <span>בנק</span>
@@ -627,7 +679,7 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
                   role="switch"
                   aria-checked={profile.consolidate}
                   onClick={() => set("consolidate", !profile.consolidate)}
-                  title="מחזור הלוואות צרכניות לכסף בביטחון הנכס (כל מטרה)"
+                  title="איחוד ההלוואות הצרכניות בהלוואה בביטחון הנכס, בבנק או אצל מלווה חוץ בנקאי. מחזור המשכנתא לא נוגע בהן בכל מקרה."
                 >
                   <span aria-hidden>
                     <i />
@@ -807,13 +859,22 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
                   </div>
                 )}
                 <div role="radiogroup" aria-label="מטרת התמהיל">
-                  {offered.map((p) => {
+                  {offered.map((p, i) => {
                     const on = current?.goal === p.goal;
                     const ok = p.status === "ok";
                     const also = twins(p);
+                    // מחזור and איחוד are two products (Proposal.section): each opens under its own heading.
+                    const sect = p.section ?? "refi";
+                    const head = sections > 1 && (i === 0 || (offered[i - 1].section ?? "refi") !== sect) ? SECTION_HEAD[sect] : null;
                     return (
+                      <Fragment key={p.goal}>
+                      {head && (
+                        <div className="am-sect" role="presentation">
+                          <b>{head.title}</b>
+                          <span>{head.sub}</span>
+                        </div>
+                      )}
                       <button
-                        key={p.goal}
                         type="button"
                         role="radio"
                         aria-checked={on}
@@ -865,9 +926,12 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
                           </span>
                         )}
                       </button>
+                      </Fragment>
                     );
                   })}
                 </div>
+                {current && unlockLine}
+                {current && reverseLine}
                 {unadvised && (
                   <p className="am-unadvised">
                     {unadvised === "dearer"
@@ -944,6 +1008,11 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
                               <td>
                                 <TrackName track={t.track} />
                                 {t.segment === "allPurpose" && <span className="am-tag">כל מטרה</span>}
+                                {t.schedule && (
+                                  <span className="am-tag" title={t.schedule === 3 ? "ריבית בלבד כל חודש, הקרן נפרעת בסוף התקופה" : "בלי תשלום חודשי, הקרן והריבית נפרעות בסוף התקופה"}>
+                                    {t.schedule === 3 ? "בלון חלקי" : "בלון מלא"}
+                                  </span>
+                                )}
                               </td>
                               <td>
                                 <Nis v={t.amount} />
@@ -1198,19 +1267,8 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
                   <div className="am-col">
                     <h2 className="am-detail-h">אין מחזור שמשתלם היום</h2>
                     <p className="am-quiet am-quiet-lead">אף מטרה לא מביאה שיפור ממשי בתנאים האלה. שינוי בנתוני הלקוח או בסוג המלווה יכול לשנות את התמונה.</p>
-                    {result?.unlock && (
-                      // A bullet or balloon mortgage: nothing fits today's payment,
-                      // and the probe found the lowest budget that opens a saving.
-                      <div className="am-unlock">
-                        <p>
-                          חלק מהמשכנתא נפרע בתשלום אחד בסוף (ריבית בלבד), ולכן כל מחזור לתשלומים שוטפים מעלה את ההחזר. בהחזר של{" "}
-                          <b><Nis v={result.unlock.monthly} /></b> בחודש התמהיל חוסך <b><Nis v={result.unlock.saving} /></b> בסך התשלומים, לפי התחזית.
-                        </p>
-                        <Btn className="lgr-btn lgr-btn-sm" onClick={() => set("budget", result.unlock!.budget)}>
-                          חישוב בהחזר של <Nis v={result.unlock.budget} />
-                        </Btn>
-                      </div>
-                    )}
+                    {unlockLine}
+                    {reverseLine}
                     {keptAll.length > 0 && (
                       <>
                         <h3>למה כל חוב נשאר</h3>

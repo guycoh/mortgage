@@ -38,8 +38,18 @@ export type GoalId =
   | "balanced"
   /** יציבות מרבית — the least exposure to prime and CPI the budget allows. */
   | "stable"
-  /** איחוד הלוואות בלבד — the mortgage untouched, consumer debt folded into housing-collateral money. */
-  | "consolidate";
+  /** איחוד הלוואות בבנק — the mortgage untouched, consumer debt folded into the bank's all-purpose money (329 binds). */
+  | "consolidate"
+  /**
+   * איחוד הלוואות חוץ בנקאי — the same, at a non-bank lender from the office's table, on a second lien behind
+   * the bank mortgage (329 does not bind it; the Fair Credit Law does).
+   */
+  | "consolidateNonbank"
+  /**
+   * מחזור ואיחוד יחד — the recommended מחזור and the better איחוד together: one bank deal (the מחזור goal solved
+   * with the loans in it), or the מחזור at the bank and the איחוד behind it at a non-bank lender.
+   */
+  | "together";
 
 export type PropertyType = "single" | "replacement" | "investment";
 
@@ -49,6 +59,12 @@ export type ClientProfile = {
   income: number | null;
   /** Value of the mortgaged property, ₪ — enables LTV and all-purpose headroom. */
   propertyValue: number | null;
+  /**
+   * Value of ANOTHER property the client owns with no mortgage on it, ₪ (optional). איחוד הלוואות is a loan
+   * against a property the client owns (owner, 2026-12-02): on a free one it is a first lien, cheaper than a
+   * second lien behind the mortgage, and the engine solves it there too (index.ts separate).
+   */
+  freeProperty?: number | null;
   propertyType: PropertyType;
   /** Age of the YOUNGEST borrower — caps the term at the bank's age limit. */
   age: number | null;
@@ -112,6 +128,11 @@ export type AutoMixInput = {
   profile: ClientProfile;
   /** Which goals to solve. Omitted = every goal that applies to this master. */
   goals?: GoalId[];
+  /**
+   * What the מחזור goals may move. "refi" (default): the mortgage only, consumer loans are איחוד's. "all": the
+   * mortgage and the loans in one bank deal (the build before the separation; מחזור ואיחוד יחד uses it).
+   */
+  scope?: "refi" | "all";
   /**
    * The board's analysis of the credit report(s) behind the master
    * (analyseReports, the same object the analysis modal reads). Optional — a
@@ -262,6 +283,8 @@ export type NewTranche = {
   years: number;
   rate: number;
   monthly: number;
+  /** A balloon (rules.ts BALLOON): 3 = בלון חלקי (interest only), 4 = בלון מלא (nothing until the end). */
+  schedule?: 3 | 4;
   /**
    * Set on a tranche under a tenth of its segment's new money (rules.ts
    * SLIVER_SHARE), saying why it stays: removing it costs the goal more than
@@ -316,6 +339,19 @@ export type Proposal = {
    */
   structure?: "bank" | "firstLien" | "secondLien";
   structureWhy?: string;
+  /** איחוד against the client's other, mortgage-free property (ClientProfile.freeProperty), on a first lien. */
+  onFreeProperty?: boolean;
+  /**
+   * The non-bank lender of the office's table this line is priced at (tiers.ts NONBANK_LENDERS): its name, its
+   * LTV cap (share of the property's value, null = not stated) and its file fee (share of the loan).
+   */
+  lender?: { name: string; ltv: number | null; fee: number };
+  /**
+   * Which product this is (owner, 2026-12-02: "significant separation between איחוד הלוואות and מחזור"):
+   * "refi" = מחזור המשכנתא (the mortgage only; consumer loans stay as they are), "consolidate" = איחוד
+   * הלוואות (the loans only; the mortgage stays), "together" = both at once.
+   */
+  section?: "refi" | "consolidate" | "together";
   /**
    * Always set when `structure` is "bank": "internal" = the mortgage stays at its
    * bank and the new money is that bank's (its rates, or the client's own lower
@@ -454,7 +490,18 @@ export type AutoMixResult = {
    * savings goal has an offer, its payment, and what it saves in the forecast
    * (index.ts unlockOf). The sheet offers to recompute at that budget.
    */
-  unlock?: { budget: number; monthly: number; saving: number } | null;
+  /**
+   * WHAT WOULD OPEN THE SAVING when the savings goal has none: the lowest budget (among a few steps above
+   * today's payment, or above the typed budget) at which it saves materially, its month one and saving, and
+   * when the client's typed income caps the payment-to-income ratio (329 §5), the income that saving needs.
+   */
+  unlock?: { budget: number; monthly: number; saving: number; income?: number } | null;
+  /**
+   * משכנתא הפוכה, for a client of 58 and over whom no goal relieves (index.ts reverseOf): the reverse and
+   * pension lenders of the office's table, from what age, up to what share of the home, and whether today's
+   * debt fits under the largest share. The sheet says it in one line; the amount by age is the reverse tool's.
+   */
+  reverse?: { lenders: { lender: string; kind: string; floor: number; ltv: number | null; minAge: number }[]; owed: number; share: number | null; fits: boolean | null; age: number } | null;
   /** The market the new money was priced on — shown as provenance. */
   pricing: {
     asOf: string;

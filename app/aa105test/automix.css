@@ -244,6 +244,17 @@ li[data-sev="medium"] > .am-sev { background: var(--warn-tint); color: var(--war
 .am-ref { margin-top: 2px; min-height: 44px; background: var(--neg-tint); box-shadow: inset 0 0 0 1px var(--neg-line); }
 .am-ref .am-goal-name > b { display: block; font-size: 13.5px; font-weight: 600; line-height: 1.35; }
 .am-ref .am-fig { color: var(--ink); }
+/* The heading over a product's lines (מחזור · איחוד · both): a hairline and a label, no box. */
+.am-sect {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 14px 12px 2px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.am-sect b { font-size: 13px; font-weight: 650; color: var(--ink); }
+.am-sect span { font-size: 12.5px; color: var(--lgr-3); }
 .am-goal {
   min-height: 62px;
   margin-top: 4px;

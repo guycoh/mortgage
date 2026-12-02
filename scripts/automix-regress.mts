@@ -168,14 +168,35 @@ for (const c of await cases()) {
   };
   for (const tag of PROFILES) {
     const input = inputOf(profiles[tag]);
-    const now = buildAutoMix(input);
+    const now0 = buildAutoMix(input);
     const old = OLD.buildAutoMix(input);
-    if (!now.ok || !old.ok) continue;
+    if (!now0.ok || !old.ok) continue;
+    // THE SEPARATION (2026-12-02): today's מחזור goals move the mortgage only, and consumer loans are איחוד's. An
+    // old answer that folded a loan in is judged against today's JOINT build (scope "all", the same goal with the
+    // loans in it, which מחזור ואיחוד יחד draws on): the same scope, so the same measure.
+    const loanIds = new Set(owed.filter((l) => l.group === "loan").map((l) => String(l.id)));
+    const movesLoan = (p: Proposal) => p.moves.some((m) => m.action !== "keep" && loanIds.has(m.id));
+    const nowAll = loanIds.size ? buildAutoMix({ ...input, scope: "all" }) : now0;
+    // And the combined row keeps what the old build recommended: by the payment value test, no worse.
+    const oRec = old.proposals.find((p: Proposal) => p.goal === old.recommended) as Proposal | undefined;
+    if (oRec && oRec.status === "ok" && movesLoan(oRec)) {
+      const both = now0.proposals.find((p) => p.goal === "together" && p.status === "ok");
+      const W = (p: Proposal) => p.metrics.monthly + (p.stress[0] ? p.stress[0].totalPaid - p.stress[0].todayTotalPaid : 0) / RELIEF_PRICE_MAX;
+      const tolW = Math.max(10, 0.002 * oRec.metrics.monthly);
+      const v = !both ? "OLD MIX BETTER" : W(both) <= W(oRec) + tolW ? (W(both) < W(oRec) - tolW ? "new better" : "same") : "OLD MIX BETTER";
+      const line = `${c.id.padEnd(8)}${tag.padEnd(8)}${"together".padEnd(9)}${v.padEnd(26)}the old recommendation (${oRec.goal}, loans in) ₪${fmt(oRec.metrics.monthly)}/value ${fmt(W(oRec))}; today's מחזור ואיחוד יחד ${both ? `₪${fmt(both.metrics.monthly)}/value ${fmt(W(both))}` : "none"}`;
+      tally.set(v, (tally.get(v) ?? 0) + 1);
+      if (v === "OLD MIX BETTER") better.push(line);
+      console.log(line);
+    }
     for (const goal of GOALS) {
-      const n = now.proposals.find((p) => p.goal === goal);
       const o = old.proposals.find((p: Proposal) => p.goal === goal) as Proposal | undefined;
+      const joint = !!o && o.status === "ok" && movesLoan(o) && nowAll !== now0;
+      const now = joint ? nowAll : now0;
+      const input = joint ? { ...inputOf(profiles[tag]), scope: "all" as const } : inputOf(profiles[tag]);
+      const n = now.proposals.find((p) => p.goal === goal);
       if (!n || !o) continue;
-      const head = `${c.id.padEnd(8)}${tag.padEnd(8)}${goal.padEnd(9)}`;
+      const head = `${c.id.padEnd(8)}${tag.padEnd(8)}${(joint ? `${goal}+` : goal).padEnd(9)}`;
       let line: string;
       let v: string;
       if (o.status !== "ok") {

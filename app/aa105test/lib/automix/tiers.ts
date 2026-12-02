@@ -27,6 +27,7 @@ import { parseDate } from "@/app/aa102test/lib/dates";
 import type { ImportedLoan } from "@/app/aa102test/lib/credit";
 import type { ClientProfile, PricingTier } from "./types";
 import history from "./history.json";
+import lendersJson from "./nonbank-lenders.json";
 import { averageRateIn } from "./fees";
 
 /** BoI effective ("adjusted") annual → nominal annual, monthly payments. */
@@ -131,6 +132,90 @@ export function gradeWords(grade: Grade): string {
  * the published underwriting cap is used.
  */
 export const NONBANK_LTV = { first: 0.8, combined: 0.8 };
+
+/**
+ * THE OFFICE'S OWN LENDER TABLE (owner, 2026-12-02: "make use of this chart as well and the data"): the
+ * גופי מימון table the sales desk and /funding_bodies read (Supabase hacamm_funding_tracks), snapshotted by
+ * scripts/refresh-nonbank-lenders.mts. Per lender and lien it states the lowest rate the lender quotes
+ * (ריבית מינימום), its LTV, age, term and file-fee limits, and whether it takes complex clients. Where a
+ * lender fits the client, it replaces the market estimate above, and the offer names it.
+ *
+ * A floor is the best client's price, not this client's. The step from floor to a typical price is read
+ * where both are known: Mimun Yashir's floor here is 5.6% and its typical first-lien price is the 7.4% the
+ * ladder was built on (Midroog pool report; the CEO's "about 7.5%"), so FLOOR_TO_TYPICAL = 1.8 points, and
+ * the grade's spread (LADDER_SPREAD) is added on top of that, as on the ladder. The lien is in the floor
+ * itself (each lender states its second-lien floor), so SECOND_LIEN_SPREAD is not added again.
+ *
+ * Who takes whom: grade A any lender; grades B and C only a lender marked for complex clients
+ * (לקוחות מורכבים); grade D none (credit in insolvency needs the trustee). No lender in the table is
+ * marked for restricted clients (לקוחות מוגבלים).
+ */
+export type LenderTrack = {
+  lender: string;
+  lien: "first" | "second";
+  floor: number;
+  ltv: number | null;
+  age: number | null;
+  years: number | null;
+  feePct: number | null;
+  feeNis: number | null;
+  complex: boolean;
+  restricted: boolean;
+  minAmount: number | null;
+  maxAmount: number | null;
+  exitFee: string | null;
+};
+export type ReverseTrack = { lender: string; kind: string; track: string; schedule: string; floor: number; ltv: number | null; minAge: number | null; years: number | null };
+export const NONBANK_LENDERS = lendersJson as unknown as { asOf: string; source: string; tracks: LenderTrack[]; reverse: ReverseTrack[] };
+/** The age reverse mortgages start at in Israel where a lender states none (the market's common floor). */
+export const REVERSE_MIN_AGE = 60;
+export const FLOOR_TO_TYPICAL = 1.8;
+/** A lender's price for this client's grade, on ק"צ. */
+export function lenderRate(t: LenderTrack, grade: Grade): number {
+  return t.floor + FLOOR_TO_TYPICAL + LADDER_SPREAD[grade];
+}
+/** The share a lender charges to open the file, for an amount: its percent and its fixed fee; unknown = the 1% estimate. */
+export function lenderFee(t: LenderTrack | null, amount: number): number {
+  if (!t) return NONBANK.openingFee;
+  const pctPart = t.feePct !== null ? t.feePct / 100 : t.feeNis !== null ? 0 : NONBANK.openingFee;
+  return pctPart + (t.feeNis && amount > 0 ? t.feeNis / amount : 0);
+}
+/**
+ * The lenders of the table that would lend this client on this lien: grade, LTV (on the lien's own
+ * measure), amount, and the term the age leaves. Up to three, each solved in full: the cheapest ALL IN (the
+ * floor and the file fee spread over FEE_YEARS; a 3.5% fee and ₪3,000 on a ₪140k loan outweigh half a
+ * point of rate, and failed r04's 5% setup gate), the lowest floor, and, when those cap the term below
+ * `fullYears`, the cheapest that lends the full term (a 25-year cap can cost the payment goal more than a
+ * lower floor saves). Empty: no lender in the table fits.
+ */
+export const FEE_YEARS = 5;
+export function lenderChoices(o: { grade: Grade; lien: "first" | "second"; ltv: number | null; amount: number; age: number | null; fullYears: number }): LenderTrack[] {
+  if (o.grade === "D") return [];
+  const yearsOf = (t: LenderTrack) => lenderYears(t, o.age);
+  const fit = NONBANK_LENDERS.tracks
+    .filter(
+      (t) =>
+        t.lien === o.lien &&
+        (o.grade === "A" || t.complex) &&
+        (t.ltv === null || o.ltv === null || o.ltv <= t.ltv / 100 + 1e-9) &&
+        (t.minAmount === null || o.amount >= t.minAmount) &&
+        (t.maxAmount === null || o.amount <= t.maxAmount) &&
+        yearsOf(t) >= 4
+    )
+    .sort((a, b) => a.floor - b.floor || yearsOf(b) - yearsOf(a));
+  if (!fit.length) return [];
+  const allIn = (t: LenderTrack) => t.floor + (100 * lenderFee(t, o.amount)) / FEE_YEARS;
+  const out: LenderTrack[] = [];
+  const add = (t: LenderTrack | undefined) => t && !out.includes(t) && out.push(t);
+  add(fit.slice().sort((a, b) => allIn(a) - allIn(b) || yearsOf(b) - yearsOf(a))[0]);
+  add(fit[0]);
+  if (out.every((t) => yearsOf(t) < o.fullYears)) add(fit.filter((t) => yearsOf(t) >= o.fullYears).sort((a, b) => allIn(a) - allIn(b))[0]);
+  return out;
+}
+/** The longest term a lender gives this client: its own cap, and its גיל מקס׳ read as the age at the loan's end (the table states one number; the cautious reading). */
+export function lenderYears(t: LenderTrack, age: number | null): number {
+  return Math.min(t.years ?? 30, 30, t.age && age ? t.age - age : 30);
+}
 
 export const PREMIUM_CLAMP = [0.5, 2.5] as const;
 /**
