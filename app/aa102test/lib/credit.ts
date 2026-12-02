@@ -17,6 +17,7 @@ import type { Loan } from "@/app/private/crm/leads/simulators/components/LoanTab
 import { creditReportPurpose } from "@/lib/bank-parser/purpose";
 import { purposeFrom, type PurposeId } from "./purposes";
 import { loanLikeCard } from "./cards";
+import { lenderOf } from "./lenders";
 
 /** Which family a row belongs to. */
 export type DebtGroup = "mortgage" | "loan";
@@ -873,7 +874,10 @@ export function loanKey(l: ImportedLoan): string | null {
   if (stated.length < 2) return null;
   return [
     l.group ?? "mortgage",
-    (l.source_bank ?? "").replace(/\s+/g, ""),
+    // The lender as one name, not as the document spells it: a bank letter says "בנק לאומי" and the credit
+    // report "בנק לאומי לישראל בע\"מ" for the same loans, and the letter + report household counted the
+    // mortgage twice (גונן, Leumi + r06, 2026-12-02: ₪938k twice, LTV 77% instead of 45%).
+    lenderOf(l.source_bank).name.replace(/\s+/g, ""),
     start,
     end,
     orig,
@@ -892,7 +896,7 @@ export function loanKey(l: ImportedLoan): string | null {
  * with no balance at all.
  */
 function looseMatch(a: ImportedLoan, b: ImportedLoan): boolean {
-  const bank = (x: ImportedLoan) => (x.source_bank ?? "").replace(/\s+/g, "");
+  const bank = (x: ImportedLoan) => lenderOf(x.source_bank).name.replace(/\s+/g, "");
   if (!bank(a) || bank(a) !== bank(b)) return false;
   if ((a.group ?? "mortgage") !== (b.group ?? "mortgage")) return false;
   if ((a.source_track ?? "").replace(/\s+/g, "") !== (b.source_track ?? "").replace(/\s+/g, "")) return false;
