@@ -561,22 +561,35 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
   // sheet shows that reference as its own line and takes its differences from
   // it. The reference's cost is read back from a proposal (same balance, so the
   // difference in total paid IS the difference in interest and indexation).
+  //
+  // ריבית והצמדה is read on the board's forecast whenever the board runs on
+  // one: the same BoI path the comparison card, the charts and the engine's own
+  // choice of mix price on. The typed read-out (rates as entered, CPI at the
+  // board's one %) freezes today's variable rates for 30 years, so on a
+  // mortgage with prime or מ"צ in it the two disagree by six figures (לוי,
+  // 02/12/2026: חיסכון מקסימלי saved ₪111,479 here and ₪223,590 on the card
+  // once applied). One board, one figure under one name.
   const due = result?.dueNow ?? null;
+  const onForecast = (m: MixMetrics) => (forecastOn && m.outlook ? m.outlook : null);
+  const costOf = (m: MixMetrics) => onForecast(m)?.totalCost ?? m.totalCost;
+  const paidOf = (m: MixMetrics) => onForecast(m)?.totalPaid ?? m.totalPaid;
+  const refPaid = due ? (forecastOn && due.reference.outlookPaid != null ? due.reference.outlookPaid : due.reference.totalPaid) : 0;
   const reference = useMemo(() => {
     if (!due) return null;
     const p = usable[0];
     return {
       monthly: due.reference.monthly,
       months: due.reference.months,
-      totalPaid: due.reference.totalPaid,
-      totalCost: p ? p.metrics.totalCost - (p.metrics.totalPaid - due.reference.totalPaid) : null,
+      totalPaid: refPaid,
+      totalCost: p ? costOf(p.metrics) - (paidOf(p.metrics) - refPaid) : null,
     };
-  }, [due, usable]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [due, usable, forecastOn, refPaid]);
   /** A goal's differences: against the reference when debt is due now, else against today. */
   const versus = (p: Proposal) =>
     reference
-      ? { monthly: p.metrics.monthly - reference.monthly, months: p.metrics.months - reference.months, cost: p.metrics.totalPaid - reference.totalPaid }
-      : { monthly: p.delta.monthly, months: p.delta.months, cost: p.delta.totalCost };
+      ? { monthly: p.metrics.monthly - reference.monthly, months: p.metrics.months - reference.months, cost: paidOf(p.metrics) - reference.totalPaid }
+      : { monthly: p.delta.monthly, months: p.delta.months, cost: result?.today ? costOf(p.metrics) - costOf(result.today) : p.delta.totalCost };
 
   const hasLoans = master.some((l) => !l.is_guarantor && l.group === "loan" && (Number(l.amount) || 0) > 0);
   const today = result?.today ?? null;
@@ -819,7 +832,15 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
                   <span>מטרה</span>
                   <span>החזר חודשי</span>
                   <span>תקופה</span>
-                  <span title="כל מה שישולם מעבר לקרן: ריבית והצמדה למדד, לפי האינפלציה שבלוח">ריבית והצמדה</span>
+                  <span
+                    title={
+                      forecastOn
+                        ? "כל מה שישולם מעבר לקרן: ריבית והצמדה למדד, לפי תחזית בנק ישראל — כמו בהשוואת התמהילים"
+                        : "כל מה שישולם מעבר לקרן: ריבית והצמדה למדד, לפי האינפלציה שבלוח"
+                    }
+                  >
+                    ריבית והצמדה
+                  </span>
                   <span>הרכב</span>
                 </div>
                 {today && (
@@ -835,7 +856,7 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
                       <span className="am-fig">{span(today.months)}</span>
                     </span>
                     <span className="am-cell">
-                      <Nis v={today.totalCost} className="am-fig" />
+                      <Nis v={costOf(today)} className="am-fig" />
                     </span>
                     <MixBar m={today} />
                   </div>
@@ -915,7 +936,7 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
                               <Delta v={versus(p).months} kind="months" />
                             </span>
                             <span className="am-cell">
-                              <Nis v={p.metrics.totalCost} className="am-fig" />
+                              <Nis v={costOf(p.metrics)} className="am-fig" />
                               <Delta v={versus(p).cost} kind="money" />
                             </span>
                             <MixBar m={p.metrics} />

@@ -6559,7 +6559,9 @@ function dueNowOf(ctx: Ctx): AutoMixResult["dueNow"] {
       monthly: ctx.ref.monthly,
       totalPaid: Math.round(ctx.ref.typedPaid),
       months: ctx.ref.months,
-      ...(ctx.input.forecastOn && ctx.ref.book?.metrics.outlook ? { pv: Math.round(ctx.ref.book.metrics.outlook.pv) } : {}),
+      ...(ctx.input.forecastOn && ctx.ref.book?.metrics.outlook
+        ? { pv: Math.round(ctx.ref.book.metrics.outlook.pv), outlookPaid: Math.round(ctx.ref.book.metrics.outlook.totalPaid) }
+        : {}),
     },
     budget: ctx.budget,
     budgetSource: fromProfile ? "profile" : "reference",

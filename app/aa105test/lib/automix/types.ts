@@ -536,8 +536,12 @@ export type AutoMixResult = {
     items: { id: string; label: string; balance: number; kind: "past-due" | "outside" | "enforcement" | "called"; rowId: string | null }[];
     /** Arrears on kept rows, brought current from the new money. */
     cures: { rowId: string; overdue: number }[];
-    /** `pv`: the reference's forecast present value at the board's discount rate (the savings/balanced PV cap). */
-    reference: { monthly: number; totalPaid: number; months: number; pv?: number };
+    /**
+     * `pv`: the reference's forecast present value at the board's discount rate (the savings/balanced PV cap).
+     * `outlookPaid`: its total paid under the BoI forecast, so the sheet can state its differences on the
+     * board's forecast as the comparison card does (present only when the board runs on the forecast).
+     */
+    reference: { monthly: number; totalPaid: number; months: number; pv?: number; outlookPaid?: number };
     /** The budget the budget goals were held to. */
     budget: number;
     /** "profile": profile.budget; "reference": the reference's own payment (the default). */
