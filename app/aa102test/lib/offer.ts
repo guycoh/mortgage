@@ -54,7 +54,9 @@ function side(rows: ImportedLoan[], assume: Assume): OfferSide | null {
   if (!f) return null;
   const yearsN = Math.ceil(f.months / 12);
   return {
-    principal: Math.round(f.principal),
+    // סכום המשכנתא as the board shows it (a מענק מותנה included); the balances
+    // and the cost below are the debt actually repaid (lib/compare-metrics).
+    principal: Math.round(f.amount),
     months: f.months,
     totalPaid: Math.round(f.totalPaid),
     cost: Math.round(f.cost),

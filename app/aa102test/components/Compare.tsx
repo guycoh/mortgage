@@ -46,8 +46,8 @@ type Row = {
 // figures under a heavier rule.
 const BLOCKS: Row[][] = [
   [
-    { key: "amount", label: "סכום ההלוואה", def: "סך יתרות השורות בתמהיל", better: "none", kind: "money", get: (f) => f.principal },
-    { key: "cost", label: "ריבית והצמדה", def: "סך התשלומים פחות הקרן", better: "lower", kind: "money", get: (f) => f.cost },
+    { key: "amount", label: "סכום ההלוואה", def: "סך יתרות השורות בתמהיל", better: "none", kind: "money", get: (f) => f.amount },
+    { key: "cost", label: "ריבית והצמדה", def: "סך התשלומים פחות הקרן שהם מחזירים (מענק מותנה אינו נפרע ואינו נספר)", better: "lower", kind: "money", get: (f) => f.cost },
     { key: "total", label: "עלות כוללת", def: "סך כל התשלומים לאורך חיי התמהיל", better: "lower", kind: "money", get: (f) => f.totalPaid },
     { key: "per", label: "החזר לשקל", def: "כמה שקלים מוחזרים על כל שקל שנלווה", better: "lower", kind: "ratio", get: (f) => f.perShekel },
     { key: "first", label: "החזר ראשון", def: "התשלום בחודש הראשון לפי הריביות שהוזנו", better: "lower", kind: "money", get: (f) => f.firstTyped },

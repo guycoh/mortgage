@@ -21,15 +21,29 @@
 //
 // Pure; the payments come from lib/price, so the comparison, the charts and the
 // unified schedule can never disagree.
+//
+// A מענק מותנה is NOT principal here. It pays nothing and is forgiven at its end
+// date, so "Σ payments − principal" with the grant inside the principal read
+// every grant shekel as interest saved: on the לוי letter (Hapoalim 25/11/2026)
+// the card said ריבית והצמדה ₪370,212 for a mix whose schedule pays ₪450,502,
+// and a duplicate "עם עמלות" — whose grant row carries its ₪8,458 fee — showed
+// a saving ₪8,458 too big. `principal` is the debt the payments repay; `grant`
+// is reported beside it, and סכום ההלוואה shows the two together (`amount`).
+// SmartNPV's ריבית והצמדה agrees (₪446,334 vs our 446,338 on the same curve).
 
-import { priceLoan, asEcon, type Assume } from "./price";
+import { priceLoan, asEcon, isGrant, type Assume } from "./price";
 import { nominalAt } from "./forecast";
 import { annualIRR } from "./yield";
 import type { ImportedLoan } from "./credit";
 import { monthOnePay } from "./timeline";
 
 export type MixFigures = {
+  /** The debt the payments repay — every row but a מענק מותנה. */
   principal: number;
+  /** מענק מותנה balances: owed only if its conditions fail, never paid down. */
+  grant: number;
+  /** סכום ההלוואה as the board shows it: principal + grant. */
+  amount: number;
   months: number;
   /** Payment per month, months 1…N, forecast (or flat) pricing. */
   payments: number[];
@@ -70,11 +84,19 @@ function discounter(assume: Assume, flatRate: number) {
 export function mixFigures(rows: ImportedLoan[], assume: Assume, discountRate: number): MixFigures | null {
   const live = priced(rows);
   if (!live.length) return null;
-  const all = live.map((l) => priceLoan(l, assume));
+  const grants = live.filter((l) => isGrant(l));
+  const repaid = live.filter((l) => !isGrant(l));
+  // A grant pays nothing, so leaving it out changes no payment — only the
+  // principal the payments are measured against, and the balance (a grant's
+  // stands until its end date and then vanishes, which atPayment would have
+  // read as principal retired).
+  const all = repaid.map((l) => priceLoan(l, assume));
   const months = all.reduce((m, r) => Math.max(m, r.schedule.length), 0);
   const payments = Array.from({ length: months }, (_, i) => all.reduce((s, r) => s + (r.schedule[i]?.payment ?? 0), 0));
   const balances = Array.from({ length: months }, (_, i) => all.reduce((s, r) => s + (r.schedule[i]?.closingBalance ?? 0), 0));
-  const principal = live.reduce((s, l) => s + (Number(l.amount) || 0), 0);
+  const principal = repaid.reduce((s, l) => s + (Number(l.amount) || 0), 0);
+  const grant = grants.reduce((s, l) => s + (Number(l.amount) || 0), 0);
+  if (!months) return null;
   const totalPaid = payments.reduce((s, p) => s + p, 0);
 
   let peak = 0;
@@ -108,14 +130,16 @@ export function mixFigures(rows: ImportedLoan[], assume: Assume, discountRate: n
   const weighted = payments.reduce((s, p, i) => s + p * (i + 1), 0);
   return {
     principal,
+    grant,
+    amount: principal + grant,
     months,
     payments,
     balances,
     totalPaid,
     cost: totalPaid - principal,
     perShekel: principal ? totalPaid / principal : 0,
-    firstTyped: live.reduce((s, l) => s + monthOnePay(l, assume), 0),
-    firstShown: live.reduce((s, l) => s + monthOnePay(l, assume), 0),
+    firstTyped: repaid.reduce((s, l) => s + monthOnePay(l, assume), 0),
+    firstShown: repaid.reduce((s, l) => s + monthOnePay(l, assume), 0),
     peak,
     peakYear: Math.ceil(peakAt / 12),
     irr: annualIRR(principal, payments),
