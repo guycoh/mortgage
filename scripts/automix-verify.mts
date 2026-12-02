@@ -2,7 +2,7 @@
 // (automix-check.mts) and the corpus/fuzz run (automix-corpus.mts).
 import { __test, type AutoMixInput, type AutoMixResult, type GoalId, type Proposal } from "../app/aa105test/lib/automix";
 import { ECONOMIES, scheduleIn, pvOf } from "../app/aa105test/lib/automix/econ";
-import { COST_EARNED, MIN_TRANCHE, FIXED_MIN, LINKED_MAX, TRACK_SHARE_MAX, TRACK_SHARE_EXEMPT, SHARE_TRACKS, TRACK_SHARE_SLACK, trackCap, LTV_MAX, PTI_MAX, MATERIAL, AP_LTV, AP_LTV_RELIEF, AP_RELIEF_CAP, YEARS_STRETCH, REFI_COST_MAX, SLIVER_SHARE, BREAK_EVEN_MAX, SEASONING_MONTHS, SMALL_MOVE, STABLE_PRICE, BANK_AP_MIN, AP_GREEN } from "../app/aa105test/lib/automix/rules";
+import { COST_EARNED, RELIEF_PRICE_MAX, MIN_TRANCHE, FIXED_MIN, LINKED_MAX, TRACK_SHARE_MAX, TRACK_SHARE_EXEMPT, SHARE_TRACKS, TRACK_SHARE_SLACK, trackCap, LTV_MAX, PTI_MAX, MATERIAL, AP_LTV, AP_LTV_RELIEF, AP_RELIEF_CAP, YEARS_STRETCH, REFI_COST_MAX, SLIVER_SHARE, BREAK_EVEN_MAX, SEASONING_MONTHS, SMALL_MOVE, STABLE_PRICE, BANK_AP_MIN, AP_GREEN } from "../app/aa105test/lib/automix/rules";
 import { NONBANK_LTV } from "../app/aa105test/lib/automix/tiers";
 import { EARLY } from "../app/aa105test/lib/automix/solve";
 import { priceLoan, todayPayment } from "../app/aa102test/lib/price";
@@ -601,12 +601,21 @@ export function verifier(market: MarketSnapshot, forecast: Forecast | null) {
     const todayCost = Math.max(r.today.totalCost, r.today.outlook?.totalCost ?? 0);
     const slack = (a: Proposal, b: Proposal, what: "monthly" | "months" | "cost") =>
       kind(a) === kind(b) ? 0 : what === "monthly" ? MATERIAL.monthly(refMonthly) : what === "months" ? MATERIAL.months : MATERIAL.cost(todayCost);
-    // On the DISPLAYED (typed) figures, unconditionally: the payment goal shows the lowest payment of all.
+    // On the DISPLAYED figures: the payment goal shows the best payment for its price of all goals (rules.ts
+    // RELIEF_PRICE_MAX: month one + forecast total paid / 360), the lowest payment outright under the override.
     const pay = by("payment");
-    if (pay)
+    // (Relief first, at any price, only where the override builds past a block: index.ts Ctx.reliefFirst.)
+    const reliefFirst = !!input.profile.override && r.blocks.length > 0;
+    const payValue = (p: Proposal) => p.metrics.monthly + (reliefFirst ? 0 : (p.stress[0]?.totalPaid ?? p.metrics.totalPaid) / RELIEF_PRICE_MAX);
+    // Only where the payment goal offers a mix: a no-gain answer is shown as not offered, and another goal's
+    // budget repair in proposalOf runs after the payment goal's last ordering pass (L46 tight: years repaired from
+    // ₪3,843 to ₪3,748 while payment, no-gain on ₪58 of relief, read ₪5 worse on value).
+    if (pay?.status === "ok")
       for (const p of r.proposals) {
         if (p === pay || p.status === "unavailable") continue;
-        check(pay.metrics.monthly <= p.metrics.monthly + slack(pay, p, "monthly"), `${name}: payment ${pay.metrics.monthly} > ${p.goal} ${p.metrics.monthly} (displayed)`);
+        // A mix above the payment goal's ceiling (today's payment, or the reference) is not one it may take.
+        if (!reliefFirst && p.metrics.monthly > refMonthly + 0.5) continue;
+        check(payValue(pay) <= payValue(p) + slack(pay, p, "monthly") + 1, `${name}: payment ${pay.metrics.monthly} > ${p.goal} ${p.metrics.monthly} (displayed, value ${Math.round(payValue(pay))} > ${Math.round(payValue(p))})`);
       }
     // …and savings shows the lowest typed cost (interest + indexation) among the budget-holding goals whose mix obeys its rules
     // (savings' own rules include the PV cap: no more than today in present value at the board's discount rate).

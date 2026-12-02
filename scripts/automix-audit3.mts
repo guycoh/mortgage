@@ -31,6 +31,7 @@ import {
   FIXED_MIN,
   LINKED_MAX,
   SHARE_TRACKS,
+  RELIEF_PRICE_MAX,
   TRACK_SHARE_SLACK,
   trackCap,
   LTV_MAX,
@@ -1010,7 +1011,7 @@ function failures(c: Cand, r: Rules, statusOk = true): string[] {
 
 /* ---------------------------------------- the continuous part: one LP */
 
-type Obj = { kind: "monthly" } | { kind: "f" } | { kind: "J"; lam: number } | { kind: "peak" } | { kind: "excess"; share: number; floor: number };
+type Obj = { kind: "monthly" } | { kind: "value" } | { kind: "f" } | { kind: "J"; lam: number } | { kind: "peak" } | { kind: "excess"; share: number; floor: number };
 /**
  * jMax: the risk-weighted cost (1 − λ)·F + λ·max_k paid_k at most `cap` (a row per economy, the max needs none).
  * promise: stability's promise on the true peak, against the mix's own month one: in every economy and month the
@@ -1076,6 +1077,8 @@ function solveAmounts(w: World, b: Base, r: Rules, colsIn: Unit[], obj: Obj, ex:
   }
   if (r.pvCap !== null) rows.push({ a: vec((u) => u.pv), hi: (r.pvCap - K.pv) / U - 0.002 });
   if (obj.kind === "monthly") cols.forEach((u, j) => (c[j] = u.m * U));
+  // The payment goal's measure (rules.ts RELIEF_PRICE_MAX): month one + forecast total paid / 360, in ₪.
+  else if (obj.kind === "value") cols.forEach((u, j) => (c[j] = u.m * U + (u.paid[0] * U) / RELIEF_PRICE_MAX));
   else if (obj.kind === "f") cols.forEach((u, j) => (c[j] = u.paid[0]));
   else if (obj.kind === "J") {
     cols.forEach((u, j) => (c[j] = (1 - obj.lam) * u.paid[0]));
@@ -1090,7 +1093,7 @@ function solveAmounts(w: World, b: Base, r: Rules, colsIn: Unit[], obj: Obj, ex:
     c[iT] = 1;
     cols.forEach((u, j) => (c[j] = -(1 + obj.share) * u.m * U));
   } else c[iT] = 1;
-  const lbScore = (o: number) => (obj.kind === "monthly" ? K.monthly + o : obj.kind === "f" ? K.paid[0] + U * o : obj.kind === "J" ? (1 - obj.lam) * K.paid[0] + U * o : obj.kind === "excess" ? o - (1 + obj.share) * K.monthly - obj.floor : o);
+  const lbScore = (o: number) => (obj.kind === "monthly" ? K.monthly + o : obj.kind === "value" ? K.monthly + K.paid[0] / RELIEF_PRICE_MAX + o : obj.kind === "f" ? K.paid[0] + U * o : obj.kind === "J" ? (1 - obj.lam) * K.paid[0] + U * o : obj.kind === "excess" ? o - (1 + obj.share) * K.monthly - obj.floor : o);
   const lb = new Array(n).fill(0);
   const ub = new Array(n).fill(Infinity);
   if (integer)
@@ -1650,11 +1653,14 @@ function auditGoal(ws: World[], goal: GoalId, rand: () => number): Line[] {
   };
   const ANY: SOpts = { target: Infinity, stopAtFirst: true };
   if (goal === "payment") {
+    // The goal's own measure since 2026-12-02: month one + forecast total paid / RELIEF_PRICE_MAX (₪ a month).
+    const V = (m: Mix) => m.monthly + fOf(m) / RELIEF_PRICE_MAX;
+    const eV = em ? V(em) : R.monthly + R.paid / RELIEF_PRICE_MAX;
     const eM = em?.monthly ?? R.monthly;
-    const r1 = tiered((w, kind) => rulesFor(w, "payment", p, { guardKind: kind }), { kind: "monthly" }, {}, (c) => c.mix.monthly + fOf(c.mix) * 1e-9, ok ? { target: eM - matM, reach: true } : ANY);
+    const r1 = tiered((w, kind) => rulesFor(w, "payment", p, { guardKind: kind }), { kind: "value" }, {}, (c) => V(c.mix), ok ? { target: eV - matM, reach: true } : ANY);
     const b1 = r1.best;
-    const g1 = b1 ? eM - b1.cand.mix.monthly : 0;
-    const out = [line("payment ₪/month", !ok ? (b1 ? "MISS" : "NO-OFFER CONFIRMED") : g1 > matM ? "BEATEN" : "CONFIRMED", { base: eM, monthly: eM, forecast: Math.round(em ? fOf(em) : R.paid) }, b1 ? { monthly: b1.cand.mix.monthly, forecast: Math.round(fOf(b1.cand.mix)) } : null, g1, matM, r1, b1?.cand)];
+    const g1 = b1 ? eV - V(b1.cand.mix) : 0;
+    const out = [line("payment value ₪/month (month one + forecast/360)", !ok ? (b1 ? "MISS" : "NO-OFFER CONFIRMED") : g1 > matM ? "BEATEN" : "CONFIRMED", { base: eV, monthly: eM, forecast: Math.round(em ? fOf(em) : R.paid) }, b1 ? { monthly: b1.cand.mix.monthly, forecast: Math.round(fOf(b1.cand.mix)) } : null, g1, matM, r1, b1?.cand)];
     if (ok && em) {
       const r2 = runAll((w) => rulesFor(w, "payment", p), { kind: "f" }, { monthlyMax: em.monthly }, (c) => (c.mix.monthly <= em.monthly + 0.5 ? fOf(c.mix) : Infinity), { target: fOf(em) - matC, reach: true });
       const b2 = r2.best;
@@ -1842,12 +1848,13 @@ function powerTest(ws: World[], goal: GoalId, rand: () => number): Line[] {
   const r = rulesFor(w, goal, p)!;
   const legal = failures(weak, r, false);
   const lam = 0.25;
-  const wv = goal === "savings" ? Jof(weak.mix, lam) : weak.mix.monthly;
+  const V = (m: Mix) => m.monthly + fOf(m) / RELIEF_PRICE_MAX;
+  const wv = goal === "savings" ? Jof(weak.mix, lam) : V(weak.mix);
   const mat0 = goal === "savings" ? MATERIAL.cost(w.todayCost) : MATERIAL.monthly(w.R.monthly);
   const o: SOpts = { target: wv - mat0, reach: true };
-  const s = goal === "savings" ? search(w, r, { kind: "J", lam }, {}, (c) => Jof(c.mix, lam), true, rand, o) : search(w, r, { kind: "monthly" }, {}, (c) => c.mix.monthly, true, rand, o);
+  const s = goal === "savings" ? search(w, r, { kind: "J", lam }, {}, (c) => Jof(c.mix, lam), true, rand, o) : search(w, r, { kind: "value" }, {}, (c) => V(c.mix), true, rand, o);
   const bv = s.best ? s.best.score : Infinity;
-  const ev = goal === "savings" ? Jof(engineMix(w, p), lam) : p.metrics.monthly;
+  const ev = goal === "savings" ? Jof(engineMix(w, p), lam) : V(engineMix(w, p));
   const gap = s.best ? wv - bv : 0;
   const mat = goal === "savings" ? MATERIAL.cost(w.todayCost) : MATERIAL.monthly(w.R.monthly);
   return [

@@ -17,6 +17,7 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { buildAutoMix, DEFAULT_PROFILE, __test, type AutoMixInput, type GoalId, type Proposal } from "../app/aa105test/lib/automix";
+import { RELIEF_PRICE_MAX } from "../app/aa105test/lib/automix/rules";
 import { household, FIXTURE_SETS } from "./automix-fixtures.mts";
 import { parseBankStatement, detectBank } from "../lib/bank-parser";
 import { bankStatementToLoans } from "../lib/bank-parser/to-loans";
@@ -103,9 +104,14 @@ function verdict(goal: GoalId, o: Outcome, n: Outcome): { v: string; why: string
   // The engine's own monthly tolerance (rules.ts SLIVER_GIVE.monthly) and the read-out's rounding of each tranche.
   const tolM = Math.max(10, 0.002 * R.monthly) + 0.5 * Math.max(o.tranches ?? 0, n.tranches ?? 0);
   if (goal === "payment") {
-    if (o.monthly! < n.monthly! - tolM) return { v: "OLD MIX BETTER", why: `month one ${fmt(o.monthly!)} against ${fmt(n.monthly!)}` };
-    if (Math.abs(o.monthly! - n.monthly!) <= tolM && o.paid![0] < n.paid![0] - R.material.cost) return { v: "OLD MIX BETTER", why: `the same payment, ${fmt(n.paid![0] - o.paid![0])} cheaper in the forecast` };
-    return { v: n.monthly! < o.monthly! - tolM || (Math.abs(o.monthly! - n.monthly!) <= tolM && n.paid![0] < o.paid![0] - R.neutral) ? "new better" : "same", why: `month one ${fmt(o.monthly!)} → ${fmt(n.monthly!)}, forecast ${sgn(n.paid![0] - o.paid![0])}` };
+    // The goal's own measure since 2026-12-02 (rules.ts RELIEF_PRICE_MAX): month one + forecast total paid / 360,
+    // so a lower payment bought at more than ₪360 per ₪1 a month is not better. Its materiality: the read-out's
+    // tolerance, or the cost materiality priced the same way, whichever is larger.
+    const V = (x: Outcome) => x.monthly! + x.paid![0] / RELIEF_PRICE_MAX;
+    const tolV = Math.max(tolM, R.material.cost / RELIEF_PRICE_MAX);
+    const why = `month one ${fmt(o.monthly!)} → ${fmt(n.monthly!)}, forecast ${sgn(n.paid![0] - o.paid![0])}, value ${fmt(V(o))} → ${fmt(V(n))}`;
+    if (V(o) < V(n) - tolV) return { v: "OLD MIX BETTER", why };
+    return { v: V(n) < V(o) - Math.max(0.5, R.neutral / RELIEF_PRICE_MAX) ? "new better" : "same", why };
   }
   if (goal === "savings") {
     const d = riskCost(n, goal) - riskCost(o, goal);
@@ -199,6 +205,20 @@ for (const c of await cases()) {
         } else if (n.status !== "ok") {
           v = "OLD MIX BETTER";
           line = `${head}${v.padEnd(26)}today ${n.status}${n.note ? ` (${n.note.slice(0, 90)})` : ""}; the old mix today: ${show(ro)}`;
+          // The payment goal since 2026-12-02 buys relief only at up to RELIEF_PRICE_MAX per ₪1 a month: today's
+          // answer (or today's mix, when it moves nothing) no worse than the old offer on that measure is the rule
+          // working (L16: ₪200 a month for ₪270,849 more), not a loss.
+          if (goal === "payment" && ro.reference) {
+            const Rf = ro.reference;
+            const V = (m: number, pd: number) => m + pd / RELIEF_PRICE_MAX;
+            const tolV = Math.max(Math.max(10, 0.002 * Rf.monthly) + 0.5 * (ro.tranches ?? 0), Rf.material.cost / RELIEF_PRICE_MAX);
+            const vNew = rn?.ok ? V(rn.monthly!, rn.paid![0]) : V(Rf.monthly, Rf.paid);
+            const vOld = V(ro.monthly!, ro.paid![0]);
+            if (vNew <= vOld + tolV) {
+              v = "same";
+              line = `${head}${"same (price of relief)".padEnd(26)}today ${n.status}; the old offer, month one ${fmt(ro.monthly!)} and ${sgn(ro.paid![0] - Rf.paid)} in total, values ${fmt(vOld)} against ${fmt(vNew)} ${rn?.ok ? "for today's answer" : "for today's mix"} (month one + total / ${RELIEF_PRICE_MAX})`;
+            }
+          }
         } else if (!rn?.ok) {
           // Today's answer is not re-priceable under the reconstructed rules (adopted from another goal, or solved under a tighter cap): its own figures stand in.
           const own = { ...ro, monthly: n.metrics.monthly, months: n.metrics.months, paid: n.stress.map((s) => s.totalPaid), peak: n.stress.map((s) => s.peakMonthly), peak5: n.stress.map((s) => s.peakMonthly), regular: ro.regular, tranches: n.tranches.length };
@@ -219,10 +239,16 @@ for (const c of await cases()) {
             const om = o.metrics.monthly;
             const op = o.stress[0]?.totalPaid ?? NaN;
             const neutral = rn.reference?.neutral ?? 500;
-            const beats = (m: number, pd: number) => nm <= m + 0.5 && np <= pd + neutral;
-            if (beats(om, op) && beats(ro.monthly!, ro.paid![0])) {
-              v = "new better";
-              line = `${head}${"new better (answers)".padEnd(26)}today ₪${fmt(nm)}/₪${fmt(np)} beats the old answer ₪${fmt(om)}/₪${fmt(op)} and its structure re-solved ₪${fmt(ro.monthly!)}/₪${fmt(ro.paid![0])} (re-solved, the two read: ${r.why})`;
+            // The verdict's own tolerances: the read-out's on the payment, the neutral residue on the total.
+            const tolM = Math.max(10, 0.002 * (rn.reference?.monthly ?? om)) + 0.5 * Math.max(ro.tranches ?? 0, rn.tranches ?? 0);
+            const noWorse = (m: number, pd: number) => nm <= m + tolM && np <= pd + neutral;
+            const better = (m: number, pd: number) => nm < m - tolM || np < pd - neutral;
+            // Against the old ANSWER: the re-solve finds the cheapest mix of the old structure within the budget, another
+            // point of the frontier (r01 typical: ₪9,643 a month), and the engine already holds מאוזן to that structure at
+            // the old answer's relief (index.ts neverWorse / structureCandidate).
+            if (noWorse(om, op)) {
+              v = better(om, op) ? "new better" : "same";
+              line = `${head}${`${v} (answers)`.padEnd(26)}today ₪${fmt(nm)}/₪${fmt(np)} against the old answer ₪${fmt(om)}/₪${fmt(op)}, within ₪${fmt(tolM)} a month and ₪${fmt(neutral)} (re-solved, the two read: ${r.why})`;
             }
           }
         }

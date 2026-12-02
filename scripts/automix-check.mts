@@ -16,7 +16,7 @@
 import { household, FIXTURE_SETS } from "./automix-fixtures.mts";
 import { buildAutoMix, DEFAULT_PROFILE, __test, type AutoMixInput, type AutoMixResult, type ClientProfile, type GoalId, type Proposal } from "../app/aa105test/lib/automix";
 import { ECONOMIES, scheduleIn } from "../app/aa105test/lib/automix/econ";
-import { MIN_TRANCHE, FIXED_MIN, LINKED_MAX, TRACK_SHARE_MAX, TRACK_SHARE_EXEMPT, SHARE_TRACKS, TRACK_SHARE_SLACK, trackCap, LTV_MAX, PTI_MAX } from "../app/aa105test/lib/automix/rules";
+import { RELIEF_PRICE_MAX, MIN_TRANCHE, FIXED_MIN, LINKED_MAX, TRACK_SHARE_MAX, TRACK_SHARE_EXEMPT, SHARE_TRACKS, TRACK_SHARE_SLACK, trackCap, LTV_MAX, PTI_MAX } from "../app/aa105test/lib/automix/rules";
 import { NONBANK_LTV, resolveTier, loanEvents, pricingRecord, EVENT_SHARE } from "../app/aa105test/lib/automix/tiers";
 import { averageRateIn } from "../app/aa105test/lib/automix/fees";
 import { EARLY } from "../app/aa105test/lib/automix/solve";
@@ -644,7 +644,7 @@ section("G. optimality — solver vs brute force (small cases)");
     const YEARS = [10, 20, 30];
     const cols = ctx.cols.filter((c) => YEARS.includes(c.years) && (c.segment === "allPurpose" ? c.track === "prime" || c.track === "klz" : c.track === "prime" || c.track === "klz" || c.track === "kz"));
     for (const goal of ["savings", "payment", "stable"] as GoalId[]) {
-      const spec = __test.specFor(ctx, goal === "payment" ? { wMonthly: 1, wCost: 1e-3, lambda: 0, budget: null } : { wMonthly: 0, wCost: 1, lambda: __test.LAMBDA[goal], budget: ctx.budget, shareCap: goal !== "stable" });
+      const spec = __test.specFor(ctx, goal === "payment" ? { wMonthly: 1, wCost: 1000 / RELIEF_PRICE_MAX, lambda: 0, budget: ctx.ref.monthly } : { wMonthly: 0, wCost: 1, lambda: __test.LAMBDA[goal], budget: ctx.budget, shareCap: goal !== "stable" });
       const plan = __test.solveTermsRaw(ctx.debts, cols, spec, []);
       // The same objective, evaluated directly.
       const lam = spec.lambda;

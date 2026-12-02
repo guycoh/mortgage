@@ -102,6 +102,21 @@ export const TRACK_SHARE_EXEMPT: readonly string[] = ["klz"];
 export const SHARE_TRACKS = ["prime", "kz", "mlz", "mz"] as const;
 /** A track's ceiling as a share of the property's credit: ⅔, or more where the client already holds more. */
 export const trackCap = (today: number) => Math.max(TRACK_SHARE_MAX, today);
+/**
+ * The price of relief: the lowest-payment goal buys ₪1 a month of relief only
+ * when it costs at most this much more in total payments (the BoI forecast).
+ * 360 is the longest a relief can last (30 years × 12 months): relief that
+ * costs more never pays for itself, even kept to the last payment. The owner's
+ * call, 2026-12-02, on the data: the goal's answers paid a median ₪174 per ₪1
+ * against today, while the extra relief the whole-mix rules opened cost a
+ * median ₪413 and up to ₪2,367 (L16: ₪68 a month for ₪160,955). The solver
+ * reads it as one objective, month one + total paid / 360. Not where the
+ * override builds past the client's blocks (Ctx.reliefFirst): a client in
+ * trouble needs the lowest payment whatever it costs. On a clean file the
+ * override changes nothing, this included.
+ */
+export const RELIEF_PRICE_MAX = 360;
+
 /** Smallest tranche worth opening — practice (banks rarely open a track under ~₪50k). A segment's only tranche is exempt (a small mix is one tranche), except the bank all-purpose minimum below. */
 export const MIN_TRANCHE = 50_000;
 /** The small-mortgage allowance on every whole-mix track row, ₪. */

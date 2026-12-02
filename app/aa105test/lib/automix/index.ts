@@ -72,6 +72,7 @@ import {
   RULE,
   TERM_MAX_YEARS,
   SHARE_TRACKS,
+  RELIEF_PRICE_MAX,
   TRACK_SHARE_SLACK,
   trackCap,
   BREAK_EVEN_MAX,
@@ -281,7 +282,7 @@ const LABEL: Record<GoalId, string> = {
   consolidate: "איחוד הלוואות",
 };
 const TAGLINE: Record<GoalId, string> = {
-  payment: "ההחזר החודשי הנמוך ביותר שתמהיל תקין מגיע אליו, והמחיר שלו לאורך השנים",
+  payment: "ההחזר החודשי הנמוך ביותר שמשתלם: כל שקל הקלה בחודש עולה לכל היותר ₪360 בסך התשלומים",
   years: "החוב כולו נגמר מוקדם ככל האפשר, בהחזר של היום או עד 10% יותר כשזה מקצר בשנה לפחות",
   savings: "אותו החזר חודשי לכל היותר, והכי פחות כסף משולם בסך הכול",
   balanced: "גם הקלה בהחזר וגם חיסכון בסך הכול, בסיכון מתון",
@@ -859,6 +860,8 @@ type Ctx = {
   /** The client's condition (condition.ts). */
   cond: Condition;
   override: boolean;
+  /** The override builds past at least one block: the payment goal takes the lowest payment at any price. */
+  reliefFirst: boolean;
   /**
    * "Today, honestly": the reference every goal is measured against. Without
    * debt due now it IS today's read-out. With it (override), today's החזר חודשי
@@ -1528,7 +1531,7 @@ function budgetRowOf(ctx: Ctx, plan: Plan, cols: Column[]): number {
  */
 function solvePayment(ctx: Ctx): Solved {
   const unlock = eligibilityIds(ctx);
-  const s = specFor(ctx, { wMonthly: 1, wCost: 1e-3, lambda: 0, budget: null, hold: undefined, ...(unlock.length ? { unlock } : {}) });
+  const s = specFor(ctx, { wMonthly: 1, wCost: paymentWCost(ctx), lambda: 0, budget: paymentCeiling(ctx), hold: undefined, ...(unlock.length ? { unlock } : {}) });
   // The unguarded optimum first: it is cheap, and when it already keeps the
   // guard it is the guarded optimum too (the guard only removes mixes). The
   // guarded MILP is the hard one (r04: 1.3s at the node cap against 8ms), so it
@@ -1573,7 +1576,32 @@ function solvePayment(ctx: Ctx): Solved {
     PAYMENT_STAGE.saved = Math.max(PAYMENT_STAGE.saved, frontierPoint(ctx, p2, ctx.cols).saving - frontierPoint(ctx, pick.plan, ctx.cols).saving);
     addToPool(p2, ctx.cols);
   }
-  return { plan: cheaper ? p2 : pick.plan, meta: { guard: pick.guard.kind, low }, spec: cheaper ? s2 : pick.spec, cols: ctx.cols, guard: pick.guard };
+  // What the payment could reach with no price on relief (rules.ts RELIEF_PRICE_MAX), for the sheet to say so.
+  let floor: { monthly: number; paid: number } | undefined;
+  if (!ctx.reliefFirst) {
+    const pure = solveTerms(ctx.debts, ctx.cols, { ...pick.spec, wCost: 1e-3 });
+    if (pure.ok) {
+      const b = bookOf(rowsOf(ctx, pure).rows, ctx.input, ctx.f);
+      floor = { monthly: b.metrics.monthly, paid: b.paid[0] };
+    }
+  }
+  return { plan: cheaper ? p2 : pick.plan, meta: { guard: pick.guard.kind, low, ...(floor ? { floorMonthly: floor.monthly, floorPaid: floor.paid } : {}) }, spec: cheaper ? s2 : pick.spec, cols: ctx.cols, guard: pick.guard };
+}
+/**
+ * The payment goal never raises the payment: with a price on relief its objective could otherwise buy a cheaper
+ * mix ABOVE today's payment (L07: ₪1,529 against ₪1,403 for ₪83k less), which is the savings goal's job.
+ * Under relief first it is the old lowest-payment search, with no ceiling.
+ */
+function paymentCeiling(ctx: Ctx): number | null {
+  return ctx.reliefFirst ? null : ctx.ref.monthly;
+}
+/** The payment goal's cost weight: total paid at 1/RELIEF_PRICE_MAX of month one (in the solver's ₪ thousands), none under the override. */
+function paymentWCost(ctx: Ctx): number {
+  return ctx.reliefFirst ? 1e-3 : U / RELIEF_PRICE_MAX;
+}
+/** The payment goal's own measure on a priced mix: month one + total paid / RELIEF_PRICE_MAX (month one alone under the override). */
+function payValue(ctx: Ctx, book: Book): number {
+  return book.metrics.monthly + (ctx.reliefFirst ? 0 : book.paid[0] / RELIEF_PRICE_MAX);
 }
 /**
  * One debt in and one out of a plan at once (or one in alone), the terms
@@ -2859,12 +2887,18 @@ const BUDGET_GOALS: GoalId[] = ["years", "savings", "stable", "balanced", "conso
 function enforceDisplayOrder(ctx: Ctx, solvedBy: Map<GoalId, Solved>) {
   const pay = solvedBy.get("payment");
   if (pay?.plan.ok) {
-    let best = shown(ctx, pay.plan).monthly;
+    // On the payment goal's own measure (payValue: month one + total paid / RELIEF_PRICE_MAX): another goal's
+    // lower payment bought at more than the price of relief is not a better answer to this goal.
+    const valueOf = (p: Plan) => payValue(ctx, bookOf(rowsOf(ctx, p).rows, ctx.input, ctx.f));
+    let best = valueOf(pay.plan);
     for (const [g, sv] of Array.from(solvedBy.entries())) {
       if (g === "payment" || !sv.plan.ok || lockedIn(ctx, sv.plan, eligibilityIds(ctx))) continue;
-      const m = shown(ctx, sv.plan).monthly;
-      if (m < best) {
-        // A goal with tighter rules reached a lower payment: the payment goal takes that mix.
+      const m = valueOf(sv.plan);
+      // Never above the payment goal's ceiling (paymentCeiling: it never raises the payment).
+      const ceil = paymentCeiling(ctx);
+      if (ceil !== null && shown(ctx, sv.plan).monthly > ceil + 0.5) continue;
+      if (m < best - 0.5) {
+        // A goal with tighter rules reached a better payment for its price: the payment goal takes that mix.
         solvedBy.set("payment", { ...pay, plan: sv.plan, meta: { ...pay.meta, guard: 0, adopted: g } });
         best = m;
       }
@@ -2899,10 +2933,16 @@ function enforceDisplayOrder(ctx: Ctx, solvedBy: Map<GoalId, Solved>) {
       // MILP spent its whole node cap proving there was no answer: r01, 1.4s).
       const spec = { ...sav.spec, typedCostCap: rival.cost };
       // Two starts — the rival's mix (feasible) and savings' own (cheaper, may break the cap) — the better wins.
+      // Each shown within savings' budget too: the search keeps a start it cannot improve on without testing it
+      // against the spec, and the rival's own mix can be over savings' budget (fuzz Z309: קיצור שנים's ₪8,805
+      // came back as savings' answer under ₪8,503).
       const tries = [solveTermsRaw(ctx.debts, sav.cols ?? ctx.cols, spec, POOL, rival.plan), solveTermsRaw(ctx.debts, sav.cols ?? ctx.cols, spec, POOL, cur.plan)].filter(
-        (p) => p.ok && shown(ctx, p).totalCost <= rival!.cost + 0.5
+        (p) => p.ok && shown(ctx, p).totalCost <= rival!.cost + 0.5 && shown(ctx, p).monthly <= (sav.spec?.budget ?? Infinity) + 0.5
       );
       tries.sort((x, y) => x.objective - y.objective);
+      // The rival's own mix stands in only within savings' budget: fits() proved a re-solve of its structure
+      // fits, not the mix as the rival priced it (fuzz Z309: קיצור שנים's ₪8,805 shown as savings over ₪8,503).
+      if (!tries.length && shown(ctx, rival.plan).monthly > (sav.spec.budget ?? Infinity) + 0.5) break;
       const next: Solved = tries.length ? { ...sav, plan: tries[0], spec } : { ...sav, plan: rival.plan, meta: { ...(sav.meta ?? {}), adopted: rival.g } };
       const worse = costObjective(ctx, sav.spec, next.plan, sav.cols ?? ctx.cols) - ownObjective;
       if (worse > give || (wasOk && quickJudge(ctx, "savings", next).status !== "ok")) {
@@ -4380,7 +4420,7 @@ function reasonsOf(ctx: Ctx, goal: GoalId, book: Book, tranches: NewTranche[], r
     else if (T0 !== null && T0 > T1)
       out.push(`תקרה גבוהה עד ${Math.round(YEARS_STRETCH * 100)}%, ${nis(B1)}, הייתה מקצרת רק ב-${T0 - T1} חודשים, פחות משנה, ולכן ההחזר נשאר במסגרת של היום, ${nis(B0)}.`);
   }
-  if (goal === "payment" && typeof solved.meta?.adopted === "string") out.push(`זה התמהיל של יעד "${LABEL[solved.meta.adopted as GoalId]}", שמגיע להחזר הנמוך ביותר מכל היעדים, ${nis(book.metrics.monthly)} בחודש.`);
+  if (goal === "payment" && typeof solved.meta?.adopted === "string") out.push(`זה התמהיל של יעד "${LABEL[solved.meta.adopted as GoalId]}", שמגיע להחזר הנמוך המשתלם ביותר מכל היעדים, ${nis(book.metrics.monthly)} בחודש.`);
   // Debt due now: today's החזר חודשי leaves it out, and every "versus today" figure says so.
   if (ctx.ref.due > 0) out.unshift(dueSentence(ctx));
   if (lead) out.unshift(lead);
@@ -4563,6 +4603,16 @@ function caveatsOf(ctx: Ctx, goal: GoalId, book: Book, refi: Set<string>, fPaidD
   if (moved.some((d) => d.interestOnly)) out.push("מסלולי ריבית בלבד מוחלפים במסלולים שמחזירים קרן כל חודש, ולכן חלק משינוי ההחזר הוא פירעון קרן ולא ריבית.");
   if (moved.some((d) => d.group === "mortgage" && d.segment === "allPurpose")) out.push("מסלולי משכנתא שמטרתם כל מטרה ממוחזרים ככסף לכל מטרה, כפי שבנק מתמחר אותם.");
   const neutral = MATERIAL.neutral(ctx.ref.paid);
+  // The price of relief held the payment (rules.ts RELIEF_PRICE_MAX): what it could reach, and why it stops.
+  const floorM = typeof solved.meta?.floorMonthly === "number" ? solved.meta.floorMonthly : null;
+  const floorP = typeof solved.meta?.floorPaid === "number" ? solved.meta.floorPaid : null;
+  if (goal === "payment" && floorM !== null && floorP !== null && book.metrics.monthly - floorM >= SLIVER_GIVE.monthly(ctx.ref.monthly)) {
+    const price = (floorP - book.paid[0]) / (book.metrics.monthly - floorM);
+    if (price > RELIEF_PRICE_MAX)
+      out.push(
+        `ההחזר יכול לרדת עוד עד ${nis(floorM)} בחודש, אבל שם כל שקל הקלה בחודש עולה כ-${nis(price)} בסך התשלומים בתחזית, יותר מ-₪${RELIEF_PRICE_MAX} שהקלה יכולה להחזיר גם אם תימשך 30 שנה, ולכן התמהיל נעצר כאן.`
+      );
+  }
   if (goal === "payment" && fPaidDelta > neutral) {
     const relief = ctx.ref.monthly - book.metrics.monthly;
     const yearsOfRelief = relief > 0 ? fPaidDelta / (relief * 12) : Infinity;
@@ -4986,7 +5036,8 @@ function losesTo(goal: GoalId, x: Solved, o: Solved): boolean {
     const material = R.monthly - MATERIAL.monthly(R.monthly);
     const roof = nm <= material ? material : R.monthly - 1;
     if (om > roof + 0.5) return false;
-    return om < nm - tolM || (Math.abs(om - nm) <= tolM && bo.paid[0] < bx.paid[0] - neutral);
+    // On the goal's own measure (payValue), within the read-out's tolerance.
+    return payValue(o.ctx!, bo) < payValue(cx, bx) - tolM;
   }
   return om < nm - tolM || bo.paid[0] < bx.paid[0] - neutral;
 }
@@ -5009,7 +5060,7 @@ function structureCandidate(goal: GoalId, best: Solved, old: Solved): Solved | n
   const finish = Math.max(0, ...cx.debts.filter((d) => !old.plan.refinance.includes(d.id)).map((d) => d.months), ...cols.map((c) => c.years * 12));
   const spec =
     goal === "payment"
-      ? specFor(cx, { wMonthly: 1, wCost: 1e-3, lambda: 0, budget: null, hold: undefined, peakCap: caps, ...(unlock.length ? { unlock } : {}) })
+      ? specFor(cx, { wMonthly: 1, wCost: paymentWCost(cx), lambda: 0, budget: paymentCeiling(cx), hold: undefined, peakCap: caps, ...(unlock.length ? { unlock } : {}) })
       : goal === "years"
         ? specFor(cx, { wMonthly: 1, wCost: 1e-3, lambda: 0, budget: best.spec?.budget ?? cx.budget, finish, peakCap: caps, ...yearsCaps(cx), ...(unlock.length ? { unlock } : {}) })
         : specFor(cx, { wMonthly: 0, wCost: 1, lambda: lambdaOf(cx, goal), budget: Math.min(cx.base.budget ?? B, B), peakCap: caps, typedPaidCap: cx.ref.typedPaid, ...pvCapOf(cx, "balanced") });
@@ -5310,7 +5361,8 @@ function balancedT(sv: Solved, a: Anchors): number {
 function score(goal: GoalId, sv: Solved, anchors?: Anchors): number[] {
   if (goal === "balanced" && anchors) return [-balancedT(sv, anchors), sv.plan.objective];
   const m = shown(sv.ctx!, sv.plan);
-  if (goal === "payment") return [m.monthly, sv.plan.objective];
+  if (goal === "payment") return [payValue(sv.ctx!, bookOf(rowsOf(sv.ctx!, sv.plan).rows, sv.ctx!.input, sv.ctx!.f)), sv.plan.objective];
+  void m;
   if (goal === "years") return [m.months, sv.plan.objective];
   if (goal === "balanced" || goal === "consolidate") return [m.monthly, sv.plan.objective];
   // Savings (and stable) on their own objective. Not the displayed cost: that
@@ -5457,7 +5509,16 @@ function adoptAcross(ctx: Ctx, solvedBy: Map<GoalId, Solved>) {
     for (const [g, sv] of Array.from(solvedBy.entries())) {
       const cur = solvedBy.get("payment")!;
       if (g === "payment" || !sv.plan.ok || sv.ctx === cur.ctx || lockedIn(sv.ctx ?? ctx, sv.plan, eligibilityIds(sv.ctx ?? ctx))) continue;
-      if (view(sv).monthly < view(cur).monthly - (homeward(sv) ? 0.5 : mMonthly)) solvedBy.set("payment", { ...sv, meta: { ...(sv.meta ?? {}), guard: 0, adopted: g } });
+      // On the payment goal's own measure (payValue: month one + total paid / RELIEF_PRICE_MAX), not month one alone:
+      // a rival's lower payment bought above the price of relief is not a better answer (the לוי letter: ₪76 a month
+      // more relief for ₪38,790, adopted from מאוזן before 2026-12-02). Its floor stays for the sheet's sentence.
+      const valueOf = (x: Solved) => payValue(x.ctx ?? ctx, bookOf(rowsOf(x.ctx ?? ctx, x.plan).rows, (x.ctx ?? ctx).input, (x.ctx ?? ctx).f));
+      const ceil = paymentCeiling(sv.ctx ?? ctx);
+      if (ceil !== null && view(sv).monthly > ceil + 0.5) continue;
+      if (valueOf(sv) < valueOf(cur) - (homeward(sv) ? 0.5 : mMonthly)) {
+        const keep = Object.fromEntries(Object.entries(cur.meta ?? {}).filter(([k]) => k === "floorMonthly" || k === "floorPaid"));
+        solvedBy.set("payment", { ...sv, meta: { ...(sv.meta ?? {}), ...keep, guard: 0, adopted: g } });
+      }
     }
   const yrs = solvedBy.get("years");
   if (yrs?.plan.ok)
@@ -5783,7 +5844,11 @@ function prepare(
     ref,
     variant,
     cheapBy: new Map(cheap.map((x) => [x.id, x.by])),
+    reliefFirst: false,
   };
+  // The override building past the client's blocks: relief comes first there, at any price (rules.ts
+  // RELIEF_PRICE_MAX). On a clean file the override changes nothing, the price of relief included.
+  ctx.reliefFirst = override && blocksOf({ cond, override, input, debts, collateral, propertyValue, pricing: { tier } }, []).length > 0;
 
   return { ctx, consolidateOk };
 }
@@ -5902,6 +5967,21 @@ function buildIn(input: AutoMixInput): AutoMixResult {
   // THE SHEET'S OWN ORDERING, across structures: adopt another goal's mix when it
   // shows a better figure on this goal's displayed measure and obeys its rules.
   adoptAcross(ctx, solvedBy);
+  // The payment goal last of all, on its own measure, against every goal's final mix (the never-worse step can
+  // replace answers after each structure's own ordering: corpus L02 infl0 and L46 tight, ₪5-6 better elsewhere).
+  {
+    const pay = solvedBy.get("payment");
+    if (pay?.plan.ok) {
+      const valueOf = (x: Solved) => payValue(x.ctx ?? ctx, bookOf(rowsOf(x.ctx ?? ctx, x.plan).rows, (x.ctx ?? ctx).input, (x.ctx ?? ctx).f));
+      const keep = Object.fromEntries(Object.entries(pay.meta ?? {}).filter(([k]) => k === "floorMonthly" || k === "floorPaid"));
+      for (const [g, sv] of Array.from(solvedBy.entries())) {
+        const cur = solvedBy.get("payment")!;
+        if (g === "payment" || !sv.plan.ok || lockedIn(sv.ctx ?? ctx, sv.plan, eligibilityIds(sv.ctx ?? ctx))) continue;
+        if (shown(sv.ctx ?? ctx, sv.plan).monthly > ctx.ref.monthly + 0.5 && !ctx.reliefFirst) continue;
+        if (valueOf(sv) < valueOf(cur) - 0.5) solvedBy.set("payment", { ...sv, meta: { ...(sv.meta ?? {}), ...keep, guard: 0, adopted: g } });
+      }
+    }
+  }
   const proposals: Proposal[] = [];
   for (const goal of ORDER) {
     const sv = solvedBy.get(goal);
@@ -6157,7 +6237,7 @@ function regressOf(input: AutoMixInput, goal: GoalId, mix: RegressMix, guardCaps
   // The goal's rules today, and the objective its amounts are re-solved for.
   const spec: Spec =
     goal === "payment"
-      ? specFor(ctx, { wMonthly: 1, wCost: 1e-3, lambda: 0, budget: null, hold: undefined, peakCap: caps, ...(unlock.length ? { unlock } : {}) })
+      ? specFor(ctx, { wMonthly: 1, wCost: paymentWCost(ctx), lambda: 0, budget: paymentCeiling(ctx), hold: undefined, peakCap: caps, ...(unlock.length ? { unlock } : {}) })
       : goal === "years"
         ? specFor(ctx, { wMonthly: 1, wCost: 1e-3, lambda: 0, budget: ceiling ?? ctx.budget, finish, peakCap: caps, ...yearsCaps(ctx), ...(unlock.length ? { unlock } : {}) })
         : goal === "balanced"
