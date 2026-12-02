@@ -145,6 +145,12 @@ const FIXED_T = (t: TrackKey) => t === "klz" || t === "kz";
 const LINKED_T = (t: TrackKey) => t === "kz" || t === "mz";
 /** The guard's sample months (the solver's EARLY): every sixth month of five years, and month 60. */
 const EARLY = [...Array.from({ length: 10 }, (_, i) => 1 + 6 * i), 60];
+/**
+ * Every month of the five years: the engine holds the guard on the rows it shows on each of them (index.ts
+ * rowsHold / holdGuard), so the audit's best must too. Sampled only, the audit "beat" r04's קיצור שנים with a
+ * 216-month mix that breaks the guard between samples (2026-12-02). Rows are added lazily (cutting planes).
+ */
+const ALL60 = Array.from({ length: 60 }, (_, i) => i + 1);
 
 /** One board row, priced the three ways the engine reports it (typed read-out, forecast, stress). */
 type RowEval = {
@@ -839,7 +845,7 @@ function rulesFor(w: World, goal: GoalId, p: Proposal | undefined, opts: { lift?
     ceiling,
     shareCap: goal !== "stable" && goal !== "consolidate",
     guard: guarded ? guardCapsOf(w, kind, goal === "years" ? ceiling! : w.R.monthly) : null,
-    guardMonths: EARLY,
+    guardMonths: ALL60,
     typedCap: goal === "savings" || goal === "balanced" || goal === "years" ? w.R.typedPaid + w.neutral : null,
     paidCap: goal === "years" || goal === "balanced" ? w.R.paid + w.neutral : null,
     pvCap: goal === "savings" || goal === "balanced" ? w.R.pvNow + 1 : null,

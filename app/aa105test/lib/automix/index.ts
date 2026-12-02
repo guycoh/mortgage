@@ -2616,6 +2616,23 @@ function solveStableAt(ctx: Ctx, extra: Partial<Spec>, others: Plan[], slack: nu
     if (lead) {
       const p = solveCostAtExcess(ctx, { shareCap: false, ...extra }, lead.sv.plan, Math.max(0, lead.excess));
       if (p) add(p);
+      // And the promise itself, on the TRUE peak: the cheapest at no excess at all, from the families of every
+      // candidate (audit 2026-12-02: r01's mortgage-only יציבות מרבית kept the promise at ₪11,419 with מל"צ, ק"צ
+      // and קל"צ over 30 years, where the bound-led searches read every mix as breaking it).
+      if (lead.excess > 0.5) {
+        const q = solveCostAtExcess(ctx, { shareCap: false, ...extra }, lead.sv.plan, 0, true);
+        if (q) add(q);
+        // Where the promise cannot be kept, the least excess is the answer: the same true-peak search at levels
+        // under the least found (audit 2026-12-02: r02 at ₪13,381 where ₪12,971 holds at the same forecast cost).
+        else
+          for (const f of [0.25, 0.5, 0.75]) {
+            const r = solveCostAtExcess(ctx, { shareCap: false, ...extra }, lead.sv.plan, lead.excess * f, true);
+            if (r) {
+              add(r);
+              break;
+            }
+          }
+      }
     }
   }
   if (!cands.length) return least;
@@ -2712,12 +2729,15 @@ function windowRise(ctx: Ctx, plan: Plan, rows: NonNullable<Spec["lifeAt"]>): nu
  * round answers within the rows.
  */
 const COST_AT_EXCESS_NODES = 100;
-function solveCostAtExcess(ctx: Ctx, over: Partial<Spec>, start: Plan, excess: number): Solved | null {
+function solveCostAtExcess(ctx: Ctx, over: Partial<Spec>, start: Plan, excess: number, wide = false): Solved | null {
   const share = MATERIAL.monthly(1e9) / 1e9;
   const floor = MATERIAL.monthly(0);
-  const cap: Partial<Spec> = share * ctx.ref.monthly >= floor ? { riseShare: share, riseSlack: excess } : { riseCap: floor + excess };
+  // (The promise search aims ₪3 under it: tranches rounded to ₪1,000 move the read-out by up to a shekel, r01 ₪0.82.)
+  const aim = wide ? excess - 3 : excess;
+  const cap: Partial<Spec> = share * ctx.ref.monthly >= floor ? { riseShare: share, riseSlack: aim } : { riseCap: floor + aim };
   const fams = new Set(Object.keys(start.amounts).map((k) => k.split("|").slice(0, 2).join("|")));
-  const cols = ctx.cols.filter((c) => c.track === "klz" || fams.has(`${famOf(c)}`));
+  // (`wide`: every amortizing track, for the promise itself, which another track family may be what keeps.)
+  const cols = ctx.cols.filter((c) => (wide ? !c.sched : c.track === "klz" || fams.has(`${famOf(c)}`)));
   const rows: NonNullable<Spec["lifeAt"]> = [];
   const seen = new Set<string>();
   const worst = (book: Book) => {
@@ -2737,7 +2757,8 @@ function solveCostAtExcess(ctx: Ctx, over: Partial<Spec>, start: Plan, excess: n
   worst(ctx.today);
   worst(bookOf(rowsOf(ctx, start).rows, ctx.input, ctx.f));
   let out: Solved | null = null;
-  for (let i = 0; i < 2; i++) {
+  // (At no excess the peak moves month to month as rows are added: the promise search takes more rounds.)
+  for (let i = 0; i < (wide ? 8 : 2); i++) {
     const s = stableSpec(ctx, { ...over, ...cap, lifeAt: rows.slice() });
     const p = solveOnce(ctx.debts, cols, s, false, true, COST_AT_EXCESS_NODES);
     if (!p.ok) break;
