@@ -8,14 +8,9 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { createClient } from "@supabase/supabase-js";
-// /aa102test — the ledger — is the design and behaviour of record for this
-// board. It is imported whole rather than copied: one simulator, rendered here
-// with the lead fixed instead of chosen. Fonts and theme.css travel with the
-// component (see its own imports), so this route declares neither.
-import Simulator from "@/app/aa102test/Simulator";
+// For now this route only checks the cookie and sends the lead on to
+// /aa105test/<id> (see the bottom of BoardPage).
 import { parseTool } from "@/app/aa102test/lib/tools";
-// The /aa105test board design; the same סיכום ללקוח, analyses and מפת עלויות.
-import "@/app/aa105test/board.css";
 import { FB_COOKIE, readCookieSession } from "../lib/fblink";
 import { recordEvent } from "../lib/telemetry";
 
@@ -56,16 +51,11 @@ export default async function BoardPage({
     operator: session.operator || null,
   });
 
-  // locked: this session was granted one lead. The picker would navigate to
-  // /aa102test/<id>, which is unauthenticated and takes its id from the URL —
-  // a door out of the very scoping the cookie exists to enforce.
-  return (
-    <Simulator
-      lead={lead}
-      endpoint="/api/simulator/mixes"
-      locked
-      initialTool={parseTool(tool)}
-      variant="v105"
-    />
-  );
+  // TEMPORARY (2026-12-02, owner's call): the Fireberry link lands on
+  // /aa105test for this lead instead of rendering the locked board here.
+  // The cookie gate above still decides who gets through. To restore, bring
+  // back the <Simulator lead={lead} endpoint="/api/simulator/mixes" locked
+  // initialTool={parseTool(tool)} variant="v105" /> render from git history.
+  const initialTool = parseTool(tool);
+  redirect(`/aa105test/${lead.id}${initialTool === "mix" ? "" : `?tool=${initialTool}`}`);
 }
