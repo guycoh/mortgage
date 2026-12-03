@@ -331,6 +331,8 @@ export type Proposal = {
   note?: string;
   /** Same mix as another goal's answer → that goal's id (the sheet folds them). */
   sameAs?: GoalId;
+  /** מחזור ואיחוד יחד only: the מחזור goal the line is built on (its rules hold, e.g. who may repay an eligibility loan). */
+  basis?: GoalId;
   /**
    * How the new money is secured: "bank" (a bank refinance), "firstLien" (a
    * non-bank lender takes the first lien, the bank mortgage is repaid in full),

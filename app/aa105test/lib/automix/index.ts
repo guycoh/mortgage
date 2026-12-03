@@ -1335,12 +1335,19 @@ function solveHolding(ctx: Ctx, goal: GoalId, solve: () => Solved, savings?: Sol
   if (goal === "balanced" && savings?.cheapLifted && savings.plan.ok && savings.liftGain !== undefined) {
     const free = withoutHold(ctx, solve);
     const lifted: Solved = { ...free, cheapLifted: true, liftGain: savings.liftGain, liftAtLeast: savings.liftAtLeast, liftFromSavings: true };
-    if (free.plan.ok && quickJudge(ctx, goal, free).status === "ok") return lifted;
+    const freeV = free.plan.ok ? quickJudge(ctx, goal, free) : null;
+    if (freeV?.status === "ok") return lifted;
     // Not ok free: the held answer decides (it costs the second search only here).
     const held = solve();
     const rank = (s: Proposal["status"]) => (s === "ok" ? 0 : s === "no-gain" ? 1 : 2);
     if (!held.plan.ok) return free.plan.ok ? lifted : held;
-    return free.plan.ok && rank(quickJudge(ctx, goal, free).status) < rank(quickJudge(ctx, goal, held).status) ? lifted : held;
+    const heldV = quickJudge(ctx, goal, held);
+    if (freeV && rank(freeV.status) < rank(heldV.status)) return lifted;
+    // Neither offered, and the free answer refused only by a gate (its saving is there, its costs come back too
+    // late): it goes on to the gates' own search (runGoals, THE GATES IN THE SEARCH), which the held answer, with
+    // no gate to name, never reaches (seed 4242 F28: ₪292,846 saved within the ten-year break-even, lost to "no gain").
+    if (freeV?.gate && heldV.status !== "ok" && !heldV.gate) return lifted;
+    return held;
   }
   if (!LIFT_GOALS.includes(goal)) {
     const held = solve();
@@ -1684,6 +1691,8 @@ function paymentWCost(ctx: Ctx): number {
 function payValue(ctx: Ctx, book: Book): number {
   return book.metrics.monthly + (ctx.reliefFirst ? 0 : book.paid[0] / RELIEF_PRICE_MAX);
 }
+/** מאוזן's weighing of two answers on different guard tiers: month one + total paid / RELIEF_PRICE_MAX (lower is better). */
+const balancedWorth = (book: Book) => book.metrics.monthly + book.paid[0] / RELIEF_PRICE_MAX;
 /**
  * One debt in and one out of a plan at once (or one in alone), the terms
  * re-solved around the plan's own (±SWAP_SPAN years, one term per track), the
@@ -2238,7 +2247,40 @@ const todayCostOf = (ctx: Ctx) => ctx.today.paid[0] - sum(ctx.debts.filter((d) =
  * totals would remove real answers: the typed read-out often cannot fall ₪250
  * under today's while the forecast saves ₪22k–₪105k (L07, L11).
  */
+/**
+ * מאוזן at the strongest five-year guard that gives it an OFFER. The tier loop below takes the first guard any mix
+ * can hold; when the answer there fails the offer test (its gates, or the guard between the solver's samples), the
+ * next tier is searched, and its answer stands only when it is offered (seed 4242 F28: the absolute guard's best,
+ * ₪263,661 saved, pays its ₪3,108 back in 128 months and reads no-gain; under the relative guard ₪292,846 is saved
+ * and back in 120). The proposal states the guard it holds, as it does for every goal.
+ */
 function solveBalanced(ctx: Ctx, extra: Partial<Spec> = {}, fromGuard?: Guard["kind"]): Solved {
+  const first = solveBalancedAt(ctx, extra, fromGuard);
+  const k = first.guard?.kind;
+  if (!k) return first;
+  const offered = (sv: Solved) => sv.plan.ok && quickJudge(ctx, "balanced", sv).status === "ok" && (!sv.guard?.kind || rowsHold(ctx, sv.plan, sv.guard));
+  if (offered(first)) {
+    // The strongest tier's offer against the next tier's, weighed as losesTo weighs answers across tiers: the
+    // absolute guard narrows the frontier (r02: ₪226k of saving at most under it, ₪628k under the relative guard),
+    // and its balance point can give up more saving than its extra relief is worth at the owner's price.
+    if (k !== 1) return first;
+    const next = solveBalanced(ctx, extra, 2);
+    if (next.guard?.kind === k || !offered(next)) return first;
+    const w = (sv: Solved) => balancedWorth(bookOf(rowsOf(ctx, sv.plan).rows, ctx.input, ctx.f));
+    const tol = SLIVER_GIVE.monthly(ctx.ref.monthly) + MATERIAL.neutral(ctx.ref.paid) / RELIEF_PRICE_MAX;
+    return w(next) < w(first) - tol ? next : first;
+  }
+  // A guard broken only between the solver's sample months is repaired at the same tier (holdGuard, as proposalOf
+  // does) before a weaker tier is searched: r02 at balance ×1.01 broke the absolute guard between samples and fell
+  // to the relative tier, at ×1.00 it held, and the answer flipped between the two structures on a 1% change.
+  if (first.plan.ok && quickJudge(ctx, "balanced", first).status === "ok") {
+    const fixed = holdGuard(ctx, first, first.guard!);
+    if (fixed && offered(fixed)) return fixed;
+  }
+  const next = solveBalanced(ctx, extra, k === 1 ? 2 : 0);
+  return next.guard?.kind !== k && offered(next) ? next : first;
+}
+function solveBalancedAt(ctx: Ctx, extra: Partial<Spec> = {}, fromGuard?: Guard["kind"]): Solved {
   const B = reliefBudget(ctx);
   const budget = Math.min(ctx.base.budget ?? B, B);
   const M0 = ctx.ref.monthly;
@@ -2262,6 +2304,11 @@ function solveBalanced(ctx: Ctx, extra: Partial<Spec> = {}, fromGuard?: Guard["k
     sPlan = solveGuarded(ctx, sSpec);
     rSpec = specFor(ctx, { wMonthly: 1, wCost: 1e-3, lambda: 0, budget, paidCap: P0, ...rules });
     rPlan = solveGuarded(ctx, rSpec);
+    // The relief anchor's mix meets every constraint of the saving anchor's problem (the same budget and rules, no
+    // cap on the total), so a saving anchor with no answer beside it is the search's miss, retried from that mix:
+    // r01+r02 מחזור ואיחוד יחד at balance ×1.01 lost its saving anchor under the absolute guard, read "relief only"
+    // and offered ₪6,098 a month for ₪1M more paid than the ₪3,670 and ₪949k saved at ×1.00.
+    if (!sPlan.ok && rPlan.ok) sPlan = solveGuarded(ctx, sSpec, POOL, undefined, restart(ctx, rPlan, sSpec, ctx.cols));
     guard = g;
     if (sPlan.ok || rPlan.ok) break;
   }
@@ -2695,7 +2742,35 @@ function solveStableAt(ctx: Ctx, extra: Partial<Spec>, others: Plan[], slack: nu
     return { ...best.sv, spec: held, meta: { ...(best.sv.meta ?? {}), stablePromise: 1 } };
   };
   const first = keeping();
-  if (first) return first;
+  if (first) {
+    // THE PROMISE ON THE TRUE PEAK, where the bound already keeps it. The bound sums every row's own peak, so a mix
+    // that keeps a variable debt reads as breaking the promise when its rows peak in different months; the cheapest
+    // mix that keeps it on the peak of the summed payments is searched too, and taken when it keeps it, costs less
+    // and stays an offer wherever the bound's answer is one (seed 4242 F31: all three mortgages into קל"צ at
+    // ₪1,031,903 risk-weighted, where keeping the 1.23% מ"צ kept the promise, a worst rise of ₪20, ₪10,717 cheaper).
+    if (slack) return first;
+    const c0 = of(first);
+    // (Where the bound's answer lowers today's worst peak materially, so must this one: the ceiling in the search too,
+    // started also from the uncapped search's answer, whose structure is the cheaper one: from the bound's answer
+    // alone the capped rounds can find nothing.)
+    const top = fallsEnough(c0) ? todayPeak - MATERIAL.monthly(ctx.ref.monthly) - 3 : null;
+    const free = solveCostAtExcess(ctx, { shareCap: false, ...extra }, first.plan, 0, true, null, true);
+    const tries: Solved[] = free ? [free] : [];
+    if (top !== null)
+      for (const st of [first.plan, ...(free?.plan.ok ? [free.plan] : [])]) {
+        const r = solveCostAtExcess(ctx, { shareCap: false, ...extra }, st, 0, true, top, true);
+        if (r) tries.push(r);
+      }
+    let pick: Cand | null = null;
+    for (const r of tries) {
+      const h = budgetHeld(r);
+      if (!h?.plan.ok) continue;
+      const c = of(h);
+      if (c.excess <= 0.5 && Number.isFinite(c.cost) && c.cost < (pick ?? c0).cost - 1e-6 && (!fallsEnough(c0) || fallsEnough(c)) && (!offerOf(c0) || offerOf(c))) pick = c;
+    }
+    if (pick) return { ...pick.sv, meta: { ...(pick.sv.meta ?? {}), stablePromise: 1 } };
+    return first;
+  }
   // No mix keeps it (debts it must keep, the budget): the least excess over the
   // promise in the worst economy, then the cheapest within STABLE_BAND of it,
   // the sum over the economies breaking a tie. The proposal states the worst
@@ -2837,6 +2912,19 @@ function windowRows(ctx: Ctx): NonNullable<Spec["lifeAt"]> {
   return out;
 }
 
+/** A plan's highest sum on the window rows (windowRows), the P that Spec.peakTop caps when lifeAt is given (₪0.01 of room). */
+function windowPeak(ctx: Ctx, plan: Plan): number {
+  const refi = new Set(plan.refinance);
+  let P = 0;
+  for (const g of windowRows(ctx)) {
+    let x = g.base;
+    for (const d of ctx.debts) if (!refi.has(d.id)) x += g.debt[d.id] ?? 0;
+    for (const [key, amt] of Object.entries(plan.amounts)) x += (g.col[key] ?? 0) * amt;
+    if (x > P) P = x;
+  }
+  return P + 0.01;
+}
+
 /** A plan's rise on the window rows (windowRows): their highest sum less the typed month one, the figure Spec.riseCap caps when lifeAt is given. */
 function windowRise(ctx: Ctx, plan: Plan, rows: NonNullable<Spec["lifeAt"]>): number {
   const refi = new Set(plan.refinance);
@@ -2863,13 +2951,15 @@ function windowRise(ctx: Ctx, plan: Plan, rows: NonNullable<Spec["lifeAt"]>): nu
  * round answers within the rows.
  */
 const COST_AT_EXCESS_NODES = 100;
-function solveCostAtExcess(ctx: Ctx, over: Partial<Spec>, start: Plan, excess: number, wide = false, absTop: number | null = null): Solved | null {
+function solveCostAtExcess(ctx: Ctx, over: Partial<Spec>, start: Plan, excess: number, wide = false, absTop: number | null = null, andPromise = false): Solved | null {
   const share = MATERIAL.monthly(1e9) / 1e9;
   const floor = MATERIAL.monthly(0);
   // (The promise search aims ₪3 under it: tranches rounded to ₪1,000 move the read-out by up to a shekel, r01 ₪0.82.)
   const aim = wide ? excess - 3 : excess;
   // (`absTop`: an absolute ceiling on the true worst peak instead of the promise relative to month one.)
-  const cap: Partial<Spec> = absTop !== null ? { peakTop: absTop } : share * ctx.ref.monthly >= floor ? { riseShare: share, riseSlack: aim } : { riseCap: floor + aim };
+  // (`andPromise`: both, the ceiling and the promise.)
+  const promiseCap: Partial<Spec> = share * ctx.ref.monthly >= floor ? { riseShare: share, riseSlack: aim } : { riseCap: floor + aim };
+  const cap: Partial<Spec> = absTop !== null ? { peakTop: absTop, ...(andPromise ? promiseCap : {}) } : promiseCap;
   const fams = new Set(Object.keys(start.amounts).map((k) => k.split("|").slice(0, 2).join("|")));
   // (`wide`: every amortizing track, for the promise itself, which another track family may be what keeps.)
   const cols = ctx.cols.filter((c) => (wide ? !c.sched : c.track === "klz" || fams.has(`${famOf(c)}`)));
@@ -2902,7 +2992,7 @@ function solveCostAtExcess(ctx: Ctx, over: Partial<Spec>, start: Plan, excess: n
     const ex = Math.max(...lifePeak(book, m1)) - m1 - MATERIAL.monthly(m1);
     // Handed on under the window rows at its own rise there (an upper bound): the months listed here are a
     // subset, and a later re-solve under them could peak at another month.
-    if (absTop !== null ? Math.max(...lifePeak(book, m1)) <= absTop + 0.5 : ex <= excess + 0.5) out = { plan: p, spec: stableSpec(ctx, { ...over, lifeAt: windowRows(ctx), riseCap: windowRise(ctx, p, windowRows(ctx)) }), cols };
+    if (absTop !== null ? Math.max(...lifePeak(book, m1)) <= absTop + 0.5 : ex <= excess + 0.5) out = { plan: p, spec: stableSpec(ctx, { ...over, lifeAt: windowRows(ctx), riseCap: windowRise(ctx, p, windowRows(ctx)), ...(absTop !== null ? { peakTop: Math.max(absTop, windowPeak(ctx, p)) } : {}) }), cols };
     if (!worst(book)) break;
   }
   return out;
@@ -3828,7 +3918,7 @@ function balancedSentence(ctx: Ctx, solved: Solved, relief: number, saving: numb
   if (mode === "saving" && saving > 0 && R >= MATERIAL.monthly(ctx.ref.monthly) && S > 0)
     return `ההחזר ${relief >= 0 ? "יורד" : "עולה"} ב-${nis(Math.abs(relief))} וסך התשלומים בתחזית יורד ב-${nis(saving)}, ${share(saving, S)} מהחיסכון הגדול ביותר במסגרת ההחזר (${nis(S)}). הקלה בהחזר שאינה מייקרת את סך התשלומים, עד ${nis(R)} בחודש, לא עמדה בתנאי ההצעה (העלויות, נקודת האיזון וההגנה לחמש שנים), ולכן התמהיל נשען על החיסכון.`;
   if (mode === "saving" && saving > 0)
-    return `זה החיסכון הגדול ביותר במסגרת ההחזר ${nis(saving)} בסך התשלומים בתחזית. ${R >= 1 ? `הקלה בהחזר שאינה מייקרת את סך התשלומים מגיעה רק ל-${nis(R)} בחודש, פחות מהסף של ${nis(MATERIAL.monthly(ctx.ref.monthly))}.` : "אין הקלה בהחזר שאינה מייקרת את סך התשלומים."}`;
+    return `סך התשלומים בתחזית יורד ב-${nis(saving)}, החיסכון הגדול ביותר במסגרת ההחזר. ${R >= 1 ? `הקלה בהחזר שאינה מייקרת את סך התשלומים מגיעה רק ל-${nis(R)} בחודש, פחות מהסף של ${nis(MATERIAL.monthly(ctx.ref.monthly))}.` : "אין הקלה בהחזר שאינה מייקרת את סך התשלומים."}`;
   return null;
 }
 
@@ -4638,7 +4728,7 @@ function reasonsOf(ctx: Ctx, goal: GoalId, book: Book, tranches: NewTranche[], r
     out.splice(
       Math.min(1, out.length),
       0,
-      `${zakMoved.length === 1 ? "הלוואת הזכאות" : `${zakMoved.length} הלוואות הזכאות`}, ${nis(bal)}, ${zakMoved.length === 1 ? "נפרעת" : "נפרעות"}, ${goal === "years" ? `כי בלעדיהן החוב לא נגמר לפני ${yrs(last)}` : "כי ההחזר עליהן כבד"}. ${extra >= 1000 ? `הסבסוד שאובד שווה כ-${nis(extra)} בערך נוכחי, בריבית שכסף חדש מאותו סוג עולה ללקוח (הערכה).` : "הסבסוד שאובד זניח."}`
+      `${zakMoved.length === 1 ? "הלוואת הזכאות" : `${zakMoved.length} הלוואות הזכאות`}, ${nis(bal)}, ${zakMoved.length === 1 ? "נפרעת" : "נפרעות"}, ${goal === "years" ? `כי ${zakMoved.length === 1 ? "בלעדיה" : "בלעדיהן"} החוב לא נגמר לפני ${yrs(last)}` : `כי ההחזר ${zakMoved.length === 1 ? "עליה" : "עליהן"} כבד`}. ${extra >= 1000 ? `הסבסוד שאובד שווה כ-${nis(extra)} בערך נוכחי, בריבית שכסף חדש מאותו סוג עולה ללקוח (הערכה).` : "הסבסוד שאובד זניח."}`
     );
   }
   if (goal === "years" && typeof solved.meta?.atStretch === "number" && typeof solved.meta?.stretchBudget === "number") {
@@ -5277,7 +5367,18 @@ function losesTo(goal: GoalId, x: Solved, o: Solved): boolean {
     // On the goal's own measure (payValue), within the read-out's tolerance.
     return payValue(o.ctx!, bo) < payValue(cx, bx) - tolM;
   }
-  return om < nm - tolM || bo.paid[0] < bx.paid[0] - neutral;
+  // מאוזן: beaten only by a mix no worse on BOTH measures and better on one (the regress verdict's OLD MIX BETTER).
+  // A point elsewhere on the frontier, more saving for less relief, does not beat it: under "either" the old rules'
+  // structure, re-solved for its cheapest mix, "beat" a new answer better on both than the old answer, and the old
+  // answer came back (seed 4242 F38: ₪937 and ₪167,006 shown where ₪1,213 and ₪178,818 held every rule).
+  // Across five-year guard tiers the two answers sit on different frontiers (each tier its own anchors), and neither
+  // measure alone decides: they are weighed at the owner's price of relief (RELIEF_PRICE_MAX, month one + total /
+  // 360), as the payment goal weighs them. "Either" let the old rules' answer at the relative guard, ₪80k more
+  // saved, replace ₪1,267 a month more relief under the absolute one (r01+r02 מחזור ואיחוד יחד at balance ×1.01),
+  // and the answer flipped with a 1% change.
+  if ((x.guard?.kind ?? 0) !== (o.guard?.kind ?? 0)) return balancedWorth(bo) < balancedWorth(bx) - tolM - neutral / RELIEF_PRICE_MAX;
+  const noWorse = om <= nm + tolM && bo.paid[0] <= bx.paid[0] + neutral;
+  return noWorse && (om < nm - tolM || bo.paid[0] < bx.paid[0] - neutral);
 }
 
 /**
@@ -5327,8 +5428,11 @@ function neverWorse(goal: GoalId, best: Solved, old: Solved | undefined): Solved
     if (pick) LEGACY_STATS.repaired++;
     return pick ?? best;
   }
-  // Re-solve at each reference's level (strongest first): the most it can do there matches or beats it.
-  for (const ref of refs.slice().reverse()) {
+  // Re-solve at the level of each reference that beats it (strongest first): the most it can do there matches or
+  // beats it. Only those: a re-solve at the level of one that does not beat it is a different point, not a repair
+  // (r01+r02 מחזור ואיחוד יחד at balance ×1.01: the old answer won by ₪5.5k of saving at ₪34 a month less relief, and
+  // the re-solve at the other reference's level, ₪1,267 a month less relief for ₪80k more saved, was returned).
+  for (const ref of refs.slice().reverse().filter((r) => losesTo(goal, best, r) && (offered(r) || !offered(best)))) {
     const m = atIncumbentLevel(goal, best, ref);
     if (m?.plan.ok && !beaten(m)) {
       LEGACY_STATS.repaired++;
@@ -5372,7 +5476,10 @@ function runGoals(ctx: Ctx, consolidateOk: boolean, wanted: Set<GoalId>): Run {
   const solvedBy = new Map<GoalId, Solved>();
   let unavailableConsolidate: Proposal | null = null;
   const tag = (sv: Solved): Solved => ({ ...sv, ctx });
-  const hasLoans = ctx.debts.some((d) => d.group === "loan" && !d.lock);
+  // A consumer loan the איחוד would choose to fold in: not a debt due now, which every goal clears anyway (it
+  // enters as a forced "loan"; fuzz 2027 Z262: a due mortgage row and no loans made an איחוד line that was
+  // the lowest payment re-solved ₪1 dearer).
+  const hasLoans = ctx.debts.some((d) => d.group === "loan" && !d.lock && !d.due);
   const solvedPayment = tag(solvePayment(ctx));
   // On a first lien the whole mortgage moves, so "the mortgage untouched" is the second-lien structure's goal.
   const consolidateHere = !((ctx.variant === "firstLien" || ctx.variant === "bankMove") && ctx.debts.some((d) => d.group === "mortgage"));
@@ -5423,7 +5530,9 @@ function runGoals(ctx: Ctx, consolidateOk: boolean, wanted: Set<GoalId>): Run {
     // Stability's spec bounds its peak (the bound, the window rows, or the months a cutting-plane solve listed); a
     // cheaper mix under it can peak higher elsewhere (L11 typical: true worst excess ₪2,833 → ₪4,170): it is taken
     // only where its true worst excess is no higher.
-    if (p2.ok && p2.objective < sv.plan.objective - 1e-6 && (goal !== "stable" || stableExcess(ctx, p2) <= stableExcess(ctx, sv.plan) + 0.5)) solvedBy.set(goal, { ...sv, plan: p2 });
+    // (And never an offer turned into no-gain: a cheaper stability mix can stop lowering today's worst peak enough,
+    // seed 4242 F31.)
+    if (p2.ok && p2.objective < sv.plan.objective - 1e-6 && (goal !== "stable" || stableExcess(ctx, p2) <= stableExcess(ctx, sv.plan) + 0.5) && !(goal === "stable" && quickJudge(ctx, goal, sv).status === "ok" && quickJudge(ctx, goal, { ...sv, plan: p2 }).status !== "ok")) solvedBy.set(goal, { ...sv, plan: p2 });
   }
   // SLIVERS. Each goal's answer without the tranches it can do without, under
   // its own rules (before the display order, which then compares the mixes the
@@ -6483,13 +6592,13 @@ const UNLOCK_STEPS = [1.1, 1.25, 1.5, 1.75, 2];
  *                     איחוד behind it). Shown when it moves both a mortgage row and a loan.
  */
 function separate(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): void {
-  const loansHere = ctx.debts.some((d) => d.group === "loan" && !d.lock);
+  const loansHere = ctx.debts.some((d) => d.group === "loan" && !d.lock && !d.due);
   if (!loansHere || input.profile.consolidate === false) return;
   // The line's own explanation leads its reasons (the caveats lead with what the override and the blocks say).
   // The override builds past the CLIENT'S blocks; on a clean file it changes nothing, so the nested builds of
   // other lender kinds carry it only where this file has blocks (Ctx.reliefFirst).
   const override = !!input.profile.override && ctx.reliefFirst;
-  const loans = ctx.debts.filter((d) => d.group === "loan" && !d.lock);
+  const loans = ctx.debts.filter((d) => d.group === "loan" && !d.lock && !d.due);
   const loansText = `${loans.length === 1 ? "הלוואה צרכנית אחת" : `${loans.length} הלוואות צרכניות`} בסך ${nis(sum(loans.map((d) => d.balance)))}`;
   const relabel = (p: Proposal, goal: GoalId, lead?: string): Proposal => ({ ...p, goal, label: LABEL[goal], tagline: TAGLINE[goal], section: SECTION[goal], sameAs: undefined, ...(lead ? { reasons: [...p.reasons.slice(0, 1), lead, ...p.reasons.slice(1)].slice(0, 5) } : {}) });
   const bankCons = proposals.find((p) => p.goal === "consolidate");
@@ -6553,7 +6662,7 @@ function separate(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): void {
     const j = buildAutoMix({ ...input, goals: undefined, scope: "all" });
     const both = j.ok ? j.proposals.filter((x) => x.status === "ok" && x.section === "refi" && movesBoth(x)) : [];
     const p = both.find((x) => x.goal === j.recommended) ?? both.reduce<Proposal | undefined>((b, x) => (!b || worth(x) < worth(b) ? x : b), undefined);
-    if (p) cands.push(relabel(p, "together", `מחזור ואיחוד בעסקה אחת בבנק: ${LABEL[p.goal]} של המשכנתא, ועד ${loansText} בתוכו.`));
+    if (p) cands.push({ ...relabel(p, "together", `מחזור ואיחוד בעסקה אחת בבנק: ${LABEL[p.goal]} של המשכנתא, ועד ${loansText} בתוכו.`), basis: p.goal });
   }
   // Two lenders: a מחזור at the bank, the איחוד behind it at the non-bank lender. Every מחזור goal with an offer
   // is paired (the union is read, not solved), and the best by the value test stands for them.
@@ -6628,6 +6737,7 @@ function unionOf(ctx: Ctx, refi: Proposal, cons: Proposal): Proposal {
   return {
     ...refi,
     goal: "together",
+    basis: refi.goal,
     label: LABEL.together,
     tagline: TAGLINE.together,
     section: "together",
@@ -6659,6 +6769,8 @@ function unionOf(ctx: Ctx, refi: Proposal, cons: Proposal): Proposal {
       why,
       `ההחזר החודשי ${nis(m.monthly)} במקום ${nis(t.monthly)} היום (${m.monthly <= t.monthly ? "הקלה של" : "תוספת של"} ${nis(Math.abs(t.monthly - m.monthly))}).`,
       `בתחזית בנק ישראל ישולמו ${nis(book.paid[0])} בסך הכול, ${book.paid[0] <= (ctx.ref.book ?? ctx.today).paid[0] ? "חיסכון של" : "תוספת של"} ${nis(Math.abs((ctx.ref.book ?? ctx.today).paid[0] - book.paid[0]))} מול היום.`,
+      // What the מחזור gives up stays said: a subsidised eligibility loan it repays (fuzz 2027 Z96).
+      ...refi.reasons.filter((x) => /^(\d+ )?הלוואו?ת הזכאות, /.test(x)),
     ],
     caveats: Array.from(new Set([...cons.caveats, ...refi.caveats])).filter((c) => !/סך התשלומים|₪[\d,]+ בחודש/.test(c)),
     checks: [...refi.checks, ...cons.checks],

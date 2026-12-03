@@ -41,6 +41,8 @@ const SEED = Number(argAfter("--seed") ?? 7);
 const ONLY = argAfter("--only");
 const DUMP = argAfter("--dump");
 const FAILS = argAfter("--fails");
+// `--pick Z96,Z120`: build every household (the generator must draw the same numbers) but run only these.
+const PICK = argAfter("--pick") ? new Set(argAfter("--pick")!.split(",")) : null;
 if (DUMP) fs.mkdirSync(DUMP, { recursive: true });
 const market = snapshotJson as unknown as MarketSnapshot;
 // The BoI curve is fetched live; a network blip retries (twice, 3s apart) instead of failing the run.
@@ -492,6 +494,7 @@ if (!ONLY || ONLY === "fuzz") {
     };
     const input = inputOf(master, over, profile);
     const name = `Z${k}`;
+    if (PICK && !PICK.has(name)) continue;
     const r = run(name, input, { laws: k % 3 === 0, ok: undefined });
     if (!r) {
       tally.threw++;

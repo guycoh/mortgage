@@ -469,8 +469,13 @@ export function verifier(market: MarketSnapshot, forecast: Forecast | null) {
       // A state-eligibility loan is repaid only by קיצור שנים and החזר חודשי נמוך (the goals that may lift
       // its lock), unless it is due now (then every goal pays it off).
       // (A non-bank first lien clears the property, eligibility loans included, by law of the lien.)
-      if (p.goal !== "years" && p.goal !== "payment" && p.structure !== "firstLien")
+      // (מחזור ואיחוד יחד follows the מחזור goal it is built on, Proposal.basis.)
+      const zakGoal = p.goal === "together" ? p.basis ?? p.goal : p.goal;
+      if (zakGoal !== "years" && zakGoal !== "payment" && p.structure !== "firstLien")
         for (const mv of p.moves) if (mv.action !== "keep" && !mv.due && masterById.get(mv.id)?.source_eligibility) check(false, `${tag(p.goal)}: repays an eligibility loan (${mv.label})`);
+      // And a line that does repay one says so, with what the subsidy is worth (fuzz 2027 Z96: the two-lender line dropped it).
+      if (p.status === "ok" && p.structure !== "firstLien" && p.moves.some((mv) => mv.action !== "keep" && !mv.due && masterById.get(mv.id)?.source_eligibility))
+        check(p.reasons.some((x) => x.includes("הזכאות") && /הסבסוד/.test(x)), `${tag(p.goal)}: repays an eligibility loan without saying what the subsidy is worth`);
       // 7. no "ok" proposal is worse than today on its own goal — or, with debt due
       // now, than the reference (today + the cheapest clearing of that debt).
       // Total paid is compared within the neutral residue (rules.ts MATERIAL.neutral):
@@ -546,7 +551,10 @@ export function verifier(market: MarketSnapshot, forecast: Forecast | null) {
             // or more; on a dented one, where relief comes only from a longer term and
             // saving only from a shorter one, t can be small (fuzz Z49 0.29, Z258 0.16):
             // the corpus prints the lowest and the mean.
-            check(b.saving >= 0.1 * b.savingMax && b.relief > -1, `${tag(p.goal)}: balanced ok with t ${b.t} (relief ${b.relief}/${b.reliefMax}, saving ${b.saving}/${b.savingMax})`);
+            // (Or most of the relief beside a material saving: fuzz 2027 Z153, where the saving lies only in a
+            // ₪0-a-month accruing bullet whose every refinance raises the payment, and debts move whole: the two
+            // corners are ₪404 + ₪54,134 and ₪1 + ₪596,678, and nothing between them.)
+            check((b.saving >= 0.1 * b.savingMax || (b.relief >= 0.5 * b.reliefMax && b.saving >= MATERIAL.cost(todayCost))) && b.relief > -1, `${tag(p.goal)}: balanced ok with t ${b.t} (relief ${b.relief}/${b.reliefMax}, saving ${b.saving}/${b.savingMax})`);
             const all = p.reasons.join(" ");
             for (const v of [b.relief, b.reliefMax, b.saving, b.savingMax]) check(all.includes(`₪${Math.abs(v).toLocaleString("en-US")}`), `${tag(p.goal)}: the reasons do not state ${v}: ${p.reasons[0]}`);
           }
