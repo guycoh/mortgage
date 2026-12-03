@@ -626,6 +626,9 @@ export function verifier(market: MarketSnapshot, forecast: Forecast | null) {
         // The payment goal is the lowest payment of the מחזור lines (Proposal.section): איחוד and the combined
         // row move other debts, and are their own products.
         if ((p.section ?? "refi") !== "refi") continue;
+        // A rival under the relief bar does not count against a payment line over it (index.ts keepsOffer: an offer
+        // is not replaced by a better-valued mix that is no offer, L02).
+        if (!reliefFirst && refMonthly - pay.metrics.monthly >= MATERIAL.monthly(refMonthly) && refMonthly - p.metrics.monthly < MATERIAL.monthly(refMonthly)) continue;
         // A mix above the payment goal's ceiling (today's payment, or the reference) is not one it may take.
         if (!reliefFirst && p.metrics.monthly > refMonthly + 0.5) continue;
         check(payValue(pay) <= payValue(p) + slack(pay, p, "monthly") + 1, `${name}: payment ${pay.metrics.monthly} > ${p.goal} ${p.metrics.monthly} (displayed, value ${Math.round(payValue(pay))} > ${Math.round(payValue(p))})`);

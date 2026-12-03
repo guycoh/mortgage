@@ -595,6 +595,11 @@ if (!QUICK)
         // search's own stopping tolerance (BALANCED_TOL, 0.03) two structures tie
         // on it (r04 at +0.05pp: t 0.661 against 0.643, two structures 4% apart in cost).
         const tTie = changed && p.goal === "balanced" && !!p.balance && !!q.balance && Math.abs(p.balance.t - q.balance.t) <= 0.03 && dMonthly <= 0.03;
+        // The payment goal's own measure is its value against today's mix, month one + total paid / RELIEF_PRICE_MAX:
+        // two structures whose gain on it is the same to 0.3% tie, as two of the same cost do (r01+r02 at ±0.05pp:
+        // ₪1,562, ₪1,529 and ₪1,541 a month of value over today, a prime-heavy and a קל"צ-heavy mix).
+        const payGain = (x: Proposal, today: number) => today + x.stress[0].todayTotalPaid / RELIEF_PRICE_MAX - (x.metrics.monthly + x.stress[0].totalPaid / RELIEF_PRICE_MAX);
+        const payTie = changed && p.goal === "payment" && p.status === "ok" && q.status === "ok" && Math.abs(payGain(q, s.today.monthly) - payGain(p, base.today.monthly)) <= 0.003 * (p.metrics.monthly + p.stress[0].totalPaid / RELIEF_PRICE_MAX) && dMonthly <= 0.03;
         // קיצור שנים ends on a whole year: with its payment at its ceiling, a
         // ceiling that moves with today's payment crosses a year's boundary
         // (r01 at −0.05pp: 15 years at ₪12,582 of ₪12,583, then 16 years).
@@ -605,8 +610,8 @@ if (!QUICK)
         // admits one more debt on one side of the line (r01 יציבות מרבית at +0.05pp: ₪11,430 of ₪11,439, then
         // ₪11,490 of ₪11,491 with a ₪212k מל"צ refinanced too, cheaper and steadier).
         const budgetStep = (p.goal === "stable" || p.goal === "savings") && [p, q].every(binds);
-        const tie = costTie || tTie || yearStep || budgetStep;
-        if (tie) ties.push(`${id}/${p.goal} @ balance×${db} rate${dr >= 0 ? "+" : ""}${dr} (${yearStep ? "a whole year at the ceiling, " : tTie ? `t ${p.balance!.t} vs ${q.balance!.t}, ` : ""}cost Δ ${(dPaid * 100).toFixed(2)}%, payment Δ ${(dMonthly * 100).toFixed(1)}%)`);
+        const tie = costTie || tTie || payTie || yearStep || budgetStep;
+        if (tie) ties.push(`${id}/${p.goal} @ balance×${db} rate${dr >= 0 ? "+" : ""}${dr} (${yearStep ? "a whole year at the ceiling, " : tTie ? `t ${p.balance!.t} vs ${q.balance!.t}, ` : payTie ? `value over today ${Math.round(payGain(p, base.today.monthly))} vs ${Math.round(payGain(q, s.today.monthly))}, ` : ""}cost Δ ${(dPaid * 100).toFixed(2)}%, payment Δ ${(dMonthly * 100).toFixed(1)}%)`);
         const flip = (changed && !tie) || (dMonthly > 0.03 && !yearStep);
         check(!flip, `${id}/${p.goal} @ balance×${db} rate${dr >= 0 ? "+" : ""}${dr}: moved-overlap ${jacc.toFixed(2)}, track-shift ${l1.toFixed(2)}, payment Δ ${(dMonthly * 100).toFixed(1)}%, cost Δ ${(dPaid * 100).toFixed(2)}%`);
       }

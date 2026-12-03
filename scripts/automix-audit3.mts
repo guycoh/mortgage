@@ -100,7 +100,62 @@ else {
 
 type Case = { id: string; master: ImportedLoan[]; analysis: any };
 const cases: Case[] = [];
-{
+/**
+ * OUT OF SAMPLE (owner, 2026-12-02: "the point is not to optimize per file but a robust engine that applies the
+ * best logic to new files"): `--fuzz N --seed S` audits N random households from a seed instead of the corpus —
+ * clients no rule was tuned on. Realistic, not adversarial (the corpus's own fuzz covers broken inputs): one bank,
+ * one to six mortgage tracks of every path at plausible rates, terms and balances, some interest-only, and on two
+ * files in five a few consumer loans.
+ */
+const FUZZ = Number(arg("--fuzz") ?? 0);
+if (FUZZ > 0) {
+  let st = (Number(arg("--seed") ?? 11) * 2654435761) >>> 0;
+  const rnd = () => {
+    st = (st + 0x6d2b79f5) >>> 0;
+    let t = st;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const pick = <T,>(xs: readonly T[]) => xs[Math.floor(rnd() * xs.length)];
+  const between = (lo: number, hi: number) => lo + (hi - lo) * rnd();
+  const logU = (lo: number, hi: number) => Math.round(Math.exp(between(Math.log(lo), Math.log(hi))));
+  const BANKS_F = ['בנק הפועלים בע"מ', 'בנק לאומי לישראל בע"מ', 'בנק מזרחי טפחות בע"מ', 'בנק דיסקונט לישראל בע"מ', 'הבנק הבינלאומי הראשון לישראל בע"מ'];
+  // Path: 1 פריים · 2 קל"צ · 3 ק"צ · 4 מל"צ · 5 מ"צ, at the rates such tracks were taken at.
+  const RATE: Record<number, [number, number]> = { 1: [3.2, 6.5], 2: [3.6, 6.8], 3: [1.2, 4.8], 4: [3.0, 5.5], 5: [1.0, 4.5] };
+  let seq = 0;
+  for (let k = 0; k < FUZZ; k++) {
+    const bank = pick(BANKS_F);
+    const nm = 1 + Math.floor(rnd() * 6);
+    const master: ImportedLoan[] = [];
+    for (let i = 0; i < nm; i++) {
+      const path_id = pick([1, 1, 2, 3, 3, 4, 5]);
+      const months = Math.floor(between(48, 340));
+      const sched = rnd() < 0.08 ? 3 : 1;
+      master.push({
+        id: `f${++seq}`, mix_id: "m", group: "mortgage", path_id, amount: logU(40_000, 900_000),
+        rate: Math.round(between(...RATE[path_id]) * 100) / 100, months, amortization_schedule_id: sched,
+        grace_type_id: 1, grace_months: 0,
+        anchor_margin: path_id === 1 ? Math.round(between(-0.8, 1.2) * 100) / 100 : path_id === 4 || path_id === 5 ? Math.round(between(0.5, 2.5) * 100) / 100 : null,
+        source_bank: bank, source_start_date: `01/${String(1 + Math.floor(rnd() * 12)).padStart(2, "0")}/${2012 + Math.floor(rnd() * 13)}`,
+      } as unknown as ImportedLoan);
+    }
+    if (rnd() < 0.4)
+      for (let i = 0, nl = 1 + Math.floor(rnd() * 3); i < nl; i++)
+        master.push({
+          id: `f${++seq}`, mix_id: "m", group: "loan", path_id: pick([1, 2]), amount: logU(15_000, 250_000),
+          rate: Math.round(between(5.5, 14) * 100) / 100, months: Math.floor(between(12, 96)), amortization_schedule_id: 1,
+          grace_type_id: 1, grace_months: 0, anchor_margin: null, source_bank: pick([bank, "מקס איט פיננסים", "ישראכרט"]),
+        } as unknown as ImportedLoan);
+    cases.push({ id: `F${k}`, master, analysis: null });
+  }
+  // (`--save DIR`: each household's master as JSON, to trace a finding in the engine.)
+  if (arg("--save")) {
+    fs.mkdirSync(arg("--save")!, { recursive: true });
+    for (const c of cases) fs.writeFileSync(path.join(arg("--save")!, `${c.id}.json`), JSON.stringify(c.master));
+  }
+}
+if (!FUZZ) {
   const LETTERS = path.resolve(REPO, "../Bank-Templates");
   const require = createRequire(path.join(REPO, "package.json"));
   const pdfjs: any = await import(pathToFileURL(require.resolve("pdfjs-dist/legacy/build/pdf.mjs")).href);
@@ -999,6 +1054,10 @@ function failures(c: Cand, r: Rules, statusOk = true): string[] {
   if (!c.S.size) out.push("nothing moves");
   if (g === "payment" || g === "consolidate") {
     if (relief < MATERIAL.monthly(R.monthly)) out.push("relief not material");
+    // The payment goal's price of relief (rules.ts RELIEF_PRICE_MAX, the owner's rule since 2026-12-02): every ₪1 a
+    // month of relief may cost at most ₪360 more in the forecast. Without it the audit called the rule's own
+    // refusals "misses" (L02: ₪408 a month of relief for ₪186,635 more, ₪457 per ₪1).
+    if (g === "payment" && relief > 0 && fP > RELIEF_PRICE_MAX * relief) out.push("price of relief");
   } else if (g === "years") {
     if (R.months - m.months < MATERIAL.months || fP > w.neutral || tP > w.neutral) out.push("years not material");
   } else if (g === "savings") {
@@ -1694,7 +1753,8 @@ function auditGoal(ws: World[], goal: GoalId, rand: () => number): Line[] {
     return [
       line(
         "savings J=0.75F+0.25max ₪",
-        !ok ? (best ? "MISS" : "NO-OFFER CONFIRMED") : gap > matC ? "BEATEN" : "CONFIRMED",
+        // With no offer, a miss is a mix the engine could offer: a material saving (one above today's J is none: seed 2027 F37, -₪235).
+        !ok ? (best && gap > matC ? "MISS" : "NO-OFFER CONFIRMED") : gap > matC ? "BEATEN" : "CONFIRMED",
         { base: J0, J: Math.round(J0), forecast: Math.round(em ? fOf(em) : R.paid), worst: Math.round(em ? worstOf(em) : R.worst) },
         best ? { J: Math.round(best.score), forecast: Math.round(fOf(best.cand.mix)), worst: Math.round(worstOf(best.cand.mix)) } : null,
         gap,
