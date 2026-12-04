@@ -46,6 +46,8 @@ import type {
   DebtMove,
   Finding,
   GoalId,
+  Headroom,
+  LadderPoint,
   MixMetrics,
   MoveGroup,
   NewTranche,
@@ -865,6 +867,8 @@ function debtsOf(master: ImportedLoan[], input: AutoMixInput, f: Forecast, skipp
 
 type Ctx = {
   input: AutoMixInput;
+  /** The typed budget a today's-payment solve stands under (lowerCtx): קיצור שנים's 10% stretch never passes it. */
+  stretchCap?: number;
   f: Forecast;
   market: MarketSnapshot;
   debts: Debt[];
@@ -1386,7 +1390,7 @@ function heldBound(ctx: Ctx, goal: GoalId, free: Solved): number | null {
   }
   if (goal !== "years" || typeof free.meta?.finish !== "number") return null;
   const T = free.meta.finish;
-  const stretch = ctx.input.profile.budget && ctx.input.profile.budget > 0 ? ctx.budget : Math.round(ctx.ref.monthly * (1 + YEARS_STRETCH));
+  const stretch = ctx.input.profile.budget && ctx.input.profile.budget > 0 ? ctx.budget : Math.min(Math.round(ctx.ref.monthly * (1 + YEARS_STRETCH)), ctx.stretchCap ?? Infinity);
   const reaches = (finish: number) => solveOnce(ctx.debts, ctx.cols, specFor(ctx, { wMonthly: 1, wCost: 1e-3, lambda: 0, budget: Math.max(ctx.budget, stretch), finish, peakCap: null, ...yearsCaps(ctx), ...(unlock.length ? { unlock } : {}) }), true).ok;
   if (reaches(T + MATERIAL.months - 1)) return null;
   const cands = Array.from(new Set([...Array.from({ length: ctx.maxYears }, (_, i) => 12 * (i + 1)), ...ctx.debts.map((d) => d.months)])).filter((m) => m >= T + MATERIAL.months).sort((a, b) => a - b);
@@ -1783,7 +1787,7 @@ function solveCost(ctx: Ctx, goal: GoalId, over: Partial<Spec> = {}): Plan {
 function solveYears(ctx: Ctx): Solved {
   const unlock = eligibilityIds(ctx);
   const given = ctx.input.profile.budget && ctx.input.profile.budget > 0;
-  const ceiling = given ? ctx.budget : Math.round(ctx.ref.monthly * (1 + YEARS_STRETCH));
+  const ceiling = given ? ctx.budget : Math.min(Math.round(ctx.ref.monthly * (1 + YEARS_STRETCH)), ctx.stretchCap ?? Infinity);
   // The ceiling holds in the stress economies too, for five years (the guard the
   // payment goal and מאוזן carry), at the ceiling each search is held to: the
   // back-test found קיצור שנים above its ceiling in real terms in 421 of 636
@@ -1879,6 +1883,21 @@ function solveYears(ctx: Ctx): Solved {
     // answer at that tier: the next, weaker one is tried (audit 3 R4: L44).
     if (ctx.ref.months - r.pick.T >= MATERIAL.months && settle(r).holds) {
       chosen = r;
+      // THE RELATIVE GUARD WHEN IT IS WORTH A YEAR (2026-12-03). The absolute guard holds the payment under the
+      // ceiling in every economy; the relative one under what today's own mix would pay there at its five-year
+      // peak, so the client is never more exposed than today. The headroom study (typical profile, 55 files) found
+      // the strongest-tier-first rule costing the goal its point: without guards 23 files ended 643 months sooner
+      // in all, with a LOWER worst-economy total. The relative tier is taken over the absolute one when, held on
+      // its own rows, it ends at least MATERIAL.months sooner; "none" stays the last resort.
+      if (r.g.kind === 1 && lvl + 1 < levels) {
+        const r2 = at(lvl + 1);
+        if (r2.g.kind === 2 && r2.pick.ok) {
+          const s1 = settle(r);
+          const s2 = settle(r2);
+          const end = (x: { sv: Solved }) => (x.sv.plan.ok ? shown(ctx, x.sv.plan).months : Infinity);
+          if (s2.holds && end(s2) <= end(s1) - MATERIAL.months) chosen = r2;
+        }
+      }
       break;
     }
   }
@@ -5321,7 +5340,22 @@ function overrideCaveat(ctx: BlockCtx, blocks: Block[]): string | null {
 
 type Variant = "bank" | "bankMove" | "firstLien" | "secondLien";
 const isBankVariant = (v: Variant) => v === "bank" || v === "bankMove";
-type Run = { ctx: Ctx; solvedBy: Map<GoalId, Solved>; unavailableConsolidate: Proposal | null; legacy?: Run };
+type Run = { ctx: Ctx; solvedBy: Map<GoalId, Solved>; unavailableConsolidate: Proposal | null; legacy?: Run; lower?: Run | null };
+
+/**
+ * A TYPED BUDGET ABOVE TODAY'S PAYMENT NEVER MAKES A GOAL WORSE (2026-12-03). Everything the goals reach at
+ * today's payment still fits under the higher budget, but each goal spends the room on its own measure and a
+ * search over the wider space can land somewhere the narrower one would not (headroom study, typical profile:
+ * r04 יציבות מרבית ₪566,665 saved and "ok" at today's ₪8,461, "no-gain" at ₪9,307, the room spent on a shorter
+ * term that left the worst economy's peak only ₪51 lower; r01+r02 the same, ₪571,559). So these goals are
+ * solved at today's payment too, and that answer stands beside the typed budget's as one more option.
+ */
+const LOWER_GOALS: GoalId[] = ["years", "savings", "stable", "balanced"];
+/** The same structure at today's payment (the default budget): the typed budget dropped. */
+function lowerCtx(c: Ctx): Ctx {
+  const budget = c.ref.due > 0 ? c.ref.monthly + 3 : c.ref.monthly;
+  return { ...c, input: { ...c.input, profile: { ...c.input.profile, budget: null } }, budget, base: { ...c.base, budget }, stretchCap: c.budget };
+}
 
 /**
  * NEVER WORSE THAN THE OLD RULES (2026-12-01). The whole-mix guardrails and the
@@ -6332,15 +6366,30 @@ function buildIn(input: AutoMixInput): AutoMixResult {
     const legacy = runGoals({ ...p.ctx, base: { ...p.ctx.base, legacy: true } }, p.consolidateOk, wanted);
     SEED_EXTRA = legacy ? Array.from(legacy.solvedBy.values()).filter((sv) => sv.plan.ok && sv.cols).map((sv) => seedOf(sv.plan, sv.cols!)) : [];
     const run = runGoals(p.ctx, p.consolidateOk, wanted);
+    const typedAbove = !!(profile.budget && profile.budget > 0) && p.ctx.budget > (p.ctx.ref.due > 0 ? p.ctx.ref.monthly + 3 : p.ctx.ref.monthly) + 0.5;
+    const lowerWanted = new Set(LOWER_GOALS.filter((g) => wanted.has(g)));
+    const lower = typedAbove && lowerWanted.size ? runGoals(lowerCtx(p.ctx), p.consolidateOk, lowerWanted) : null;
     SEED_EXTRA = [];
-    runs.push({ ...run, legacy });
+    runs.push({ ...run, legacy, lower });
     if (v === "bank") break;
   }
   if (shared) applyReference(ctx, shared);
   const solvedBy = new Map<GoalId, Solved>();
   let unavailableConsolidate: Proposal | null = null;
   for (const goal of ORDER) {
-    const options = runs.map((r) => r.solvedBy.get(goal)).filter((x): x is Solved => !!x);
+    // Each structure's answer at today's payment (LOWER_GOALS, when a higher budget was typed), then its answer.
+    const options = runs
+      .flatMap((r) => {
+        const low = LOWER_GOALS.includes(goal) ? r.lower?.solvedBy.get(goal) : undefined;
+        // Under the typed budget as the board reads it (קיצור שנים at today's payment may take its 10% stretch, never past
+        // the typed budget: lowerCtx's stretchCap; corpus L23 at a typed ₪500 over today's ₪469 stretched to ₪516).
+        const fits = !!low?.plan.ok && !!low.ctx && shown(low.ctx, low.plan).monthly <= r.ctx.budget + 0.5;
+        // Today's payment's answer first: it is the incumbent, and the typed budget's must beat it MATERIALLY on the
+        // goal's own measure to replace it (r02 קיצור שנים at ₪13,000: 28 months sooner against 31 at today's ₪12,842).
+        // (It is offered under the typed budget, and states that budget as its ceiling: typedCeiling, read in proposalOf's caller.)
+        return [fits ? { ...low, meta: { ...(low.meta ?? {}), typedCeiling: r.ctx.budget } } : undefined, r.solvedBy.get(goal)];
+      })
+      .filter((x): x is Solved => !!x);
     const solvedOk = options.filter((x) => x.plan.ok);
     // A cost goal's structure that passes its gates is preferred over one whose
     // better objective a gate refuses (the gates are part of the answer: W1).
@@ -6406,7 +6455,13 @@ function buildIn(input: AutoMixInput): AutoMixResult {
   const proposals: Proposal[] = [];
   for (const goal of ORDER) {
     const sv = solvedBy.get(goal);
-    if (sv) proposals.push(proposalOf(sv.ctx ?? ctx, goal, sv));
+    if (sv) {
+      const p = proposalOf(sv.ctx ?? ctx, goal, sv);
+      // An answer solved at today's payment under a higher typed budget: the ceiling the client set is the one it stands under.
+      const typed = sv.meta?.typedCeiling;
+      // (Its guard stays the one it was solved under, at today's payment: stricter than the typed ceiling needs, and kept.)
+      proposals.push(typeof typed === "number" && p.budget !== undefined ? { ...p, budget: Math.round(typed) } : p);
+    }
     else if (goal === "consolidate" && unavailableConsolidate) proposals.push(unavailableConsolidate);
   }
   // Fold identical answers onto the first goal that reached them.
@@ -6822,6 +6877,84 @@ function unlockOf(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): AutoMix
     return { budget, monthly: Math.round(p.metrics.monthly), saving, ...(needs ? { income: needs } : {}) };
   }
   return null;
+}
+
+/* ------------------------------------------------------------ headroom: what more the client could get */
+
+/** The ladder's steps above the payment the goals were held to (types.ts Headroom). */
+export const LADDER_STEPS = [1.05, 1.1, 1.2];
+/** A rate cut's worth, per track (points off that track's new money), and on every track at once. */
+export const CUT_STEP = 0.1;
+export const CUT_ALL = 0.25;
+
+/**
+ * types.ts Headroom. The ladder builds the most-saving and years goals at each higher payment (each rung the
+ * engine's own answer at that budget, so the sheet's button reproduces it exactly); a rung stands only when it
+ * adds materially to the one below it (a forecast saving of MATERIAL's cost, or a year sooner), so the ladder
+ * never shows paying more for nothing. The rate cuts re-price each offered mix's own new money, which a bank
+ * concession would do to that very mix; the sheet's discount field re-solves the goals at it.
+ */
+export function headroomOf(input: AutoMixInput, result: AutoMixResult): Headroom | null {
+  if (!result.ok || !input.forecast) return null;
+  const f = input.forecast;
+  const ref = result.dueNow?.reference.monthly ?? result.today.monthly;
+  const typed = input.profile.budget && input.profile.budget > 0 ? input.profile.budget : null;
+  const base = Math.max(typed ?? 0, ref);
+  const income = input.profile.income && input.profile.income > 0 ? input.profile.income : null;
+  const ptiCap = income ? Math.floor((PTI_MAX * income) / 100) * 100 : null;
+  const pointOf = (r: AutoMixResult): LadderPoint => {
+    const p = (g: GoalId) => (r.ok ? r.proposals.find((x) => x.goal === g && x.status === "ok") : undefined);
+    const sv = p("savings");
+    const yr = p("years");
+    const saved = (x: Proposal) => (x.stress[0] ? Math.round(x.stress[0].todayTotalPaid - x.stress[0].totalPaid) : 0);
+    return {
+      savings: sv ? { monthly: Math.round(sv.metrics.monthly), saving: saved(sv) } : null,
+      years: yr && yr.delta.months < 0 ? { monthly: Math.round(yr.metrics.monthly), months: -yr.delta.months, saving: saved(yr) } : null,
+    };
+  };
+  const at = pointOf(result);
+  const material = MATERIAL.cost(Math.max(0, (result.dueNow?.reference.totalPaid ?? result.today.totalPaid) - result.today.balance));
+  const rungs: Headroom["rungs"] = [];
+  let below = at;
+  for (const k of LADDER_STEPS) {
+    const budget = Math.ceil((base * k) / 100) * 100;
+    if (ptiCap !== null && budget > ptiCap) break;
+    const r = buildAutoMix({ ...input, goals: ["savings", "years"], profile: { ...input.profile, budget } });
+    if (!r.ok) continue;
+    const raw = pointOf(r);
+    // A cell never reads less than the rung below when that answer fits under this budget too (the engine keeps
+    // today's payment's answer unless a higher budget's beats it materially; a rung's own may still fall within that).
+    const pt: LadderPoint = {
+      savings: below.savings && below.savings.monthly <= budget + 0.5 && (!raw.savings || raw.savings.saving < below.savings.saving) ? below.savings : raw.savings,
+      years: below.years && below.years.monthly <= budget + 0.5 && (!raw.years || raw.years.months < below.years.months) ? below.years : raw.years,
+    };
+    const more =
+      (pt.savings?.saving ?? 0) - (below.savings?.saving ?? 0) >= material || (pt.years?.months ?? 0) - (below.years?.months ?? 0) >= MATERIAL.months;
+    if (!more) continue;
+    rungs.push({ ...pt, budget, extra: budget - base });
+    below = pt;
+  }
+  const cuts: Headroom["cuts"] = {};
+  for (const p of result.proposals) {
+    if (p.status !== "ok" || p.sameAs || !p.rows.some((r) => r.source_type === AUTOMIX_SOURCE)) continue;
+    const book0 = bookOf(p.rows, input, f);
+    const worth = (tracks: Set<TrackKey> | null, cut: number) => {
+      const rows = p.rows.map((r) => {
+        const t = TRACK_OF[Number(r.path_id)];
+        if (r.source_type !== AUTOMIX_SOURCE || !t || (tracks && !tracks.has(t))) return r;
+        return { ...r, rate: round2(Math.max(0, Number(r.rate) - cut)), anchor_margin: r.anchor_margin === null || r.anchor_margin === undefined ? r.anchor_margin : round2(Number(r.anchor_margin) - cut) };
+      });
+      const b = bookOf(rows, input, f);
+      return { monthly: Math.round(book0.metrics.monthly - b.metrics.monthly), paid: Math.round(book0.paid[0] - b.paid[0]) };
+    };
+    const amounts = new Map<TrackKey, number>();
+    for (const t of p.tranches) amounts.set(t.track, (amounts.get(t.track) ?? 0) + t.amount);
+    const tracks = Array.from(amounts.entries())
+      .map(([track, amount]) => ({ track, amount: Math.round(amount), ...worth(new Set([track]), CUT_STEP) }))
+      .sort((a, b) => b.paid - a.paid);
+    cuts[p.goal] = { step: CUT_STEP, tracks, all: { cut: CUT_ALL, ...worth(null, CUT_ALL) } };
+  }
+  return { base, at, rungs, ptiCap, cuts };
 }
 
 /** AutoMixResult.dueNow — the debt due now and the reference measured from it. */

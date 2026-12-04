@@ -552,6 +552,38 @@ export type AutoMixResult = {
   ms: number;
 };
 
+/**
+ * WHAT MORE THE CLIENT COULD GET (index.ts headroomOf), solved after the goals, on request: the two levers the
+ * headroom study found worth 20% and more (2026-12-03, typical profile, 55 files): a higher monthly payment
+ * (+10% of today's: the most-saving goal saved 65% more in all, +25%: 128%) and a lower rate from the bank
+ * (0.15 points off every track: 15% more; 0.3 points: 30%).
+ */
+export type Headroom = {
+  /** The payment the goals were held to (the typed budget, or today's payment). */
+  base: number;
+  /** The most-saving and years goals at that payment, as the sheet already shows them (null = not offered). */
+  at: LadderPoint;
+  /** Higher payments, each a build of the two goals at that budget; only rungs that add materially to the one below. */
+  rungs: (LadderPoint & { budget: number; extra: number })[];
+  /** With the income typed: the highest payment the payment-to-income cap (329 §5) allows; rungs stop there. */
+  ptiCap: number | null;
+  /** Per offered goal: what a rate cut on the new money is worth on that very mix (re-priced, not re-solved). */
+  cuts: Partial<Record<GoalId, RateCut>>;
+};
+export type LadderPoint = {
+  /** חיסכון מקסימלי: month one and the forecast saving against the reference. */
+  savings: { monthly: number; saving: number } | null;
+  /** קיצור שנים: month one and how many months sooner the debt ends. */
+  years: { monthly: number; months: number; saving: number } | null;
+};
+export type RateCut = {
+  /** `step` points off one track's new money: the monthly and forecast total it takes off (positive = cheaper). */
+  step: number;
+  tracks: { track: TrackKey; amount: number; monthly: number; paid: number }[];
+  /** `cut` points off every track of the new money. */
+  all: { cut: number; monthly: number; paid: number };
+};
+
 export const DEFAULT_PROFILE: ClientProfile = {
   income: null,
   propertyValue: null,

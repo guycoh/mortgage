@@ -32,7 +32,7 @@ import { lenderOf } from "@/app/aa102test/lib/lenders";
 import { BANK_RULES } from "@/lib/anchors/registry";
 import type { AnchorResponse, AnchorResultRow } from "@/lib/anchors/types";
 import type { SolveReply, SolveRequest } from "./automix.worker";
-import { DEFAULT_PROFILE, type AutoMixInput, type AutoMixResult, type ClientProfile, type DebtMove, type GoalId, type MixMetrics, type PricingTier, type Proposal } from "../lib/automix/types";
+import { DEFAULT_PROFILE, type AutoMixInput, type AutoMixResult, type ClientProfile, type DebtMove, type GoalId, type Headroom, type MixMetrics, type PricingTier, type Proposal } from "../lib/automix/types";
 import "../automix.css";
 
 type Props = {
@@ -243,6 +243,9 @@ function NumField({
 
 const SEV_LABEL = { high: "יקר", medium: "לטיפול", info: "לידיעה" } as const;
 
+/** The discounts the sheet offers on every track of the new money, percentage points (ClientProfile.negotiated). */
+const DISCOUNTS = [0, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5];
+
 /** Who would lend the new money — decides the price of every new shekel. */
 const TIER_LABEL: Record<PricingTier, string> = {
   bank: "בנק, תנאי שוק",
@@ -283,6 +286,10 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
     return names.size === 1 && only && BANKS.some((b) => b.label === only) ? only : null;
   }, [master]);
   const [result, setResult] = useState<AutoMixResult | null>(null);
+  // What more the client could get with the answer on screen (index.ts headroomOf): solved after it, apart.
+  const [headroom, setHeadroom] = useState<Headroom | null>(null);
+  const [headroomBusy, setHeadroomBusy] = useState(false);
+  const solvedInput = useRef<AutoMixInput | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [busy, setBusy] = useState(true);
   const [picked, setPicked] = useState<GoalId | null>(null);
@@ -424,6 +431,7 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
     const settle = (reply: SolveReply) => {
       if (reply.id !== seq.current) return; // answered an older question
       if (reply.result) {
+        solvedInput.current = input;
         setResult(reply.result);
         setFailed(reply.result.ok ? null : reply.result.reason ?? "לא ניתן לבנות תמהיל מהנתונים שבדוח");
       } else {
@@ -459,6 +467,39 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
     // `result` only chooses the delay; it must not re-run the solve.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [master, market, marketReady, anchorsToday, forecast, forecastOn, inflation, discountRate, profile, analysis]);
+
+  // WHAT MORE THE CLIENT COULD GET, in a worker of its own: the ladder builds the goals at three more budgets
+  // (a few seconds on a large household), and a keystroke's new solve must never queue behind it. A new answer
+  // ends the old question (the worker is dropped, not asked to stop). No worker, no ladder: it is an extra.
+  useEffect(() => {
+    setHeadroom(null);
+    const input = solvedInput.current;
+    if (!result?.ok || !input || noWorker.current) return setHeadroomBusy(false);
+    let w: Worker;
+    try {
+      w = new Worker(new URL("./automix.worker.ts", import.meta.url), { type: "module" });
+    } catch {
+      return setHeadroomBusy(false);
+    }
+    setHeadroomBusy(true);
+    w.onmessage = (e: MessageEvent<SolveReply>) => {
+      setHeadroom(e.data.headroom ?? null);
+      setHeadroomBusy(false);
+      w.terminate();
+    };
+    w.onerror = () => {
+      setHeadroomBusy(false);
+      w.terminate();
+    };
+    try {
+      const request: SolveRequest = { id: 0, input, headroomFor: result };
+      w.postMessage(request);
+    } catch {
+      setHeadroomBusy(false);
+      w.terminate();
+    }
+    return () => w.terminate();
+  }, [result]);
 
   const set = <K extends keyof ClientProfile>(k: K, v: ClientProfile[K]) => setProfile((p) => ({ ...p, [k]: v }));
 
@@ -669,6 +710,18 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
                   onChange={(v) => set("bank", v as BankId)}
                   style={{ width: 150 }}
                   minWidth={170}
+                />
+              </label>
+              <label className="am-field" title="הנחה שהבנק נותן על הריבית בכל מסלולי הכסף החדש, בנקודות האחוז. התמהילים נבנים מחדש לפיה.">
+                <span>הנחה בריבית</span>
+                <Select
+                  variant="input"
+                  ariaLabel="הנחה בריבית על הכסף החדש"
+                  value={String(profile.negotiated || 0)}
+                  options={DISCOUNTS.map((d) => ({ value: String(d), label: d ? `${d.toFixed(2)}%` : "ללא" }))}
+                  onChange={(v) => set("negotiated", Number(v))}
+                  style={{ width: 96 }}
+                  minWidth={110}
                 />
               </label>
               <label className="am-field" title={result?.pricing.tierWhy}>
@@ -951,7 +1004,7 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
                     );
                   })}
                 </div>
-                {current && unlockLine}
+                {current && !headroom?.rungs.some((r) => r.savings) && unlockLine}
                 {current && reverseLine}
                 {unadvised && (
                   <p className="am-unadvised">
@@ -961,6 +1014,53 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
                   </p>
                 )}
               </section>
+
+              {current && (headroomBusy || (headroom && headroom.rungs.length > 0)) && (
+                <section className="am-ladder" aria-label="החזר חודשי גבוה יותר" aria-busy={headroomBusy || undefined}>
+                  <h3>החזר חודשי גבוה יותר</h3>
+                  {headroom && headroom.rungs.length > 0 ? (
+                    <>
+                      <p className="am-quiet">כל שקל נוסף בהחזר מקצר את ההלוואה וחוסך ריבית. מה כל מסגרת נותנת, לפי תחזית בנק ישראל:</p>
+                      <table className="am-table am-ladder-t">
+                        <thead>
+                          <tr>
+                            <th>מסגרת חודשית</th>
+                            <th>חיסכון מקסימלי</th>
+                            <th>קיצור שנים</th>
+                            <th aria-label="פעולה" />
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {[{ budget: headroom.base, extra: 0, ...headroom.at }, ...headroom.rungs].map((r) => (
+                            <tr key={r.budget} data-base={r.extra === 0 || undefined}>
+                              <td>
+                                <Nis v={r.budget} />
+                                <span className="am-ladder-extra">{r.extra === 0 ? (profile.budget ? "שהוקלדה" : "כמו היום") : <Nis v={r.extra} signed />}</span>
+                              </td>
+                              <td>{r.savings ? <>חוסך <Nis v={r.savings.saving} /></> : <span className="am-ladder-none">אין</span>}</td>
+                              <td>{r.years ? <>{span(r.years.months)} פחות</> : <span className="am-ladder-none">אין</span>}</td>
+                              <td>
+                                {r.extra > 0 && (
+                                  <Btn className="lgr-btn lgr-btn-sm" onClick={() => set("budget", r.budget)}>
+                                    חישוב
+                                  </Btn>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                      {headroom.ptiCap !== null && headroom.ptiCap < Math.ceil((headroom.base * 1.2) / 100) * 100 && (
+                        <p className="am-quiet">
+                          לפי ההכנסה נטו, ההחזר מוגבל ל-<Nis v={headroom.ptiCap} />, מחצית ממנה (הוראה 329).
+                        </p>
+                      )}
+                    </>
+                  ) : (
+                    <p className="am-quiet">בודקים מה החזר גבוה יותר היה נותן…</p>
+                  )}
+                </section>
+              )}
 
               {result.findings.length > 0 && (
                 <section className="am-findings" aria-label="מה הדוח מראה">
@@ -1088,6 +1188,64 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
                         </div>
                       </dl>
                     )}
+
+                    {(() => {
+                      // What a lower rate is worth on THIS mix: its own new money re-priced (index.ts headroomOf).
+                      const c = headroom?.cuts[current.goal];
+                      if (!c || !c.tracks.length) return null;
+                      const fmt = (x: number) => x.toFixed(2).replace(/0$/, "");
+                      return (
+                        <>
+                          <h3>הנחה בריבית</h3>
+                          <p className="am-quiet">מה שווה ללקוח הנחה של {fmt(c.step)}% במסלול אחד, בתמהיל הזה, לפי התחזית:</p>
+                          <table className="am-table am-cut-t">
+                            <thead>
+                              <tr>
+                                <th>מסלול</th>
+                                <th>סכום</th>
+                                <th>החזר חודשי</th>
+                                <th>סך התשלומים</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {c.tracks.map((t) => (
+                                <tr key={t.track}>
+                                  <td>
+                                    <TrackName track={t.track} />
+                                  </td>
+                                  <td>
+                                    <Nis v={t.amount} />
+                                  </td>
+                                  <td data-tone="good">
+                                    <Nis v={-t.monthly} />
+                                  </td>
+                                  <td data-tone="good">
+                                    <Nis v={-t.paid} />
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                            <tfoot>
+                              <tr>
+                                <td>{fmt(c.all.cut)}% בכל המסלולים</td>
+                                <td />
+                                <td>
+                                  <Nis v={-c.all.monthly} />
+                                </td>
+                                <td>
+                                  <Nis v={-c.all.paid} />
+                                </td>
+                              </tr>
+                            </tfoot>
+                          </table>
+                          {(profile.negotiated || 0) < c.all.cut && (
+                            <Btn className="lgr-btn lgr-btn-sm am-cut-btn" onClick={() => set("negotiated", c.all.cut)}>
+                              בניית התמהילים בהנחה של {fmt(c.all.cut)}%
+                            </Btn>
+                          )}
+                        </>
+                      );
+                    })()}
 
                     <h3>למה התמהיל הזה</h3>
                     <ul className="am-reasons">

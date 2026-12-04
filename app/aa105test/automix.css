@@ -626,3 +626,19 @@ li[data-sev="medium"] > .am-sev { background: var(--warn-tint); color: var(--war
 }
 .am-unlock p { margin: 0; font-size: 13px; line-height: 1.6; color: var(--lgr-2); text-wrap: pretty; }
 .am-unlock b { font-weight: 650; color: var(--ink); }
+
+/* What a higher payment buys (index.ts headroomOf): a rung per budget, each with the button that rebuilds at it.
+   Under the goals, ruled like the findings; the row of today's budget is the quiet one. */
+.am-ladder { padding: 14px 24px 18px; border-top: 1px solid var(--line); }
+.am-ladder > .am-quiet { margin-top: 4px; max-width: 64ch; text-wrap: pretty; }
+.am-ladder[aria-busy] > .am-quiet { color: var(--lgr-3); }
+.am-ladder-t td { vertical-align: middle; }
+.am-ladder-t td:first-child { white-space: nowrap; }
+.am-ladder-t td:last-child { width: 1%; padding-top: 4px; padding-bottom: 4px; }
+.am-ladder-t tr[data-base] td { color: var(--lgr-2); font-weight: 500; }
+.am-ladder-extra { margin-inline-start: 8px; font-size: 12px; font-weight: 600; color: var(--pos); }
+.am-ladder-t tr[data-base] .am-ladder-extra { color: var(--lgr-3); font-weight: 500; }
+.am-ladder-none { color: var(--lgr-3); font-weight: 500; }
+/* The worth of a rate cut on the open mix. */
+.am-cut-t td[data-tone="good"] { font-weight: 600; }
+.am-cut-btn { margin-top: 10px; }

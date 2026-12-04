@@ -152,7 +152,9 @@ export function verifier(market: MarketSnapshot, forecast: Forecast | null) {
       if (g) {
         if (g.kind === "relative") {
           wave.guardRelative++;
-          check(g.caps.every((c) => c >= (p.goal === "years" ? (p.budget ?? refMonthly) : refMonthly) - 1), `${tag}: a relative guard below the cap ${g.caps.join("/")}`);
+          // (קיצור שנים's caps sit at its ceiling or above; an answer solved at today's payment under a higher typed budget
+          // keeps the guard it was solved under, today's payment or above: a stricter promise, corpus L23 / fuzz Z23.)
+          check(g.caps.every((c) => c >= (p.goal === "years" ? Math.min(p.budget ?? refMonthly, refMonthly) : refMonthly) - 1), `${tag}: a relative guard below the cap ${g.caps.join("/")}`);
           if (g.holds) check(guardOk(p.rows, input.inflation, g.caps, EVERY60), `${tag}: relative guard said to hold, and the rows break it`);
         }
         if (g.kind === "absolute" && g.holds) check(guardOk(p.rows, input.inflation, g.caps[0], EVERY60), `${tag}: absolute guard said to hold, and the rows break it`);
