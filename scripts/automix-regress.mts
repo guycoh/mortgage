@@ -107,7 +107,9 @@ function verdict(goal: GoalId, o: Outcome, n: Outcome): { v: string; why: string
     // The goal's own measure since 2026-12-02 (rules.ts RELIEF_PRICE_MAX): month one + forecast total paid / 360,
     // so a lower payment bought at more than ₪360 per ₪1 a month is not better. Its materiality: the read-out's
     // tolerance, or the cost materiality priced the same way, whichever is larger.
-    const V = (x: Outcome) => x.monthly! + x.paid![0] / RELIEF_PRICE_MAX;
+    // Since 2026-12-04 only what a mix pays ABOVE the reference is priced (index.ts payValue): relief that costs
+    // nothing against today is free.
+    const V = (x: Outcome) => x.monthly! + Math.max(0, x.paid![0] - R.paid) / RELIEF_PRICE_MAX;
     const tolV = Math.max(tolM, R.material.cost / RELIEF_PRICE_MAX);
     const why = `month one ${fmt(o.monthly!)} → ${fmt(n.monthly!)}, forecast ${sgn(n.paid![0] - o.paid![0])}, value ${fmt(V(o))} → ${fmt(V(n))}`;
     if (V(o) < V(n) - tolV) return { v: "OLD MIX BETTER", why };
@@ -231,13 +233,13 @@ for (const c of await cases()) {
           // working (L16: ₪200 a month for ₪270,849 more), not a loss.
           if (goal === "payment" && ro.reference) {
             const Rf = ro.reference;
-            const V = (m: number, pd: number) => m + pd / RELIEF_PRICE_MAX;
+            const V = (m: number, pd: number) => m + Math.max(0, pd - Rf.paid) / RELIEF_PRICE_MAX;
             const tolV = Math.max(Math.max(10, 0.002 * Rf.monthly) + 0.5 * (ro.tranches ?? 0), Rf.material.cost / RELIEF_PRICE_MAX);
             const vNew = rn?.ok ? V(rn.monthly!, rn.paid![0]) : V(Rf.monthly, Rf.paid);
             const vOld = V(ro.monthly!, ro.paid![0]);
             if (vNew <= vOld + tolV) {
               v = "same";
-              line = `${head}${"same (price of relief)".padEnd(26)}today ${n.status}; the old offer, month one ${fmt(ro.monthly!)} and ${sgn(ro.paid![0] - Rf.paid)} in total, values ${fmt(vOld)} against ${fmt(vNew)} ${rn?.ok ? "for today's answer" : "for today's mix"} (month one + total / ${RELIEF_PRICE_MAX})`;
+              line = `${head}${"same (price of relief)".padEnd(26)}today ${n.status}; the old offer, month one ${fmt(ro.monthly!)} and ${sgn(ro.paid![0] - Rf.paid)} in total, values ${fmt(vOld)} against ${fmt(vNew)} ${rn?.ok ? "for today's answer" : "for today's mix"} (month one + paid above today / ${RELIEF_PRICE_MAX})`;
             }
           }
         } else if (!rn?.ok) {

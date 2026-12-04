@@ -1620,14 +1620,27 @@ function solvePayment(ctx: Ctx): Solved {
       const guarded = solveTerms(ctx.debts, ctx.cols, gs);
       if (guarded.ok) got = guarded;
     }
+    // The other side of the hinge (payValue, paymentBoth): the lowest payment that pays no more than the reference
+    // in total, under the same guard. N1 (Jerusalem, 2026-12-04): ₪6,949 priced against the saving, where relief
+    // that costs nothing against today went further.
+    let gotSpec: Spec = gs;
+    if (!ctx.reliefFirst) {
+      const gSpec: Spec = { ...gs, wMonthly: 1, wCost: 1e-3, lambda: 0, paidCap: ctx.ref.paid };
+      const gr = solveGuarded(ctx, gSpec);
+      const v = (p: Plan) => payValue(ctx, bookOf(rowsOf(ctx, p).rows, ctx.input, ctx.f));
+      if (gr.ok && (!got || v(gr) < v(got) - 0.5)) {
+        got = gr;
+        gotSpec = gSpec;
+      }
+    }
     if (!got) continue;
-    first ??= { plan: got, spec: gs, guard: g };
+    first ??= { plan: got, spec: gotSpec, guard: g };
     // Material AND at the price of relief (RELIEF_PRICE_MAX): the guard can hold the goal's own optimum above
     // today's mix on its own measure, and then the bar below looks for a relief that pays (out-of-sample audit
     // 2026-12-02, seed 4242 F17: under the absolute guard ₪273 a month for ₪116,985 more in the forecast, ₪428
     // per ₪1, while ₪154 a month at the bar costs ₪11,121 LESS than today).
     if (ctx.reliefFirst || (materialAt(got) && pricedAt(got))) {
-      pick = { plan: got, spec: gs, guard: g };
+      pick = { plan: got, spec: gotSpec, guard: g };
       break;
     }
   }
@@ -1671,7 +1684,7 @@ function solvePayment(ctx: Ctx): Solved {
   // What the payment could reach with no price on relief (rules.ts RELIEF_PRICE_MAX), for the sheet to say so.
   let floor: { monthly: number; paid: number } | undefined;
   if (!ctx.reliefFirst) {
-    const pure = solveTerms(ctx.debts, ctx.cols, { ...pick.spec, wCost: 1e-3 });
+    const pure = solveTerms(ctx.debts, ctx.cols, { ...pick.spec, wCost: 1e-3, paidCap: undefined });
     if (pure.ok) {
       const b = bookOf(rowsOf(ctx, pure).rows, ctx.input, ctx.f);
       floor = { monthly: b.metrics.monthly, paid: b.paid[0] };
@@ -1691,9 +1704,34 @@ function paymentCeiling(ctx: Ctx): number | null {
 function paymentWCost(ctx: Ctx): number {
   return ctx.reliefFirst ? 1e-3 : U / RELIEF_PRICE_MAX;
 }
-/** The payment goal's own measure on a priced mix: month one + total paid / RELIEF_PRICE_MAX (month one alone under the override). */
+/**
+ * The payment goal's own measure on a priced mix: month one, plus what it pays in total ABOVE the reference, at
+ * 1/RELIEF_PRICE_MAX (month one alone under the override). Relief that costs nothing against today's mix is free;
+ * only the part bought with more money is priced. Owner, 2026-12-04, on the Jerusalem letter N1: the measure was
+ * month one + the whole total / 360, and on a file whose refinance saves a lot it priced relief against the saving
+ * the savings goal already offers, so החזר חודשי נמוך collapsed onto מאוזן's mix (₪7,066 a month, ₪351,596
+ * saved; an outside search on that measure went higher still, ₪7,447) while ₪6,6xx a month cost no more than
+ * today. "Both options should be available, each by its goal": the saving side is מאוזן's and חיסכון מקסימלי's.
+ * Where every relief costs more than today (no free relief), this is the old measure less a constant: those
+ * files keep their answers.
+ */
 function payValue(ctx: Ctx, book: Book): number {
-  return book.metrics.monthly + (ctx.reliefFirst ? 0 : book.paid[0] / RELIEF_PRICE_MAX);
+  return book.metrics.monthly + (ctx.reliefFirst ? 0 : Math.max(0, book.paid[0] - ctx.ref.paid) / RELIEF_PRICE_MAX);
+}
+/**
+ * The payment goal's measure is a hinge (payValue), so one linear objective cannot carry it: its optimum is either
+ * the lowest payment that pays no more than the reference in total (paidCap at the reference, cost as a tie-break)
+ * or the old priced optimum (month one + total / RELIEF_PRICE_MAX), whichever measures lower. `solve` runs one spec.
+ */
+function paymentBoth(ctx: Ctx, spec: Spec, solve: (s: Spec) => Plan): { plan: Plan; spec: Spec } {
+  const priced = solve(spec);
+  if (ctx.reliefFirst) return { plan: priced, spec };
+  const gSpec: Spec = { ...spec, wMonthly: 1, wCost: 1e-3, lambda: 0, paidCap: ctx.ref.paid };
+  const gratis = solve(gSpec);
+  if (!gratis.ok) return { plan: priced, spec };
+  if (!priced.ok) return { plan: gratis, spec: gSpec };
+  const v = (p: Plan) => payValue(ctx, bookOf(rowsOf(ctx, p).rows, ctx.input, ctx.f));
+  return v(gratis) < v(priced) - 0.5 ? { plan: gratis, spec: gSpec } : { plan: priced, spec };
 }
 /** מאוזן's weighing of two answers on different guard tiers: month one + total paid / RELIEF_PRICE_MAX (lower is better). */
 const balancedWorth = (book: Book) => book.metrics.monthly + book.paid[0] / RELIEF_PRICE_MAX;
@@ -3211,7 +3249,7 @@ const BUDGET_GOALS: GoalId[] = ["years", "savings", "stable", "balanced", "conso
 function enforceDisplayOrder(ctx: Ctx, solvedBy: Map<GoalId, Solved>) {
   const pay = solvedBy.get("payment");
   if (pay?.plan.ok) {
-    // On the payment goal's own measure (payValue: month one + total paid / RELIEF_PRICE_MAX): another goal's
+    // On the payment goal's own measure (payValue: month one + what it pays above the reference / RELIEF_PRICE_MAX): another goal's
     // lower payment bought at more than the price of relief is not a better answer to this goal.
     const valueOf = (p: Plan) => payValue(ctx, bookOf(rowsOf(ctx, p).rows, ctx.input, ctx.f));
     let best = valueOf(pay.plan);
@@ -5437,8 +5475,9 @@ function structureCandidate(goal: GoalId, best: Solved, old: Solved): Solved | n
       : goal === "years"
         ? specFor(cx, { wMonthly: 1, wCost: 1e-3, lambda: 0, budget: best.spec?.budget ?? cx.budget, finish, peakCap: caps, ...yearsCaps(cx), ...(unlock.length ? { unlock } : {}) })
         : specFor(cx, { wMonthly: 0, wCost: 1, lambda: lambdaOf(cx, goal), budget: Math.min(cx.base.budget ?? B, B), peakCap: caps, typedPaidCap: cx.ref.typedPaid, ...pvCapOf(cx, "balanced") });
-  const plan = solveOnce(cx.debts, cols, { ...spec, fixZ: old.plan.refinance }, false, true);
-  return plan.ok ? { ...best, plan, spec, cols: cx.cols, ctx: cx, meta: { ...(best.meta ?? {}), matched: 1 } } : null;
+  const one = (s: Spec) => solveOnce(cx.debts, cols, { ...s, fixZ: old.plan.refinance }, false, true);
+  const { plan, spec: used } = goal === "payment" ? paymentBoth(cx, spec, one) : { plan: one(spec), spec };
+  return plan.ok ? { ...best, plan, spec: used, cols: cx.cols, ctx: cx, meta: { ...(best.meta ?? {}), matched: 1 } } : null;
 }
 
 function neverWorse(goal: GoalId, best: Solved, old: Solved | undefined): Solved {
@@ -5923,7 +5962,7 @@ function adoptAcross(ctx: Ctx, solvedBy: Map<GoalId, Solved>) {
     for (const [g, sv] of Array.from(solvedBy.entries())) {
       const cur = solvedBy.get("payment")!;
       if (g === "payment" || !sv.plan.ok || crosses(ctx, "payment", g) || sv.ctx === cur.ctx || lockedIn(sv.ctx ?? ctx, sv.plan, eligibilityIds(sv.ctx ?? ctx))) continue;
-      // On the payment goal's own measure (payValue: month one + total paid / RELIEF_PRICE_MAX), not month one alone:
+      // On the payment goal's own measure (payValue: month one + what it pays above the reference / RELIEF_PRICE_MAX), not month one alone:
       // a rival's lower payment bought above the price of relief is not a better answer (the לוי letter: ₪76 a month
       // more relief for ₪38,790, adopted from מאוזן before 2026-12-02). Its floor stays for the sheet's sentence.
       const valueOf = (x: Solved) => payValue(x.ctx ?? ctx, bookOf(rowsOf(x.ctx ?? ctx, x.plan).rows, (x.ctx ?? ctx).input, (x.ctx ?? ctx).f));
@@ -6916,6 +6955,7 @@ export function headroomOf(input: AutoMixInput, result: AutoMixResult): Headroom
   const material = MATERIAL.cost(Math.max(0, (result.dueNow?.reference.totalPaid ?? result.today.totalPaid) - result.today.balance));
   const rungs: Headroom["rungs"] = [];
   let below = at;
+  let best = at;
   for (const k of LADDER_STEPS) {
     const budget = Math.ceil((base * k) / 100) * 100;
     if (ptiCap !== null && budget > ptiCap) break;
@@ -6929,10 +6969,18 @@ export function headroomOf(input: AutoMixInput, result: AutoMixResult): Headroom
       years: below.years && below.years.monthly <= budget + 0.5 && (!raw.years || raw.years.months < below.years.months) ? below.years : raw.years,
     };
     const more =
-      (pt.savings?.saving ?? 0) - (below.savings?.saving ?? 0) >= material || (pt.years?.months ?? 0) - (below.years?.months ?? 0) >= MATERIAL.months;
+      (pt.savings?.saving ?? 0) - (best.savings?.saving ?? 0) >= material || (pt.years?.months ?? 0) - (best.years?.months ?? 0) >= MATERIAL.months;
     if (!more) continue;
-    rungs.push({ ...pt, budget, extra: budget - base });
+    // A cell that does not beat a row above it reads empty ("—" on the sheet), never a worse figure: קיצור שנים's
+    // first row may already take its 10% stretch, above the next rung's budget (2026-12-04 letter N3: 90 months
+    // sooner at ₪14,913 on the "today" row, 83 at the ₪14,900 rung).
+    const shownPt: LadderPoint = {
+      savings: pt.savings && (!best.savings || pt.savings.saving > best.savings.saving) ? pt.savings : null,
+      years: pt.years && (!best.years || pt.years.months > best.years.months) ? pt.years : null,
+    };
+    rungs.push({ ...shownPt, budget, extra: budget - base });
     below = pt;
+    best = { savings: shownPt.savings ?? best.savings, years: shownPt.years ?? best.years };
   }
   const cuts: Headroom["cuts"] = {};
   for (const p of result.proposals) {
@@ -7062,8 +7110,10 @@ function regressOf(input: AutoMixInput, goal: GoalId, mix: RegressMix, guardCaps
               : costSpec(ctx, goal);
   // Today's answer moved the cheap debts (CHEAP_KEEP lifted on its own measure): the old mix may too.
   if (lifted) spec.hold = undefined;
-  const fix: Spec = { ...spec, fixZ: mix.refinance };
-  const plan = solveOnce(ctx.debts, cols, fix, false, true);
+  const fix0: Spec = { ...spec, fixZ: mix.refinance };
+  const both = goal === "payment" ? paymentBoth(ctx, fix0, (s) => solveOnce(ctx.debts, cols, s, false, true)) : { plan: solveOnce(ctx.debts, cols, fix0, false, true), spec: fix0 };
+  const fix: Spec = both.plan.ok ? both.spec : fix0;
+  const plan = both.plan;
   const reference = { monthly: ctx.ref.monthly, paid: ctx.ref.paid, months: ctx.ref.months, todayCost: todayCostOf(ctx), neutral: MATERIAL.neutral(ctx.ref.paid), material: { monthly: MATERIAL.monthly(ctx.ref.monthly), cost: MATERIAL.cost(todayCostOf(ctx)), months: MATERIAL.months } };
   // The figures of a mix, priced and judged under a spec.
   const measure = (p: Plan, s: Spec) => {

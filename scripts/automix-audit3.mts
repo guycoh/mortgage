@@ -155,7 +155,13 @@ if (FUZZ > 0) {
     for (const c of cases) fs.writeFileSync(path.join(arg("--save")!, `${c.id}.json`), JSON.stringify(c.master));
   }
 }
-if (!FUZZ) {
+// (`--load DIR`: households saved as DIR/N*.json {id, master, analysis}, e.g. new client files read once.)
+if (arg("--load"))
+  for (const f of fs.readdirSync(arg("--load")!).filter((x) => /^N\d+\.json$/.test(x)).sort()) {
+    const c = JSON.parse(fs.readFileSync(path.join(arg("--load")!, f), "utf8"));
+    if (!ONLY || ONLY.has(c.id)) cases.push({ id: c.id, master: c.master, analysis: c.analysis });
+  }
+if (!FUZZ && !arg("--load")) {
   const LETTERS = path.resolve(REPO, "../Bank-Templates");
   const require = createRequire(path.join(REPO, "package.json"));
   const pdfjs: any = await import(pathToFileURL(require.resolve("pdfjs-dist/legacy/build/pdf.mjs")).href);
@@ -1718,14 +1724,19 @@ function auditGoal(ws: World[], goal: GoalId, rand: () => number): Line[] {
   };
   const ANY: SOpts = { target: Infinity, stopAtFirst: true };
   if (goal === "payment") {
-    // The goal's own measure since 2026-12-02: month one + forecast total paid / RELIEF_PRICE_MAX (₪ a month).
-    const V = (m: Mix) => m.monthly + fOf(m) / RELIEF_PRICE_MAX;
-    const eV = em ? V(em) : R.monthly + R.paid / RELIEF_PRICE_MAX;
+    // The goal's own measure since 2026-12-04 (index.ts payValue): month one + what the mix pays ABOVE the reference
+    // / RELIEF_PRICE_MAX (₪ a month); relief that costs nothing against today is free. A hinge, so two searches: the
+    // priced optimum (month one + forecast / 360) and the lowest payment at no more than the reference in total.
+    const V = (m: Mix) => m.monthly + Math.max(0, fOf(m) - R.paid) / RELIEF_PRICE_MAX;
+    const eV = em ? V(em) : R.monthly;
     const eM = em?.monthly ?? R.monthly;
-    const r1 = tiered((w, kind) => rulesFor(w, "payment", p, { guardKind: kind }), { kind: "value" }, {}, (c) => V(c.mix), ok ? { target: eV - matM, reach: true } : ANY);
+    const o1: SOpts = ok ? { target: eV - matM, reach: true } : ANY;
+    const rA = tiered((w, kind) => rulesFor(w, "payment", p, { guardKind: kind }), { kind: "value" }, {}, (c) => V(c.mix), o1);
+    const rB = tiered((w, kind) => rulesFor(w, "payment", p, { guardKind: kind }), { kind: "monthly" }, { fMax: R.paid }, (c) => (fOf(c.mix) <= R.paid + 1 ? V(c.mix) : Infinity), o1);
+    const r1 = !rB.best ? rA : !rA.best ? rB : V(rB.best.cand.mix) < V(rA.best.cand.mix) ? rB : rA;
     const b1 = r1.best;
     const g1 = b1 ? eV - V(b1.cand.mix) : 0;
-    const out = [line("payment value ₪/month (month one + forecast/360)", !ok ? (b1 ? "MISS" : "NO-OFFER CONFIRMED") : g1 > matM ? "BEATEN" : "CONFIRMED", { base: eV, monthly: eM, forecast: Math.round(em ? fOf(em) : R.paid) }, b1 ? { monthly: b1.cand.mix.monthly, forecast: Math.round(fOf(b1.cand.mix)) } : null, g1, matM, r1, b1?.cand)];
+    const out = [line("payment value ₪/month (month one + paid above today/360)", !ok ? (b1 ? "MISS" : "NO-OFFER CONFIRMED") : g1 > matM ? "BEATEN" : "CONFIRMED", { base: eV, monthly: eM, forecast: Math.round(em ? fOf(em) : R.paid) }, b1 ? { monthly: b1.cand.mix.monthly, forecast: Math.round(fOf(b1.cand.mix)) } : null, g1, matM, r1, b1?.cand)];
     if (ok && em) {
       const r2 = runAll((w) => rulesFor(w, "payment", p), { kind: "f" }, { monthlyMax: em.monthly }, (c) => (c.mix.monthly <= em.monthly + 0.5 ? fOf(c.mix) : Infinity), { target: fOf(em) - matC, reach: true });
       const b2 = r2.best;
@@ -1914,7 +1925,7 @@ function powerTest(ws: World[], goal: GoalId, rand: () => number): Line[] {
   const r = rulesFor(w, goal, p)!;
   const legal = failures(weak, r, false);
   const lam = 0.25;
-  const V = (m: Mix) => m.monthly + fOf(m) / RELIEF_PRICE_MAX;
+  const V = (m: Mix) => m.monthly + Math.max(0, fOf(m) - w.R.paid) / RELIEF_PRICE_MAX;
   const wv = goal === "savings" ? Jof(weak.mix, lam) : V(weak.mix);
   const mat0 = goal === "savings" ? MATERIAL.cost(w.todayCost) : MATERIAL.monthly(w.R.monthly);
   const o: SOpts = { target: wv - mat0, reach: true };

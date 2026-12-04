@@ -160,7 +160,17 @@ export function parseJerusalem(pages: RawPage[]): BankStatement {
     if (!balance || balance <= 0) continue;
 
     const baseIndex = num(g("מדד בסיסי"));
-    const { kind, linkage, fxCurrency } = readRate(g("סוג ריבית"), g("אופן הצמדה"), baseIndex);
+    const read = readRate(g("סוג ריבית"), g("אופן הצמדה"), baseIndex);
+    const { linkage, fxCurrency } = read;
+    // PRIME, UNNAMED. Jerusalem never prints "פריים": its prime track is "לא צמוד משתנה" with a base and a margin
+    // but no change frequency and no next change date, because it moves whenever the Bank of Israel does (2026-12-04
+    // letter: base 4.25 at its October 2022 start, prime that month; 4.75 now, prime since September 2026, with no
+    // reset in between). Its other unlinked variable tracks print both (L49: every 12 months, next 01/10/2026). Read
+    // as a reset track it was a מל"צ that never resets: the wrong board track and the wrong forecast path.
+    const kind: RateKind =
+      read.kind === "variable" && linkage === "unlinked" && !num(g("תדירות שינוי הריבית")) && !dotDate(g("מועד שינוי הריבית הקרוב")) && num(g("ריבית בסיס נוכחית")) !== null
+        ? "prime"
+        : read.kind;
     const accrued = (num(g("ריבית")) ?? 0) + (num(g("הצמדת ריבית")) ?? 0);
 
     const feeParts = [
@@ -206,7 +216,7 @@ export function parseJerusalem(pages: RawPage[]): BankStatement {
       comparisonRate: pct(g("ריבית לצרכי השוואה")),
       // Jerusalem names no anchor; it prints the base rate's current level and
       // the margin off it. The name stays blank rather than invented.
-      anchor: kind === "fixed" ? "" : "ריבית בסיס",
+      anchor: kind === "fixed" ? "" : kind === "prime" ? "פריים" : "ריבית בסיס",
       ...baseAndMargin(pct(g("ריבית בסיס נוכחית")), pct(g("שיעור התוספת/הפחתה")), kind, linkage),
       resetMonths: num(g("תדירות שינוי הריבית")),
       nextReset: dotDate(g("מועד שינוי הריבית הקרוב")),

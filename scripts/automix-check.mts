@@ -595,10 +595,10 @@ if (!QUICK)
         // search's own stopping tolerance (BALANCED_TOL, 0.03) two structures tie
         // on it (r04 at +0.05pp: t 0.661 against 0.643, two structures 4% apart in cost).
         const tTie = changed && p.goal === "balanced" && !!p.balance && !!q.balance && Math.abs(p.balance.t - q.balance.t) <= 0.03 && dMonthly <= 0.03;
-        // The payment goal's own measure is its value against today's mix, month one + total paid / RELIEF_PRICE_MAX:
+        // The payment goal's own measure is its value against today's mix, month one + what it pays above today / RELIEF_PRICE_MAX:
         // two structures whose gain on it is the same to 0.3% tie, as two of the same cost do (r01+r02 at ±0.05pp:
         // ₪1,562, ₪1,529 and ₪1,541 a month of value over today, a prime-heavy and a קל"צ-heavy mix).
-        const payGain = (x: Proposal, today: number) => today + x.stress[0].todayTotalPaid / RELIEF_PRICE_MAX - (x.metrics.monthly + x.stress[0].totalPaid / RELIEF_PRICE_MAX);
+        const payGain = (x: Proposal, today: number) => today - (x.metrics.monthly + Math.max(0, x.stress[0].totalPaid - x.stress[0].todayTotalPaid) / RELIEF_PRICE_MAX);
         const payTie = changed && p.goal === "payment" && p.status === "ok" && q.status === "ok" && Math.abs(payGain(q, s.today.monthly) - payGain(p, base.today.monthly)) <= 0.003 * (p.metrics.monthly + p.stress[0].totalPaid / RELIEF_PRICE_MAX) && dMonthly <= 0.03;
         // קיצור שנים ends on a whole year: with its payment at its ceiling, a
         // ceiling that moves with today's payment crosses a year's boundary

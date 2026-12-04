@@ -1031,14 +1031,29 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
                           </tr>
                         </thead>
                         <tbody>
-                          {[{ budget: headroom.base, extra: 0, ...headroom.at }, ...headroom.rungs].map((r) => (
+                          {[{ budget: headroom.base, extra: 0, ...headroom.at }, ...headroom.rungs].map((r, i, rows) => (
                             <tr key={r.budget} data-base={r.extra === 0 || undefined}>
                               <td>
                                 <Nis v={r.budget} />
                                 <span className="am-ladder-extra">{r.extra === 0 ? (profile.budget ? "שהוקלדה" : "כמו היום") : <Nis v={r.extra} signed />}</span>
                               </td>
-                              <td>{r.savings ? <>חוסך <Nis v={r.savings.saving} /></> : <span className="am-ladder-none">אין</span>}</td>
-                              <td>{r.years ? <>{span(r.years.months)} פחות</> : <span className="am-ladder-none">אין</span>}</td>
+                              {/* An empty cell under a filled one is "no better than above" (—), not "none". */}
+                              <td>{r.savings ? <>חוסך <Nis v={r.savings.saving} /></> : <span className="am-ladder-none">{rows.slice(0, i).some((x) => x.savings) ? "—" : "אין"}</span>}</td>
+                              <td>
+                                {r.years ? (
+                                  <>
+                                    {span(r.years.months)} פחות
+                                    {/* קיצור שנים may take up to 10% over today's payment: the row says what it pays. */}
+                                    {r.years.monthly > r.budget + 0.5 && (
+                                      <span className="am-ladder-extra">
+                                        בהחזר <Nis v={r.years.monthly} />
+                                      </span>
+                                    )}
+                                  </>
+                                ) : (
+                                  <span className="am-ladder-none">{rows.slice(0, i).some((x) => x.years) ? "—" : "אין"}</span>
+                                )}
+                              </td>
                               <td>
                                 {r.extra > 0 && (
                                   <Btn className="lgr-btn lgr-btn-sm" onClick={() => set("budget", r.budget)}>

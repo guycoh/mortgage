@@ -622,11 +622,12 @@ export function verifier(market: MarketSnapshot, forecast: Forecast | null) {
     const slack = (a: Proposal, b: Proposal, what: "monthly" | "months" | "cost") =>
       kind(a) === kind(b) ? 0 : what === "monthly" ? MATERIAL.monthly(refMonthly) : what === "months" ? MATERIAL.months : MATERIAL.cost(todayCost);
     // On the DISPLAYED figures: the payment goal shows the best payment for its price of all goals (rules.ts
-    // RELIEF_PRICE_MAX: month one + forecast total paid / 360), the lowest payment outright under the override.
+    // RELIEF_PRICE_MAX since 2026-12-04: month one + what it pays above the reference / 360, index.ts payValue), the
+    // lowest payment outright under the override.
     const pay = by("payment");
     // (Relief first, at any price, only where the override builds past a block: index.ts Ctx.reliefFirst.)
     const reliefFirst = !!input.profile.override && r.blocks.length > 0;
-    const payValue = (p: Proposal) => p.metrics.monthly + (reliefFirst ? 0 : (p.stress[0]?.totalPaid ?? p.metrics.totalPaid) / RELIEF_PRICE_MAX);
+    const payValue = (p: Proposal) => p.metrics.monthly + (reliefFirst || !p.stress[0] ? 0 : Math.max(0, p.stress[0].totalPaid - p.stress[0].todayTotalPaid) / RELIEF_PRICE_MAX);
     // Only where the payment goal offers a mix: a no-gain answer is shown as not offered, and another goal's
     // budget repair in proposalOf runs after the payment goal's last ordering pass (L46 tight: years repaired from
     // ₪3,843 to ₪3,748 while payment, no-gain on ₪58 of relief, read ₪5 worse on value).
