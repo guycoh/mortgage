@@ -728,42 +728,85 @@
 
 /* THE PURPOSE, IN ITS OWN CELL. On a new row the מטרה cell carries the
    purpose's colour (owner, 2026-12-07: "the colour to the cell itself, not
-   the entire row"): a tinted capsule under the select, the word in the
-   purpose's ink (no mark: "מחזור לשיפוץ" fills the column). Cells of one purpose that follow each other
-   join into one capsule down the column, so מחזור לדיור and מחזור לשיפוץ
-   read as two blocks with a gap between them, the same colours as the lines
-   that sum them under the rows. */
+   the entire row"), drawn the way a printed ledger groups lines: a faint flat
+   wash, and a thin bracket on the cell's start edge that runs down every row
+   of one purpose and turns in at the first and last. מחזור לדיור and מחזור
+   לשיפוץ read as two bracketed groups, in the same inks as the lines that sum
+   them under the rows. The word is the purpose's ink; the select's caret only
+   comes up on the row you are in, so a column of six rows does not repeat
+   six carets. (2026-12-07 polish: replaces an outlined pastel pill.) */
 .lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table td.lgr-purpose-cell[data-pp] { --pp: var(--pp-other); position: relative; }
 .lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table td.lgr-purpose-cell[data-pp="housing"] { --pp: var(--pp-housing); }
 .lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table td.lgr-purpose-cell[data-pp="renovation"] { --pp: var(--pp-renovation); }
 .lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table td.lgr-purpose-cell[data-pp="any"] { --pp: var(--pp-any); }
+/* the wash: flat, square to the column, continuous through a run */
 .lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table td.lgr-purpose-cell[data-pp]::before {
   content: "";
   position: absolute;
-  inset: 5px 3px;
+  inset: 4px 2px;
   z-index: 0;
-  border: 1px solid color-mix(in oklab, var(--pp) 22%, #fff);
-  border-radius: 9px;
-  background: color-mix(in oklab, var(--pp) 7%, #fff);
+  border-radius: 6px;
+  background: color-mix(in oklab, var(--pp) 5.5%, #fff);
   pointer-events: none;
-  transition: background-color 160ms var(--ease), border-color 160ms var(--ease);
+  transition: background-color 160ms var(--ease);
 }
-.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table td.lgr-purpose-cell[data-pp-run="start"]::before { inset-block-end: -1px; border-bottom: 0; border-end-start-radius: 0; border-end-end-radius: 0; }
-.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table td.lgr-purpose-cell[data-pp-run="mid"]::before { inset-block: -1px; border-block: 0; border-radius: 0; }
-.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table td.lgr-purpose-cell[data-pp-run="end"]::before { inset-block-start: -1px; border-top: 0; border-start-start-radius: 0; border-start-end-radius: 0; }
+/* the bracket: 1.5px, turning in 5px at each end of the group */
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table td.lgr-purpose-cell[data-pp]::after {
+  content: "";
+  position: absolute;
+  inset-block: 9px;
+  inset-inline-start: 3px;
+  z-index: 1;
+  width: 5px;
+  border: 1.5px solid color-mix(in oklab, var(--pp) 82%, #fff);
+  border-inline-end: 0;
+  border-start-start-radius: 3px;
+  border-end-start-radius: 3px;
+  pointer-events: none;
+}
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table td.lgr-purpose-cell[data-pp-run="start"]::before { inset-block-end: -1px; border-end-start-radius: 0; border-end-end-radius: 0; }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table td.lgr-purpose-cell[data-pp-run="mid"]::before { inset-block: -1px; border-radius: 0; }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table td.lgr-purpose-cell[data-pp-run="end"]::before { inset-block-start: -1px; border-start-start-radius: 0; border-start-end-radius: 0; }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table td.lgr-purpose-cell[data-pp-run="start"]::after { inset-block-end: -1px; border-bottom: 0; border-end-start-radius: 0; }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table td.lgr-purpose-cell[data-pp-run="mid"]::after { inset-block: -1px; border-block: 0; border-radius: 0; }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table td.lgr-purpose-cell[data-pp-run="end"]::after { inset-block-start: -1px; border-top: 0; border-start-start-radius: 0; }
 .lgr-root[data-sheet="clear"][data-v="v105"] .lgr-row:is(:hover, :focus-within) > td.lgr-purpose-cell[data-pp]::before {
-  border-color: color-mix(in oklab, var(--pp) 34%, #fff);
-  background: color-mix(in oklab, var(--pp) 11%, #fff);
+  background: color-mix(in oklab, var(--pp) 10%, #fff);
 }
-.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table td.lgr-purpose-cell[data-pp] > .lgr-well { position: relative; z-index: 1; }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table td.lgr-purpose-cell[data-pp] > .lgr-well { position: relative; z-index: 2; }
 .lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-row td.lgr-purpose-cell[data-pp] .lgr-cell.lgr-sel-btn {
+  --pp-ink: color-mix(in oklab, var(--pp) 76%, #15171c);
   font-weight: 600;
-  color: color-mix(in oklab, var(--pp) 74%, #15171c);
+  letter-spacing: -0.005em;
+  color: var(--pp-ink);
+  transition: color 140ms var(--ease);
 }
-/* the select's own wells stay off the capsule: the capsule is the well */
-.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-row:is(:hover, :focus-within) td.lgr-purpose-cell[data-pp] .lgr-cell.lgr-sel-btn:not([data-open="true"]):not(:focus-visible) { background: transparent; }
-.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-row td.lgr-purpose-cell[data-pp] .lgr-cell.lgr-sel-btn:hover:not([data-open="true"]) { background: color-mix(in oklab, var(--pp) 9%, transparent); }
-.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table td.lgr-purpose-cell[data-pp] .lgr-sel-caret { color: color-mix(in oklab, var(--pp) 55%, #8a8e99); }
+/* the group's name is said once: the rows under the first repeat it softer
+   (still ≥4.5:1 on the wash), and the row you are on says it in full */
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-row td.lgr-purpose-cell[data-pp-run]:is([data-pp-run="mid"], [data-pp-run="end"]) .lgr-cell.lgr-sel-btn {
+  font-weight: 500;
+  color: color-mix(in oklab, var(--pp-ink) 66%, #6e7280);
+}
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-row:is(:hover, :focus-within) td.lgr-purpose-cell[data-pp] .lgr-cell.lgr-sel-btn { color: var(--pp-ink); }
+/* the select's own wells stay off the wash: the wash is the well, and
+   pointing at the cell answers in ink and the caret, not a second shape */
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-row td.lgr-purpose-cell[data-pp] .lgr-cell.lgr-sel-btn:not([data-open="true"]):not(:focus-visible),
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-row:is(:hover, :focus-within) td.lgr-purpose-cell[data-pp] .lgr-cell.lgr-sel-btn:not([data-open="true"]):not(:focus-visible),
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-row td.lgr-purpose-cell[data-pp] .lgr-cell.lgr-sel-btn:hover:not([data-open="true"]):not(:focus-visible) { background: transparent; box-shadow: none; }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table td.lgr-purpose-cell[data-pp] .lgr-sel-caret {
+  color: color-mix(in oklab, var(--pp) 55%, #8a8e99);
+  opacity: 0;
+  transition: opacity 140ms var(--ease), color 140ms var(--ease), translate 180ms var(--ease);
+}
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-row:is(:hover, :focus-within) td.lgr-purpose-cell[data-pp] .lgr-sel-caret,
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table td.lgr-purpose-cell[data-pp] .lgr-sel-btn[data-open="true"] .lgr-sel-caret { opacity: 1; }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table td.lgr-purpose-cell[data-pp] .lgr-sel-btn:is(:hover, [data-open="true"]) .lgr-sel-caret {
+  color: var(--pp);
+  translate: 0 1px;
+}
 @media (prefers-reduced-motion: reduce) {
-  .lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table td.lgr-purpose-cell[data-pp]::before { transition: none; }
+  .lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table td.lgr-purpose-cell[data-pp]::before,
+  .lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table td.lgr-purpose-cell[data-pp] .lgr-sel-btn,
+  .lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table td.lgr-purpose-cell[data-pp] .lgr-sel-caret { transition: none; }
+  .lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table td.lgr-purpose-cell[data-pp] .lgr-sel-btn:is(:hover, [data-open="true"]) .lgr-sel-caret { translate: none; }
 }
