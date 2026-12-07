@@ -51,6 +51,7 @@ import { analyseReports } from "./lib/analysis";
 import StatementAnalysisModal from "./components/StatementAnalysisModal";
 import StatementSummaryModal from "./components/StatementSummaryModal";
 import { analyseStatement } from "@/lib/bank-parser/analysis";
+import { joinLetters } from "@/lib/bank-parser";
 import { useRouter } from "next/navigation";
 import LeadPicker, { type Lead } from "./components/LeadPicker";
 import Ledger from "./components/Ledger";
@@ -189,6 +190,7 @@ const RAIL = [
   { key: "amount" as const, label: "סכום התמהיל" },
   { key: "interest" as const, label: 'סה"כ ריבית' },
 ];
+
 
 /** Count-ups get their own timing: long enough to read as counting, short
  *  enough that four of them finishing feels like one event. */
@@ -500,7 +502,9 @@ export default function Simulator({
   // household. Only one of the two is ever loaded, so the buttons follow the
   // document rather than being shown and then explaining themselves away.
   const statements = reports.filter((r) => r.bank);
-  const statement = statements[0]?.bank ?? null;
+  // Every letter on the board, read as one mortgage: a household's three תיקים
+  // arrive as three letters, and the readings used to take the first alone.
+  const statement = useMemo(() => joinLetters(statements.map((r) => r.bank!)), [reports]); // eslint-disable-line react-hooks/exhaustive-deps
   /**
    * Which document a reading is about.
    *
@@ -515,6 +519,8 @@ export default function Simulator({
   /** Which loaded document the readings are about — see bothKinds. */
   const [reading, setReading] = useState<"credit" | "bank">("credit");
   const [showDoc, setShowDoc] = useState(false);
+  /** Which document the viewer opens on: a cell on the receipt names one. */
+  const [docAt, setDocAt] = useState(0);
   const [showAnalysis, setShowAnalysis] = useState(false);
   const [showClient, setShowClient] = useState(false);
   const [showCost, setShowCost] = useState(false);
@@ -1350,7 +1356,7 @@ export default function Simulator({
 
   /* ----------------------------------------------------------------- ui */
   return (
-    <div className="lgr-root" dir="rtl" data-v={variant}>
+    <div className="lgr-root" dir="rtl" data-v={variant} data-sheet={autoMix ? "clear" : undefined}>
       {/* --------------------------------------- 1. the shell, then the title */}
       {/* The chrome belongs to the application, not to the sheet: a full-bleed
           bar fastened to the top of the document, ruled off the canvas by a
@@ -1748,6 +1754,11 @@ export default function Simulator({
                     onBoard={loans}
                     onImport={enqueueImport}
                     onClear={() => setAskClear(true)}
+                    shelf={autoMix}
+                    onOpen={(i) => {
+                      setDocAt(i);
+                      setShowDoc(true);
+                    }}
                     // The three readings of the loaded document, on the
                     // document's own receipt. A credit report and a bank
                     // statement are alternatives — only one is ever loaded — so
@@ -1828,7 +1839,10 @@ export default function Simulator({
                             className="lgr-btn lgr-btn-sm"
                             data-tone="red"
                             data-role="read"
-                            onClick={() => setShowDoc(true)}
+                            onClick={() => {
+                              setDocAt(0);
+                              setShowDoc(true);
+                            }}
                             disabled={!reports.some((r) => r.file)}
                             title={
                               reports.some((r) => r.file)
@@ -2067,6 +2081,7 @@ export default function Simulator({
                 // do to a proposal, so both gates read off the one flag.
                 isBase={isPrimaryMix}
                 master={master?.loans ?? null}
+                clear={autoMix}
                 target={activeMix?.target_amount ?? null}
                 onTarget={setTarget}
                 onChange={setLoans}
@@ -2362,7 +2377,7 @@ export default function Simulator({
       )}
 
       {showDoc && reports.length > 0 && (
-        <ReportViewerModal reports={reports} onClose={() => setShowDoc(false)} />
+        <ReportViewerModal reports={reports} initial={docAt} onClose={() => setShowDoc(false)} />
       )}
 
       {/* Derived on open rather than on import: the analysis is a read of the

@@ -633,6 +633,36 @@ function trancheRow(track: TrackKey, years: number, segment: Segment, amount: nu
   } as ImportedLoan;
 }
 
+/** Renovation money on the board: שיפוצים (הרחבה files there too), or a מחזור לשיפוץ already. */
+const isRenovation = (l: ImportedLoan) => l.purpose === "renovation" || l.purpose === "refi_renovation";
+
+/** The share of the refinanced money (balance + exit fee) that was renovation money. */
+function renovationShare(replaced: { row: ImportedLoan; balance: number; fee: number }[]): number {
+  const all = sum(replaced.map((d) => d.balance + d.fee));
+  return all > 0 ? sum(replaced.filter((d) => isRenovation(d.row)).map((d) => d.balance + d.fee)) / all : 0;
+}
+
+/**
+ * Each tranche's renovation part, by one share. Rounded down to ₪1,000 per
+ * tranche, the rounding remainder placed on the largest tranches that have
+ * room, so the parts add up to the share of the whole; then no part on either
+ * side under ₪1,000 (a ₪300 row is noise): a crumb of renovation stays housing,
+ * a crumb of housing goes to renovation. All of it when the share is all of it.
+ */
+export function splitByShare(amounts: number[], share: number): number[] {
+  if (!(share > 0)) return amounts.map(() => 0);
+  if (share >= 1 - 1e-9) return amounts.map((a) => Math.max(0, a));
+  const out = amounts.map((a) => (a > 0 ? Math.min(a, Math.floor((a * share) / 1000) * 1000) : 0));
+  let left = Math.round(sum(amounts.filter((a) => a > 0)) * share) - sum(out);
+  for (const i of amounts.map((_, i) => i).sort((x, y) => amounts[y] - amounts[x])) {
+    if (left <= 0) break;
+    const add = Math.min(left, Math.max(0, amounts[i] - out[i]));
+    out[i] += add;
+    left -= add;
+  }
+  return out.map((r, i) => (r < 1000 ? 0 : amounts[i] - r < 1000 ? amounts[i] : r));
+}
+
 const PROBE = 1_000_000;
 
 /**
@@ -1055,16 +1085,28 @@ function rowsOf(ctx: Ctx, plan: Plan): { rows: ImportedLoan[]; tranches: NewTran
     if (!tries.some((t) => t.ok))
       for (const ab of byMonthly) for (const up of [() => false, FIX, (t: TrackKey) => !LNK(t), (t: TrackKey) => FIX(t) && !LNK(t), () => true]) tries.push(attempt(ab, up));
     const amt = (tries.find((t) => t.ok) ?? tries.find((t) => t.loose) ?? tries[0]).amt;
-    for (const p of parts) {
+    // The renovation money it refinances, kept apart as מחזור לשיפוץ (owner,
+    // 2026-12-07). Each track is split by the same share, so the renovation
+    // loan carries the mix's own tracks and every limit the mix holds (329 §9's
+    // fixed share among them) holds on each loan. A label only: priced as the
+    // housing money it sits beside.
+    const reno = seg === "housing" ? renovationShare(replaced) : 0;
+    const renoOf = splitByShare(parts.map((p) => amt.get(p.c.key)!), reno);
+    // The מחזור לשיפוץ loan's rows follow the מחזור לדיור loan's, as two loans read.
+    const renoRows: ImportedLoan[] = [];
+    parts.forEach((p, i) => {
       const a = amt.get(p.c.key)!;
-      if (a <= 0) continue;
+      if (a <= 0) return;
       const row = trancheRow(p.c.track, p.c.years, seg, a, p.c.price, `new-${++n}`, family, p.c.sched ?? 1);
       // Written under the bank that prices it, on a bank structure (see newLender).
       if (isBankVariant(ctx.variant) && ctx.newLender) row.source_bank = ctx.newLender;
-      rows.push(row);
       const tm = typedRow(row, ctx.input.inflation).monthly;
-      tranches.push({ track: p.c.track, segment: seg, amount: a, years: p.c.years, rate: Number(row.rate), monthly: tm, ...(p.c.sched ? { schedule: p.c.sched } : {}) });
-    }
+      const r = renoOf[i];
+      tranches.push({ track: p.c.track, segment: seg, amount: a, years: p.c.years, rate: Number(row.rate), monthly: tm, ...(p.c.sched ? { schedule: p.c.sched } : {}), ...(r > 0 ? { renovation: r } : {}) });
+      if (r < a) rows.push(r > 0 ? { ...row, amount: a - r } : row);
+      if (r > 0) renoRows.push({ ...row, id: r < a ? `new-${++n}` : row.id, amount: r, purpose: "refi_renovation" });
+    });
+    rows.push(...renoRows);
   }
   return { rows, tranches };
 }

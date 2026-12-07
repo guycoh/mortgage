@@ -285,6 +285,8 @@ export type NewTranche = {
   monthly: number;
   /** A balloon (rules.ts BALLOON): 3 = בלון חלקי (interest only), 4 = בלון מלא (nothing until the end). */
   schedule?: 3 | 4;
+  /** The part of `amount` that refinances renovation money: on the board it is its own מחזור לשיפוץ row. */
+  renovation?: number;
   /**
    * Set on a tranche under a tenth of its segment's new money (rules.ts
    * SLIVER_SHARE), saying why it stays: removing it costs the goal more than

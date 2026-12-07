@@ -42,6 +42,8 @@ import DateField from "./DateField";
 import { BankIcon } from "./bankIcons";
 import Money, { fmt } from "./Money";
 import RowSettings from "./RowSettings";
+import RowRadial from "./RowRadial";
+import { annualIRR, rowYield } from "../lib/yield";
 import RateAutoToggle from "./RateAutoToggle";
 import { useFitInputs } from "../lib/fit-text";
 import Btn from "./Btn";
@@ -65,7 +67,7 @@ import {
   type ImportedLoan,
 } from "../lib/credit";
 import { addMonths, monthsBetween, parseDate, startOfToday, toIso } from "../lib/dates";
-import { PURPOSES, PURPOSE_LABEL_OF, defaultPurpose, type PurposeId } from "../lib/purposes";
+import { PURPOSES, PURPOSE_LABEL_OF, defaultPurpose, isRefiPurpose, purposeFamily, type PurposeFamily, type PurposeId } from "../lib/purposes";
 import { MORTGAGE_BANKS, OTHER_LENDERS, lenderOf } from "../lib/lenders";
 import { freqLabel } from "@/lib/rate-frequency";
 import type { AnchorResponse } from "@/lib/anchors/types";
@@ -165,6 +167,7 @@ export default function Ledger({
   onSchedule,
   tools,
   master,
+  clear = false,
 }: {
   loans: ImportedLoan[];
   paths: LoanPath[];
@@ -195,7 +198,15 @@ export default function Ledger({
    * new money (lib/provenance). Any other mix ignores it.
    */
   master?: ImportedLoan[] | null;
+  /**
+   * The clear sheet (/aa107test): an empty field shows a dash instead of the
+   * shape of a zero, so a fixed-rate row's unused עוגן reads as "none", not as 0.00.
+   */
+  clear?: boolean;
 }) {
+  const ph = (shape: string) => (clear ? "—" : shape);
+  /** The clear sheet adds three read-outs after החזר חודשי; every full-width row spans them. */
+  const COLS = clear ? 16 : 14;
   const [armed, setArmed] = useState<string | null>(null);
   const [sheet, setSheet] = useState<{ id: string; rect: DOMRect } | null>(null);
   const [anchorBusy, setAnchorBusy] = useState(false);
@@ -530,7 +541,7 @@ export default function Ledger({
       // column) tells nobody anything; it also made an empty field look filled
       // from two feet away. The shape of the number that belongs here does the
       // work instead, at 40% so it can never be mistaken for a typed value.
-      placeholder={placeholder}
+      placeholder={ph(placeholder)}
       value={loan[key] ?? ""}
       onFocus={(e) => e.currentTarget.select()}
       onChange={(e) => {
@@ -657,13 +668,14 @@ export default function Ledger({
       // it all would cost.
       indexation: rows.reduce((s, l) => s + indexationOf(l), 0),
       fee: rows.reduce((s, l) => s + feeOf(l), 0),
+      ...(clear ? readoutsOf(rows, annualInflation) : NO_READOUTS),
     });
     const owed = loans.filter((l) => !isSurety(l));
     return [
       ...ORDER.map((key) => ({ key, ...of(owed.filter((l) => famOf(l) === key)) })),
       { key: "surety" as const, ...of(loans.filter(isSurety)) },
     ];
-  }, [loans, annualInflation]);
+  }, [loans, annualInflation, clear]);
 
   /** The client's own — never the guarantees. */
   const grand = useMemo(() => {
@@ -673,10 +685,73 @@ export default function Ledger({
       monthly: own.reduce((s, g) => s + g.monthly, 0),
       indexation: own.reduce((s, g) => s + g.indexation, 0),
       fee: own.reduce((s, g) => s + g.fee, 0),
+      ...(clear ? readoutsOf(own.flatMap((g) => g.rows), annualInflation) : NO_READOUTS),
     };
-  }, [sections]);
+  }, [sections, annualInflation, clear]);
 
   const surety = sections[sections.length - 1];
+
+  /**
+   * A section's rows by purpose, said just above that section's subtotal when
+   * it holds מחזור לשיפוץ beside other money (owner, 2026-12-07): how much is
+   * refinanced as renovation and how much as housing, with each part's own
+   * rate and החזר לשקל. Rounded per row, as the sections are.
+   */
+  /**
+   * A new row's purpose, on a תמהיל אופטימלי tab of the clear sheet: its מטרה
+   * cell is drawn in the purpose's colour, and the cells of one purpose that
+   * follow each other join into one capsule down the column (owner,
+   * 2026-12-07: "the colour to the cell itself, not the entire row").
+   */
+  const newPurpose = (l: ImportedLoan | undefined): string | null =>
+    clear && l && prov?.of.get(l.id)?.kind === "new" ? (typeof l.purpose === "string" && l.purpose ? l.purpose : "unknown") : null;
+  const purposeRun = (rows: ImportedLoan[], i: number): { pp: PurposeFamily; run: "only" | "start" | "mid" | "end" } | null => {
+    const me = newPurpose(rows[i]);
+    if (!me) return null;
+    const up = newPurpose(rows[i - 1]) === me;
+    const down = newPurpose(rows[i + 1]) === me;
+    return { pp: purposeFamily(me), run: up && down ? "mid" : up ? "end" : down ? "start" : "only" };
+  };
+
+  const purposeSums = useMemo(() => {
+    type Sum = {
+      id: string; label: string; fam: PurposeFamily; refi: boolean; count: number;
+      amount: number; monthly: number; from: number; share: number; irr: number | null; perShekel: number | null;
+    };
+    const out = new Map<string, Sum[]>();
+    for (const sec of sections) {
+      if (sec.key === "surety" || !sec.rows.some((l) => l.purpose === "refi_renovation")) continue;
+      const by = new Map<string, Sum & { rows: ImportedLoan[] }>();
+      for (const l of sec.rows) {
+        const id = typeof l.purpose === "string" && l.purpose ? l.purpose : "unknown";
+        const g = by.get(id) ?? {
+          id, label: PURPOSE_LABEL_OF[id as PurposeId] || "לא זוהה", fam: purposeFamily(id), refi: isRefiPurpose(id),
+          count: 0, amount: 0, monthly: 0, from: 0, share: 0, irr: null, perShekel: null, rows: [],
+        };
+        g.rows.push(l);
+        g.count += 1;
+        g.amount += Math.round(Number(l.amount) || 0);
+        g.monthly += Math.round(boardMonthly(l, todayPayment(priceLoan(l, annualInflation))));
+        by.set(id, g);
+      }
+      if (by.size < 2) continue;
+      // The money the mix refinances first, then what stays; each by size. The
+      // share bars tile the section in that order, start edge to end.
+      const list = [...by.values()].sort((a, b) => Number(b.refi) - Number(a.refi) || b.amount - a.amount);
+      const total = list.reduce((s, g) => s + Math.max(0, g.amount), 0) || 1;
+      let at = 0;
+      out.set(
+        sec.key,
+        list.map(({ rows, ...g }) => {
+          const r = clear ? readoutsOf(rows, annualInflation) : NO_READOUTS;
+          const sum = { ...g, ...r, from: at / total, share: Math.max(0, g.amount) / total };
+          at += Math.max(0, g.amount);
+          return sum;
+        })
+      );
+    }
+    return out;
+  }, [sections, annualInflation, clear]);
 
   /* ---------------------------------------------------- מה השתנה מהמשכנתא */
   // On a תמהיל אופטימלי tab every row says where it stands against the
@@ -757,7 +832,7 @@ export default function Ledger({
   /** Add a row from the bottom, so a long list never sends you back up. */
   const addRow = (
     <tr className="lgr-addrow">
-      <td colSpan={14}>
+      <td colSpan={COLS}>
         <div className="lgr-addrow-in">
           {addBtns()}
           <span className="lgr-addrow-hint">הוספת שורה ריקה לתמהיל</span>
@@ -1005,7 +1080,7 @@ export default function Ledger({
               <input
                 className="lgr-cell lgr-num-in"
                 inputMode="numeric"
-                placeholder="0"
+                placeholder={ph("0")}
                 aria-label="גובה התמהיל"
                 value={target ? Number(target).toLocaleString("he-IL") : ""}
                 onFocus={(e) => e.currentTarget.select()}
@@ -1165,7 +1240,11 @@ export default function Ledger({
                   lets these widths hold at 1280px with room over the measurement
                   — which this font stack needs, because Hebrew paints wider than
                   it measures (CLAUDE.md §8). */}
-              {(isBase
+              {(clear
+                ? isBase
+                  ? [6.75, 6.5, 7.75, 11.5, 4.75, 5.75, 6.25, 8.75, 4.75, 4, 4.75, 8, 7, 5.5, 5, 3].map((w) => `${w}%`)
+                  : [6.75, 7.5, 8, 10, 4.75, 6, 6.25, 8.75, 4.75, 4, 4.75, 8, 7, 5.5, 5, 3].map((w) => `${w}%`)
+                : isBase
                 ? [
                     "8.5%", // סוג — the family chip, with headroom over "משכנתא"
                     "7.5%", // מטרה — "כל מטרה" measures 41px and paints wider
@@ -1276,6 +1355,18 @@ export default function Ledger({
                 {/* the unit lives in the header, so it is stated once instead of
                     once per row — and the figures below keep a clean right edge */}
                 <th>החזר חודשי</th>
+                {clear && (
+                  <>
+                    <th title="שיעור התשואה הפנימי של לוח התשלומים, שנתי אפקטיבי">שת״פ</th>
+                    <th title="סך כל התשלומים לכל שקל של יתרה">
+                      <span className="lgr-th-2">
+                        החזר
+                        <br />
+                        לשקל
+                      </span>
+                    </th>
+                  </>
+                )}
                 <th />
               </tr>
             </thead>
@@ -1303,10 +1394,10 @@ export default function Ledger({
                       <>
                         {addRow}
                         <tr className="lgr-sec-gap" aria-hidden>
-                          <td colSpan={14} />
+                          <td colSpan={COLS} />
                         </tr>
                         <tr className="lgr-surety-head">
-                          <td colSpan={14}>
+                          <td colSpan={COLS}>
                             <div className="lgr-surety-head-in">
                               <ShieldWarning size={14} weight="fill" />
                               <span className="lgr-surety-head-t">ערבויות</span>
@@ -1315,7 +1406,7 @@ export default function Ledger({
                         </tr>
                       </>
                     )}
-                    {g.rows.map((loan) => {
+                    {g.rows.map((loan, ri) => {
                       // THE FAMILY IS THE ROW'S, NOT THE SECTION'S. The guarantee
                       // section holds both families at once — a guaranteed
                       // mortgage is still a mortgage, and its chip, its spine and
@@ -1397,6 +1488,8 @@ export default function Ledger({
                         </span>
                       );
 
+                      const ppRun = purposeRun(g.rows, ri);
+
                       return (
                         <motion.tr
                           key={loan.id}
@@ -1465,7 +1558,7 @@ export default function Ledger({
                               the import classified from, and it stays on the
                               cell's tooltip as "מהמסמך: …" so a reader can
                               check the classification against the letter. */}
-                          <td>
+                          <td className="lgr-purpose-cell" data-pp={ppRun?.pp} data-pp-run={ppRun?.run}>
                             <div
                               className="lgr-well"
                               data-dirty={dirty.has("purpose") || undefined} data-moved={moved.has("purpose") || undefined}
@@ -1623,7 +1716,7 @@ export default function Ledger({
                                     <input
                                       className="lgr-cell lgr-num-in font-bold"
                                       value={principalOf(loan) ? principalOf(loan).toLocaleString("he-IL") : ""}
-                                      placeholder="0"
+                                      placeholder={ph("0")}
                                       aria-label="יתרת קרן"
                                       inputMode="numeric"
                                       onFocus={(e) => e.currentTarget.select()}
@@ -1632,7 +1725,7 @@ export default function Ledger({
                                     <input
                                       className="lgr-cell lgr-num-in"
                                       value={indexationOf(loan) ? indexationOf(loan).toLocaleString("he-IL") : ""}
-                                      placeholder="0"
+                                      placeholder={ph("0")}
                                       aria-label="הצמדת קרן"
                                       inputMode="numeric"
                                       onFocus={(e) => e.currentTarget.select()}
@@ -1662,7 +1755,7 @@ export default function Ledger({
                                   <input
                                     className="lgr-cell lgr-num-in lgr-fee-in"
                                     value={feeOf(loan) ? feeOf(loan).toLocaleString("he-IL") : ""}
-                                    placeholder="0"
+                                    placeholder={ph("0")}
                                     aria-label="הפרשי היוון — עמלת פרעון מוקדם"
                                     inputMode="numeric"
                                     onFocus={(e) => e.currentTarget.select()}
@@ -1679,7 +1772,7 @@ export default function Ledger({
                               <input
                                 className="lgr-cell lgr-num-in font-bold"
                                 value={amount ? amount.toLocaleString("he-IL") : ""}
-                                placeholder="0"
+                                placeholder={ph("0")}
                                 aria-label="סכום"
                                 inputMode="numeric"
                                 onFocus={(e) => e.currentTarget.select()}
@@ -1703,7 +1796,7 @@ export default function Ledger({
                                   type="number"
                                   step="0.1"
                                   min="0"
-                                  placeholder="0.0"
+                                  placeholder={ph("0.0")}
                                   aria-label="אחוז מגובה התמהיל"
                                   title="אחוז מגובה התמהיל — הקלדה כאן קובעת את הסכום"
                                   value={
@@ -1904,7 +1997,7 @@ export default function Ledger({
                                       : undefined
                                 }
                                 value={loan.rate || ""}
-                                placeholder="0.00"
+                                placeholder={ph("0.00")}
                                 onFocus={(e) => e.currentTarget.select()}
                                 onChange={(e) => {
                                   if (rateAuto(loan)) return;
@@ -1936,7 +2029,7 @@ export default function Ledger({
                                 min={0}
                                 step={1}
                                 aria-label="תדירות שינוי הריבית, בחודשים"
-                                placeholder="0"
+                                placeholder={ph("0")}
                                 value={loan.anchor_interval ?? ""}
                                 onFocus={(e) => e.currentTarget.select()}
                                 onChange={(e) => setFreq(loan.id, e.target.value)}
@@ -1955,7 +2048,7 @@ export default function Ledger({
                                 aria-label="מספר חודשים"
                                 data-state={noTerm ? "err" : undefined}
                                 value={months || ""}
-                                placeholder="0"
+                                placeholder={ph("0")}
                                 onFocus={(e) => e.currentTarget.select()}
                                 onChange={(e) => setTerm(loan.id, Number(e.target.value))}
                               />
@@ -2009,8 +2102,19 @@ export default function Ledger({
                             </div>
                           </td>
 
+                          {clear && <ReadoutCells loan={loan} res={res} grant={isGrant(loan)} />}
+
                           {/* --- actions --- */}
                           <td>
+                            {clear ? (
+                              <div className="flex items-center justify-center">
+                                <RowRadial
+                                  onSettings={(rect) => setSheet({ id: loan.id, rect })}
+                                  onSchedule={() => onSchedule(loan)}
+                                  onDelete={() => remove(loan.id)}
+                                />
+                              </div>
+                            ) : (
                             <div className="flex items-center justify-end gap-0.5 pe-0.5">
                               <Btn
                                 className="lgr-act lgr-tip"
@@ -2047,6 +2151,7 @@ export default function Ledger({
                                 <Trash size={14} weight={armed === loan.id ? "fill" : "regular"} />
                               </Btn>
                             </div>
+                            )}
                           </td>
                         </motion.tr>
                       );
@@ -2065,6 +2170,43 @@ export default function Ledger({
                         widths could never land on the same pixel as the rows
                         above them, and a ledger whose three levels of total
                         each hang at a different offset is unreadable. */}
+                    {(purposeSums.get(g.key) ?? []).map((p, i, all) => (
+                      <tr
+                        key={`pp-${p.id}`}
+                        className="lgr-purpose-sum"
+                        data-pp={p.fam}
+                        data-refi={p.refi || undefined}
+                        data-first={i === 0 || undefined}
+                        data-last={i === all.length - 1 || undefined}
+                        style={{ "--pp-from": `${(p.from * 100).toFixed(3)}%`, "--pp-w": `${(p.share * 100).toFixed(3)}%` } as React.CSSProperties}
+                      >
+                        <td colSpan={3}>
+                          <span className="lgr-pp-label">
+                            <i className="lgr-pp-mark" aria-hidden />
+                            <span className="lgr-pp-name">{p.label}</span>
+                            <span className="lgr-pp-count" title={p.count === 1 ? "מסלול אחד" : `${p.count} מסלולים`}>
+                              {p.count}
+                            </span>
+                          </span>
+                        </td>
+                        <td>
+                          <Money value={p.amount} className="lgr-purpose-sum-fig" />
+                        </td>
+                        <td>
+                          <span className="lgr-pct-ro lgr-purpose-sum-pct">{denom ? `${Math.round((p.amount / denom) * 100)}%` : ""}</span>
+                        </td>
+                        <td colSpan={7}>
+                          <span className="lgr-pp-rail" aria-hidden>
+                            <i />
+                          </span>
+                        </td>
+                        <td>
+                          <Money value={p.monthly} className="lgr-purpose-sum-fig" />
+                        </td>
+                        {clear && <ReadoutTotals r={p} className="lgr-purpose-sum-fig" />}
+                        <td />
+                      </tr>
+                    ))}
                     <tr
                       className="lgr-groupbar"
                       data-surety={isSuretySection || undefined}
@@ -2122,11 +2264,12 @@ export default function Ledger({
                           style={{ color: isSuretySection ? "var(--lgr-2)" : FAMILY[g.key as DebtGroup].text }}
                         />
                       </td>
+                      {clear && <ReadoutTotals r={g} className="lgr-groupbar-sum" />}
                       <td />
                     </tr>
                     {isSuretySection && (
                       <tr className="lgr-sec-gap" aria-hidden>
-                        <td colSpan={14} />
+                        <td colSpan={COLS} />
                       </tr>
                     )}
                   </Fragment>
@@ -2148,7 +2291,7 @@ export default function Ledger({
               {closed.length > 0 && (
                 <>
                   <tr className="lgr-sec-gap" aria-hidden>
-                    <td colSpan={14} />
+                    <td colSpan={COLS} />
                   </tr>
                   <tr className="lgr-gone-head">
                     <td colSpan={3}>
@@ -2173,6 +2316,7 @@ export default function Ledger({
                         title="ההחזר החודשי שיורד מהמשכנתא הנוכחית"
                       />
                     </td>
+                    {clear && <td colSpan={2} />}
                     <td />
                   </tr>
                   {closed.map(({ loan: l, monthly }) => {
@@ -2218,6 +2362,7 @@ export default function Ledger({
                         <td>
                           <Money value={monthly} className="lgr-gone-fig" />
                         </td>
+                        {clear && <td colSpan={2} />}
                         <td />
                       </tr>
                     );
@@ -2297,6 +2442,7 @@ export default function Ledger({
                 <td>
                   <Money value={grand.monthly} className="lgr-total-fig" hot />
                 </td>
+                {clear && <ReadoutTotals r={grand} className="lgr-total-fig" />}
                 <td />
               </tr>
             </tfoot>
@@ -2320,3 +2466,72 @@ export default function Ledger({
     </section>
   );
 }
+
+/* ---------------------------------------------------- the clear sheet's read-outs */
+
+/**
+ * שת"פ and החזר לשקל for a set of rows, measured off the same
+ * schedules the board prices (priceLoan), so they agree with the row sheet's
+ * שת"פ and the read-out's החזר לשקל. A מענק מותנה is not repaid and stays out
+ * of all three, exactly as perShekel leaves it out. The mix's שת"פ is the IRR
+ * of the rows' payment streams added month by month against their balances.
+ */
+const NO_READOUTS = { irr: null as number | null, perShekel: null as number | null };
+
+function readoutsOf(rows: ImportedLoan[], annualInflation: Assume) {
+  let paid = 0;
+  let principal = 0;
+  const stream: number[] = [];
+  for (const l of rows) {
+    if (isGrant(l)) continue;
+    const res = priceLoan(l, annualInflation);
+    const sched = res.schedule ?? [];
+    if (res.totalPaid > 0) {
+      paid += res.totalPaid;
+      principal += Math.round(Number(l.amount) || 0);
+      sched.forEach((m, i) => (stream[i] = (stream[i] ?? 0) + m.payment));
+    }
+  }
+  const flows = Array.from(stream, (v) => v ?? 0);
+  return {
+    irr: principal > 0 ? annualIRR(principal, flows) : null,
+    perShekel: principal > 0 ? paid / principal : null,
+  };
+}
+
+const pctTxt = (v: number | null) => (v === null || !Number.isFinite(v) ? "—" : `${v.toFixed(2)}%`);
+const ratioTxt = (v: number | null) => (v === null || !Number.isFinite(v) || v <= 0 ? "—" : v.toFixed(2));
+
+function ReadoutCells({ loan, res, grant }: { loan: ImportedLoan; res: ReturnType<typeof priceLoan>; grant: boolean }) {
+  const amount = Number(loan.amount) || 0;
+  const ry = grant || !amount ? null : rowYield(amount, res, 0);
+  const ratio = grant || !amount || !(res.totalPaid > 0) ? null : res.totalPaid / amount;
+  return (
+    <>
+      <td>
+        <span className="lgr-ro lgr-ro-num" title="שת״פ: שנתי אפקטיבי">
+          {pctTxt(ry?.irr ?? null)}
+        </span>
+      </td>
+      <td>
+        <span className="lgr-ro lgr-ro-num" title="סך התשלומים לכל שקל של יתרה">
+          {ratioTxt(ratio)}
+        </span>
+      </td>
+    </>
+  );
+}
+
+function ReadoutTotals({ r, className }: { r: { irr: number | null; perShekel: number | null }; className: string }) {
+  return (
+    <>
+      <td>
+        <span className={`${className} lgr-ro-num`}>{r.irr === null ? "" : pctTxt(r.irr)}</span>
+      </td>
+      <td>
+        <span className={`${className} lgr-ro-num`}>{r.perShekel === null ? "" : ratioTxt(r.perShekel)}</span>
+      </td>
+    </>
+  );
+}
+

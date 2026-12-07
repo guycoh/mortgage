@@ -25,7 +25,9 @@ import {
   HandCoins,
   Plus,
   CircleNotch,
+  FilePdf,
   IdentificationCard,
+  Paperclip,
   UploadSimple,
   WarningCircle,
   X,
@@ -38,6 +40,8 @@ import { bankStatementToLoans } from "@/lib/bank-parser/to-loans";
 import { track } from "../lib/track.client";
 import { FAMILY, importReportToLoans, type ImportedLoan, type ImportSummary } from "../lib/credit";
 import Btn from "./Btn";
+import { BankIcon } from "./bankIcons";
+import { docEntries, docsLine, householdNames, lendersLine, reportDates } from "../lib/docs";
 import ResetKey from "./ResetKey";
 import { settle, snap } from "../lib/transitions";
 
@@ -128,6 +132,8 @@ export default function Bay({
   onImport,
   onClear,
   readings,
+  shelf = false,
+  onOpen,
 }: {
   mixId: string;
   /** Reports already folded into this mix, oldest first. */
@@ -142,6 +148,14 @@ export default function Bay({
    * read; the mix strip below has its own three buttons about the mix.
    */
   readings?: React.ReactNode;
+  /**
+   * Several documents read as one household: the people once, then a shelf
+   * with a cell per תיק / report (/aa107test). Off, each document keeps its
+   * own name block, as the other boards have it.
+   */
+  shelf?: boolean;
+  /** Open the original of document `i` (index into `reports`). */
+  onOpen?: (i: number) => void;
 }) {
   const [drag, setDrag] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -421,6 +435,12 @@ export default function Bay({
       { mortgage: 0, loan: 0 }
     );
     const shared = onBoard.filter((l) => l.is_shared).length;
+    const grouped = shelf && reports.length > 1;
+    const names = grouped ? householdNames(reports) : [];
+    const lenders = grouped ? lendersLine(reports) : "";
+    const dates = grouped ? reportDates(reports) : [];
+    const guaranteedAll = grouped ? reports.reduce((n, r) => n + r.guaranteed, 0) : 0;
+    const entries = grouped ? docEntries(reports) : [];
 
     return (
       <motion.div
@@ -437,33 +457,51 @@ export default function Bay({
             <CheckCircle size={19} weight="fill" />
           </span>
 
-          {reports.map((r, i) => (
-            <div
-              key={`${r.clientId}-${i}`}
-              className="min-w-0 ps-4"
-              style={{ borderInlineStart: i ? "1px solid var(--line)" : undefined }}
-            >
-              <div className="flex items-center gap-2">
-                <span className="lgr-display text-[16px]">{r.clientName || "דוח ללא שם"}</span>
-                {r.clientId && (
-                  <span className="lgr-chip !h-[21px] !px-2 !text-[10.5px]" style={{ color: "var(--lgr-3)" }}>
-                    <IdentificationCard size={11} />
-                    <span className="lgr-fig">{r.clientId}</span>
-                  </span>
+          {grouped ? (
+            /* ONE HOUSEHOLD, NAMED ONCE. Three letters of one couple used to
+               print the couple three times, each over a file name truncated
+               right where the three names differ. The people go here; which
+               document is which goes to the shelf below. */
+            <div className="min-w-0">
+              <div className="lgr-display text-[16px]">{names.length ? names.join(", ") : "מסמכים ללא שם"}</div>
+              <div className="lgr-who-meta">
+                <span>{docsLine(reports)}</span>
+                {lenders && <span>{lenders}</span>}
+                {dates.length > 0 && (
+                  <span>{dates.length === 1 ? `דוח מ־${dates[0]}` : `דוחות מ־${dates[0]} עד ${dates[dates.length - 1]}`}</span>
                 )}
-              </div>
-              <div
-                className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11px]"
-                style={{ color: "var(--lgr-3)" }}
-              >
-                <span className="truncate" style={{ maxWidth: 190 }} title={r.fileName}>
-                  {r.fileName}
-                </span>
-                {r.reportDate && <span>· דוח מ־{r.reportDate}</span>}
-                {r.guaranteed > 0 && <span title="חובות שהלקוח ערב להם">· {r.guaranteed} בערבות</span>}
+                {guaranteedAll > 0 && <span title="חובות שהלקוחות ערבים להם">{guaranteedAll} בערבות</span>}
               </div>
             </div>
-          ))}
+          ) : (
+            reports.map((r, i) => (
+              <div
+                key={`${r.clientId}-${i}`}
+                className="min-w-0 ps-4"
+                style={{ borderInlineStart: i ? "1px solid var(--line)" : undefined }}
+              >
+                <div className="flex items-center gap-2">
+                  <span className="lgr-display text-[16px]">{r.clientName || "דוח ללא שם"}</span>
+                  {r.clientId && (
+                    <span className="lgr-chip !h-[21px] !px-2 !text-[10.5px]" style={{ color: "var(--lgr-3)" }}>
+                      <IdentificationCard size={11} />
+                      <span className="lgr-fig">{r.clientId}</span>
+                    </span>
+                  )}
+                </div>
+                <div
+                  className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11px]"
+                  style={{ color: "var(--lgr-3)" }}
+                >
+                  <span className="truncate" style={{ maxWidth: 190 }} title={r.fileName}>
+                    {r.fileName}
+                  </span>
+                  {r.reportDate && <span>· דוח מ־{r.reportDate}</span>}
+                  {r.guaranteed > 0 && <span title="חובות שהלקוח ערב להם">· {r.guaranteed} בערבות</span>}
+                </div>
+              </div>
+            ))
+          )}
 
           {/* WHAT CAME OUT, in the two family colours — the same violet and
               copper the rows below now carry, so the receipt and the grid
@@ -538,6 +576,58 @@ export default function Bay({
             <ResetKey onClick={onClear} />
           </div>
         </div>
+
+        {grouped && (
+          /* THE SHELF. A cell per תיק (a bank letter) or per person (a credit
+             report): the lender's mark, the number the bank knows it by, what
+             it was for and how many tracks it holds. A letter the bank sent in
+             parts says how many files it was put back together from. Each cell
+             opens its own original, so "which one is (2)?" is one click. */
+          <div className="lgr-shelf" aria-label="המסמכים שנטענו">
+            {entries.map((e, i) => {
+              const canOpen = !!onOpen && !!reports[e.doc]?.file;
+              const files = e.fileName.split(" + ");
+              return (
+                <motion.button
+                  key={`${e.doc}-${e.title}-${i}`}
+                  type="button"
+                  className="lgr-shelf-doc"
+                  disabled={!canOpen}
+                  onClick={() => canOpen && onOpen!(e.doc)}
+                  aria-label={`${e.title}, ${e.detail.join(", ")}${canOpen ? ". פתיחת המסמך המקורי" : ""}`}
+                  title={files.join("\n")}
+                  initial={{ opacity: 0, y: 4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ ...settle, delay: 0.08 + Math.min(i, 10) * 0.03 }}
+                >
+                  <span className="lgr-shelf-mark" data-kind={e.kind} aria-hidden>
+                    {e.kind === "bank" ? (
+                      <BankIcon source={e.lender} size={26} />
+                    ) : (
+                      <IdentificationCard size={15} weight="bold" />
+                    )}
+                  </span>
+                  <span className="lgr-shelf-text">
+                    <span className="lgr-shelf-head">
+                      {/* The number is the identity: it never shrinks. */}
+                      <span className="lgr-shelf-title">{e.title}</span>
+                      {e.parts > 1 && (
+                        <span className="lgr-shelf-parts" title={`הורכב מ־${e.parts} קבצים`}>
+                          <Paperclip size={10} weight="bold" />
+                          {e.parts} קבצים
+                        </span>
+                      )}
+                    </span>
+                    <span className="lgr-shelf-detail">
+                      {[...e.detail, ...(dates.length > 1 && e.date ? [e.date] : [])].join(" · ")}
+                    </span>
+                  </span>
+                  {canOpen && <FilePdf className="lgr-shelf-open" size={15} weight="fill" aria-hidden />}
+                </motion.button>
+              );
+            })}
+          </div>
+        )}
 
         {error && (
           <div

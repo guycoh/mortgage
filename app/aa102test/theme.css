@@ -110,6 +110,14 @@
   --loan-tint-2: #f9e5d7;
   --loan-line: #f5d5c0;
 
+  /* what the money is for — the per-purpose summary under a mix. Clear of
+     every track hue (TRACK_HEX) and of the loan's orange: housing keeps the
+     mortgage's violet, renovation is brick, all-purpose slate. */
+  --pp-housing: var(--primary);
+  --pp-renovation: #b0502c;
+  --pp-any: #586a86;
+  --pp-other: #858b96;
+
   /* THE FIVE TRACKS — five distinct hues, deliberately not a ramp.
      A track is a category, not a magnitude, and five steps of one violet ask
      the eye to rank them by lightness at 8px, which is the comparison it is
@@ -1788,6 +1796,75 @@ html:has(.lgr-root) {
 /* tfoot pads 6px, so 8px more lands the digits on the column's 14px inset */
 .lgr-total-fig { padding-inline: 8px; font-size: 17px; font-weight: 600; color: var(--ink); letter-spacing: -0.025em; }
 .lgr-total-fig[data-hot="true"] { color: var(--primary); }
+
+/* THE SECTION BY PURPOSE — מחזור לדיור / מחזור לשיפוץ and what stays, said
+   just above the section's subtotal when it keeps renovation money apart, so
+   the subtotal closes them the way it closes the rows. Each line is its
+   purpose's colour: a mark (solid = refinanced in this mix, a ring = stays as
+   it is), a 3px edge where the rows carry their spine, and a share bar in the
+   span the figures leave empty. The bars tile the section start edge to end,
+   so the lines read as one split of it. A level under the subtotal: a step
+   quieter than the bar, a step louder than a row. */
+.lgr-purpose-sum { --pp: var(--pp-other); }
+.lgr-purpose-sum[data-pp="housing"] { --pp: var(--pp-housing); }
+.lgr-purpose-sum[data-pp="renovation"] { --pp: var(--pp-renovation); }
+.lgr-purpose-sum[data-pp="any"] { --pp: var(--pp-any); }
+.lgr-root .lgr-table tr.lgr-purpose-sum > td { padding-block: 7px; border-bottom: 1px solid var(--line); background: #fff; }
+.lgr-root .lgr-table tr.lgr-purpose-sum[data-last] > td { border-bottom: 0; }
+.lgr-root .lgr-table tr.lgr-purpose-sum[data-first] > td { border-top: 1px solid var(--line-2); padding-top: 9px; }
+.lgr-root .lgr-table tr.lgr-purpose-sum[data-last] > td { padding-bottom: 9px; }
+.lgr-root .lgr-table tr.lgr-purpose-sum > td:first-child {
+  background: linear-gradient(to left, color-mix(in oklab, var(--pp) 9%, #fff), #fff 92%);
+  box-shadow: inset -3px 0 0 var(--pp);
+}
+.lgr-root .lgr-table tr.lgr-purpose-sum:not([data-refi]) > td:first-child {
+  background: #fff;
+  box-shadow: inset -3px 0 0 color-mix(in oklab, var(--pp) 40%, #fff);
+}
+.lgr-pp-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding-inline-start: 14px;
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  color: color-mix(in oklab, var(--pp) 72%, #15171c);
+  white-space: nowrap;
+}
+.lgr-pp-mark { flex: none; width: 9px; height: 9px; border-radius: 3px; background: var(--pp); }
+.lgr-purpose-sum:not([data-refi]) .lgr-pp-mark { background: #fff; box-shadow: inset 0 0 0 2px var(--pp); }
+.lgr-pp-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding-inline: 5px;
+  border-radius: 9px;
+  font-family: var(--num);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  font-weight: 650;
+  color: color-mix(in oklab, var(--pp) 80%, #15171c);
+  background: color-mix(in oklab, var(--pp) 11%, #fff);
+}
+.lgr-purpose-sum-fig { padding-inline: 8px; font-family: var(--num); font-variant-numeric: tabular-nums lining-nums; font-size: 14px; font-weight: 600; letter-spacing: -0.015em; color: var(--ink); }
+.lgr-purpose-sum-pct { font-weight: 600; color: color-mix(in oklab, var(--pp) 62%, #6b7080); }
+.lgr-pp-rail { position: relative; display: block; height: 8px; margin-inline: 14px; border-radius: 4px; background: #f0f1f5; overflow: hidden; }
+.lgr-pp-rail > i {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: var(--pp-from);
+  width: var(--pp-w);
+  border-radius: 4px;
+  background: linear-gradient(to left, var(--pp), color-mix(in oklab, var(--pp) 82%, #fff));
+  transform-origin: left center;
+  animation: lgr-pp-grow 640ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.lgr-purpose-sum:not([data-refi]) .lgr-pp-rail > i { background: color-mix(in oklab, var(--pp) 34%, #fff); }
+@keyframes lgr-pp-grow { from { transform: scaleX(0); } }
+[dir="rtl"] .lgr-pp-rail > i { transform-origin: right center; }
+@media (prefers-reduced-motion: reduce) { .lgr-pp-rail > i { animation: none; } }
 
 /* THE ACCENT — family identity drawn on the row's start edge, which in this
    RTL sheet is its right edge. 4px at rest, 6px on approach.

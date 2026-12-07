@@ -96,7 +96,10 @@ export function parseBankStatement(pages: RawPage[]): BankStatement {
  * and the date come from the first that states them, since a blank in one
  * document should not erase a value the other printed.
  */
-function joinStatements(parts: BankStatement[]): BankStatement {
+function joinStatements(
+  parts: BankStatement[],
+  note = (n: number) => `הקובץ מכיל ${n} הלוואות נפרדות — כולן נקראו.`
+): BankStatement {
   const { kept: live, reprints } = dropReprints(parts.filter((p) => p.tranches.length));
   if (live.length <= 1) {
     const only = live[0] ?? parts[0];
@@ -121,8 +124,9 @@ function joinStatements(parts: BankStatement[]): BankStatement {
       monthly: live.reduce((s, p) => s + p.totals.monthly, 0),
       breakFee: live.reduce((s, p) => s + p.totals.breakFee, 0),
     },
+    bankLabel: [...new Set(live.map((p) => p.bankLabel).filter(Boolean))].join(" ו"),
     warnings: [
-      `הקובץ מכיל ${live.length} הלוואות נפרדות — כולן נקראו.`,
+      note(live.length),
       ...(reprints ? [REPRINT_NOTE] : []),
       ...live.flatMap((p) => p.warnings),
     ],
@@ -144,6 +148,22 @@ function byLeumiLoan(pages: RawPage[], dataPages: number[]): number[][] {
     else groups.push({ loan, pages: [n] });
   }
   return groups.length ? groups.map((g) => g.pages) : [dataPages];
+}
+
+/**
+ * The letters of one household read as one mortgage.
+ *
+ * Mizrahi sends a letter per תיק, so a household with three תיקים arrives as
+ * three PDFs. The board already holds every row; the readings (the client
+ * summary, the mortgage analysis, the cost map) read a statement, and they used
+ * to take the first letter alone, so two of the three תיקים were missing from
+ * every reading. Joined the way one PDF holding three תיקים is joined.
+ */
+export function joinLetters(parts: BankStatement[]): BankStatement | null {
+  if (!parts.length) return null;
+  return parts.length === 1
+    ? parts[0]
+    : joinStatements(parts, (n) => `נקראו ${n} תדפיסים נפרדים כמשכנתא אחת.`);
 }
 
 const REPRINT_NOTE ="אותה הלוואה מופיעה בקובץ יותר מפעם אחת — נקראה פעם אחת בלבד.";

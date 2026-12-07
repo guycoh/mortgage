@@ -1,13 +1,14 @@
 // מטרת ההלוואה — the board's one vocabulary for what the money was for.
 //
 // The list is the trade's own (it is the list SmartNPV offers, in its order),
-// so an advisor moving between tools meets the same eleven words. Every
+// so an advisor moving between tools meets the same words (plus one of the
+// office's own, מחזור לשיפוץ, 2026-12-07). Every
 // document says it differently — Mizrahi "רכישת דירה יד שניה", Hapoalim
 // "הלוואה לדיור לרכישה", Leumi "לווה פרטי-מגורים", the credit report's five
 // coarse values in 201-017 — and the parsers already boil that down to a
 // PurposeKind (lib/bank-parser/purpose.ts). This module is the last step: that
 // kind, plus the raw wording where the kind is not fine enough, onto one of
-// the eleven. The raw wording is still kept on the row (source_purpose) — it is
+// the list. The raw wording is still kept on the row (source_purpose) — it is
 // what the lender said and it rides on the cell's tooltip.
 
 import type { PurposeKind } from "@/lib/bank-parser/purpose";
@@ -20,6 +21,7 @@ export type PurposeId =
   | "bridge" // גישור
   | "dowry" // נדוניה
   | "refi_housing" // מחזור לדיור
+  | "refi_renovation" // מחזור לשיפוץ — not on SmartNPV's list; the optimizer keeps renovation money apart
   | "refi_any" // מחזור כל מטרה
   | "business" // עסקית
   | "unknown" // לא זוהה
@@ -33,6 +35,7 @@ export const PURPOSES: { id: PurposeId; label: string }[] = [
   { id: "bridge", label: "גישור" },
   { id: "dowry", label: "נדוניה" },
   { id: "refi_housing", label: "מחזור לדיור" },
+  { id: "refi_renovation", label: "מחזור לשיפוץ" },
   { id: "refi_any", label: "מחזור כל מטרה" },
   { id: "business", label: "עסקית" },
   { id: "unknown", label: "לא זוהה" },
@@ -83,7 +86,7 @@ export function purposeFrom(
     // Only a lien named for something else counts.
     if (/שעבוד|שיעבוד/.test(hay.replace(/בשי?עבודדירתמגורים/g, ""))) return "existing_lien";
     // Mizrahi "מיחזור בבנק-לא לדיור" is a refinance of all-purpose money.
-    if (/מיחזור|מחזור/.test(hay)) return /כלמטרה|לאלדיור/.test(hay) ? "refi_any" : "refi_housing";
+    if (/מיחזור|מחזור/.test(hay)) return /כלמטרה|לאלדיור/.test(hay) ? "refi_any" : /שיפוץ|שיפוצים/.test(hay) ? "refi_renovation" : "refi_housing";
   }
   switch (kind) {
     case "purchase":
@@ -119,3 +122,29 @@ export function purposeFrom(
 /** The purpose a hand-added row starts with: a mortgage is for the home. */
 export const defaultPurpose = (group: "mortgage" | "loan"): PurposeId =>
   group === "loan" ? "any" : "housing";
+
+/**
+ * The colour family a purpose is drawn in where purposes are told apart at a
+ * glance (the per-purpose summary under a mix): housing in the mortgage's
+ * violet, renovation in brick, all-purpose in slate, the rest neutral.
+ */
+export type PurposeFamily = "housing" | "renovation" | "any" | "other";
+export function purposeFamily(id: string | null | undefined): PurposeFamily {
+  switch (id) {
+    case "housing":
+    case "refi_housing":
+    case "purchase_group":
+    case "existing_lien":
+      return "housing";
+    case "renovation":
+    case "refi_renovation":
+      return "renovation";
+    case "any":
+    case "refi_any":
+      return "any";
+    default:
+      return "other";
+  }
+}
+/** A מחזור purpose: money a mix refinances, drawn solid; any other is drawn as a ring. */
+export const isRefiPurpose = (id: string | null | undefined) => typeof id === "string" && id.startsWith("refi_");

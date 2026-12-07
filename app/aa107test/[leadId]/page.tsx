@@ -6,6 +6,7 @@ import { createClient } from "@supabase/supabase-js";
 import Simulator from "@/app/aa102test/Simulator";
 import { parseTool } from "@/app/aa102test/lib/tools";
 import "../../aa105test/board.css";
+import "../ledger.css";
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,

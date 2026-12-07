@@ -1,0 +1,769 @@
+/* ============================================================================
+   /aa107test — THE CLEAR SHEET.
+
+   Loaded only by the /aa107test routes, and every rule is scoped to the root's
+   data-sheet="clear" (set by Simulator when the route asks for autoMix), so
+   /aa105test and /aa102test keep the round-3 "quiet sheet" exactly as it is.
+
+   Owner, 2026-12-05, after four looks: the quiet sheet's GREY WELLS were the
+   right idea ("it was nicer this way… grey cells but better contrast and
+   overall visually clearer"). Printing values bare hid that they can be typed,
+   outlining them made a grid of boxes, white tiles on a grey band inverted the
+   page. So this sheet keeps the well and fixes what made it murky:
+
+   1. A WELL YOU CAN SEE. #f4f4f7 on white was 1.08:1, a box you had to look
+      for. The well is now a clear grey (#eceef2) with a hair of inner shade at
+      its top, so it reads as a recess in the paper: "write here".
+   2. ONE WELL PER VALUE, NOTHING ELSE GREY. Selects are words with a chevron
+      (a well appears when you reach for them); the outputs (החזר חודשי, שת"פ,
+      החזר לשקל) have no well at all, on their own violet lane.
+      Grey therefore means exactly one thing on this sheet.
+   3. NONE IS A DASH. An empty field says "—" (Ledger's `clear` prop), never the
+      shape of a zero.
+   4. THE WELL ANSWERS. Row hover deepens every well in the row a step, the
+      well under the pointer another step, focus turns it white with the violet
+      ring, and the column lights in the header (the crosshair).
+   ========================================================================== */
+
+.lgr-root[data-sheet="clear"][data-v="v105"] {
+  /* Wider than the other boards: sixteen columns, and the owner asked for
+     the screen's edges (2026-12-05). */
+  --v5-col: 1880px;
+
+  --cs-well: #eceef2;
+  --cs-well-row: #e5e7ec;
+  --cs-well-hot: #dcdfe6;
+  --cs-well-shade: inset 0 1px 0 rgba(20, 22, 32, 0.05);
+  --cs-row: #e4e5ea;
+  --cs-hair: #ebecf0;
+  --cs-rule: #d6d8df;
+  --cs-hover: #fafafc;
+  --cs-ink-2: #2b2e36;
+  --cs-lane: color-mix(in oklab, var(--primary) 4%, #fff);
+  --cs-lane-hover: color-mix(in oklab, var(--primary) 7%, #fff);
+  --cs-col: color-mix(in oklab, var(--primary) 4%, transparent);
+}
+/* the page's own gutter, narrowed with it */
+.lgr-root[data-sheet="clear"][data-v="v105"] > .max-w-\[1300px\] { padding-inline: 20px; }
+
+/* ------------------------------------------------------------- the head */
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table thead th {
+  padding-block: 12px 10px;
+  vertical-align: bottom;
+  background: #fafafc;
+  border-bottom: 1px solid var(--cs-rule);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: #3a3d46;
+  transition: color 160ms var(--ease), background-size 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  /* the focus underline (the crosshair, below), drawn as an image so it never
+     fights the column rules */
+  background-image: linear-gradient(var(--primary), var(--primary));
+  background-size: 0% 2px;
+  background-position: right bottom;
+  background-repeat: no-repeat;
+}
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table thead th:not(:last-child) { box-shadow: inset -1px 0 0 var(--cs-hair); }
+
+/* ----------------------------------------------------- column families */
+/* Children 4, 6, 11 and 13 open the money, the price, the term and the
+   outputs: a firmer rule on the start (right) edge, drawn as an inset shadow
+   so no measured column loses a pixel. */
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table thead th:is(:nth-child(4), :nth-child(6), :nth-child(11), :nth-child(13)),
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-row > td:is(:nth-child(4), :nth-child(6), :nth-child(11), :nth-child(13)) {
+  box-shadow: inset -1px 0 0 var(--cs-rule);
+}
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-groupbar > td:is(:nth-child(2), :nth-child(4), :nth-child(5)),
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table tfoot td:is(:nth-child(2), :nth-child(4), :nth-child(5)) {
+  box-shadow: inset -1px 0 0 var(--cs-rule);
+}
+
+/* ------------------------------------------------------------- the rows */
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table td { padding-block: 6px; border-bottom-color: var(--cs-row); }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-row > td { transition: background-color 160ms var(--ease); }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-row:hover > td { background: var(--cs-hover); }
+
+/* NEW MONEY, FINDABLE: on a תמהיל אופטימלי tab the tranches the mix adds sit
+   on the faintest violet, so the eye finds them before what the mix keeps. */
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-row[data-prov="new"]:not(:hover):not(:focus-within) > td:not(:is(:nth-child(13), :nth-child(14), :nth-child(15))) {
+  background: color-mix(in oklab, var(--primary) 3.5%, #fff);
+}
+
+/* ---------------------------------------------------------------- wells */
+/* Same selector chain as board.css's quiet field plus the sheet attribute, so
+   it wins on specificity, not on load order. */
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-well:not([data-auto]):not([data-mismatch]):not([data-flash]) .lgr-cell:not(.lgr-sel-btn):not([data-state]) {
+  border-color: transparent;
+  background: var(--cs-well);
+  box-shadow: var(--cs-well-shade);
+}
+/* the row you reach for: its wells deepen a step (not to white: the white
+   flash on every hover was the old sheet's noise) */
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-row:is(:hover, :focus-within) .lgr-well:not([data-auto]):not([data-mismatch]):not([data-flash]) .lgr-cell:not(.lgr-sel-btn):not([data-state]) {
+  border-color: transparent;
+  background: var(--cs-well-row);
+}
+/* the well under the pointer, another step */
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-row .lgr-well:not([data-auto]):not([data-mismatch]):not([data-flash]) .lgr-cell:not(.lgr-sel-btn):not([data-state]):hover:not(:focus) {
+  background: var(--cs-well-hot);
+}
+/* the one being typed in: white, ringed */
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-row .lgr-well:not([data-auto]):not([data-mismatch]):not([data-flash]) .lgr-cell:not(.lgr-sel-btn):not([data-state]):focus {
+  border-color: var(--focus);
+  background: #fff;
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-well .lgr-cell {
+  transition:
+    border-color 150ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 150ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    color 150ms ease;
+}
+/* the joined money pair: one well with a white seam */
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-pair-money > .lgr-cell:last-child,
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-row:hover .lgr-pair-money > .lgr-cell:last-child {
+  box-shadow: var(--cs-well-shade), inset 1.5px 0 0 #fff;
+}
+/* An automatic rate is the sum of the two wells before it: no well, a dashed
+   violet edge, so it never offers itself for typing. */
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-well[data-auto] .lgr-cell {
+  border: 1px dashed color-mix(in oklab, var(--primary) 40%, transparent);
+  background: transparent;
+  box-shadow: none;
+}
+
+/* ----------------------------------------------------------------- the ink */
+/* Darker than the old sheet across the board, and three weights by role: the
+   figures the row is about (money, rate, outputs) heavy, the rest regular. */
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-cell {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--cs-ink-2);
+}
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-cell.font-bold { font-size: 14px; font-weight: 650; color: var(--ink); }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-cell[data-rate-for] { font-weight: 650; color: var(--ink); }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-cell[data-rate-for][data-heat="warm"] { color: #94600e; }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-cell[data-rate-for][data-heat="hot"] { color: #a64511; font-weight: 700; }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-pair:not(.lgr-pair-money) > .lgr-cell { color: #3f424b; }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-cell.lgr-date-in { font-size: 13px; }
+
+/* none is a dash, in the quiet ink */
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-cell::placeholder {
+  font-family: var(--ui);
+  font-weight: 400;
+  color: #a3a7b1;
+}
+
+/* ---------------------------------------------------------------- selects */
+/* A select is its word and a chevron, straight on the row; the well appears
+   under it when you reach for the row, because that is when it is a control. */
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-row .lgr-cell.lgr-sel-btn {
+  width: 100%;
+  padding-inline: 8px 5px;
+  gap: 3px;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-row:is(:hover, :focus-within) .lgr-cell.lgr-sel-btn { background: var(--cs-well-row); }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-row .lgr-cell.lgr-sel-btn:hover:not([data-open="true"]) { background: var(--cs-well-hot); }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-row .lgr-cell.lgr-sel-btn:is([data-open="true"], :focus-visible) {
+  border-color: var(--focus);
+  background: #fff;
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-cell.lgr-sel-btn .lgr-sel-caret { color: #8a8e99; }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-sel-btn[data-empty="true"] { color: #8a8e99; font-weight: 500; }
+/* מטרה is the narrowest select with the longest words ("מחזור כל מטרה") */
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-cell.lgr-sel-btn[aria-label="מטרת ההלוואה"] { font-size: 12.5px; padding-inline: 6px 4px; gap: 2px; }
+/* the calendar is part of the date well's face */
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-date-btn { opacity: 0.5; }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-row:is(:hover, :focus-within) .lgr-date-btn { opacity: 1; }
+
+/* The family is a word in its own ink with its glyph; its tinted pill appears
+   when you reach for it. */
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-row .lgr-fam-sel {
+  border-color: transparent;
+  box-shadow: none;
+  background: transparent;
+  font-size: 12.5px;
+  padding-inline: 6px 4px;
+}
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-row:is(:hover, :focus-within) .lgr-fam-sel,
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-fam-sel[data-open="true"] { background: var(--fam-tint); }
+
+/* The share, under the family word on its edge (the meter is gone: the figure
+   says it alone, and on a proposal the אחוז column already does). */
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-share { display: none; }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-share-line { padding-inline-start: 7px; margin-top: 1px; }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-share-pct { font-family: var(--ui); font-size: 10.5px; font-weight: 500; color: #7c808b; }
+
+/* --------------------------------------------------------------- captions */
+/* Under the figure, on its own (start) edge; the well lifts its text to make
+   the room, so a caption never collides with a long value or grows the row. */
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-well:has(> .lgr-note:not(.lgr-note-num):not(.lgr-note-builtin)) .lgr-cell:not(.lgr-pair > .lgr-cell) { padding-bottom: 12px; }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-well > .lgr-note:not(.lgr-note-num):not(.lgr-note-builtin):not(.lgr-note-anchor) {
+  left: auto;
+  right: 10px;
+  bottom: 2px;
+  font-family: var(--ui);
+  font-size: 10.5px;
+  font-weight: 500;
+  color: #6f737e;
+}
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-well > .lgr-sel-btn ~ .lgr-note { right: 9px; color: #2d7a5f; font-weight: 600; }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-paycell:has(> .lgr-note-pay) { align-items: flex-start; padding-top: 2px; }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-note-pay {
+  left: auto;
+  right: 9px;
+  bottom: 2px;
+  font-family: var(--ui);
+  font-size: 10.5px;
+  font-weight: 500;
+  color: #6f737e;
+}
+
+/* ---------------------------------------------------------------- outputs */
+/* Columns 13–15 (החזר חודשי, שת"פ, החזר לשקל) are calculated:
+   printed figures, no wells, on one violet lane. */
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table thead th:is(:nth-child(13), :nth-child(14), :nth-child(15)),
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-row > td:is(:nth-child(13), :nth-child(14), :nth-child(15)),
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-groupbar > td:is(:nth-child(5), :nth-child(6), :nth-child(7)),
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table tfoot td:is(:nth-child(5), :nth-child(6), :nth-child(7)) {
+  background-color: var(--cs-lane);
+}
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table thead th:is(:nth-child(13), :nth-child(14), :nth-child(15)) { color: var(--primary-deep); }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-row:hover > td:is(:nth-child(13), :nth-child(14), :nth-child(15)) { background-color: var(--cs-lane-hover); }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-pay { font-size: 16px; font-weight: 650; letter-spacing: -0.02em; color: var(--ink); }
+.lgr-ro {
+  display: block;
+  padding-inline: 8px;
+  font-family: var(--num);
+  font-variant-numeric: tabular-nums lining-nums;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: #2b2e36;
+  white-space: nowrap;
+}
+.lgr-ro-num { direction: ltr; unicode-bidi: isolate; text-align: right; }
+
+/* ------------------------------------------------- subtotals and the total */
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-groupbar > td { background: #fafafc; }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-groupbar > td:is(:nth-child(5), :nth-child(6), :nth-child(7)),
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table tfoot td:is(:nth-child(5), :nth-child(6), :nth-child(7)) { background-color: var(--cs-lane-hover); }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-groupbar-sum.lgr-ro-num,
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-total-fig.lgr-ro-num { display: block; padding-inline: 8px; font-variant-numeric: tabular-nums; }
+
+/* ---------------------------------------------------------- the crosshair */
+/* The field you are typing in lights its column: a violet underline grows
+   under the header and the column takes a faint wash. */
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table:has(.lgr-row > td:nth-child(2):focus-within) thead th:nth-child(2),
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table:has(.lgr-row > td:nth-child(3):focus-within) thead th:nth-child(3),
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table:has(.lgr-row > td:nth-child(4):focus-within) thead th:nth-child(4),
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table:has(.lgr-row > td:nth-child(5):focus-within) thead th:nth-child(5),
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table:has(.lgr-row > td:nth-child(6):focus-within) thead th:nth-child(6),
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table:has(.lgr-row > td:nth-child(7):focus-within) thead th:nth-child(7),
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table:has(.lgr-row > td:nth-child(8):focus-within) thead th:nth-child(8),
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table:has(.lgr-row > td:nth-child(9):focus-within) thead th:nth-child(9),
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table:has(.lgr-row > td:nth-child(10):focus-within) thead th:nth-child(10),
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table:has(.lgr-row > td:nth-child(11):focus-within) thead th:nth-child(11),
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table:has(.lgr-row > td:nth-child(12):focus-within) thead th:nth-child(12) {
+  color: var(--primary-deep);
+  background-size: 100% 2px;
+}
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table:has(.lgr-row > td:nth-child(2):focus-within) .lgr-row:not(:focus-within) > td:nth-child(2),
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table:has(.lgr-row > td:nth-child(3):focus-within) .lgr-row:not(:focus-within) > td:nth-child(3),
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table:has(.lgr-row > td:nth-child(4):focus-within) .lgr-row:not(:focus-within) > td:nth-child(4),
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table:has(.lgr-row > td:nth-child(5):focus-within) .lgr-row:not(:focus-within) > td:nth-child(5),
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table:has(.lgr-row > td:nth-child(6):focus-within) .lgr-row:not(:focus-within) > td:nth-child(6),
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table:has(.lgr-row > td:nth-child(7):focus-within) .lgr-row:not(:focus-within) > td:nth-child(7),
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table:has(.lgr-row > td:nth-child(8):focus-within) .lgr-row:not(:focus-within) > td:nth-child(8),
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table:has(.lgr-row > td:nth-child(9):focus-within) .lgr-row:not(:focus-within) > td:nth-child(9),
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table:has(.lgr-row > td:nth-child(10):focus-within) .lgr-row:not(:focus-within) > td:nth-child(10),
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table:has(.lgr-row > td:nth-child(11):focus-within) .lgr-row:not(:focus-within) > td:nth-child(11),
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table:has(.lgr-row > td:nth-child(12):focus-within) .lgr-row:not(:focus-within) > td:nth-child(12) {
+  background-color: var(--cs-col);
+}
+
+/* ============================================================================
+   THE RAIL (the summary band above the sheet), same language.
+   The hero stays החזר חודשי (owner, 2026-12-05). The assumptions are
+   inputs, so they take the sheet's grey well; everything else is read-out.
+   ========================================================================== */
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-rail-cell[data-hero="true"] {
+  background: linear-gradient(180deg, color-mix(in oklab, var(--primary) 6%, #fff), color-mix(in oklab, var(--primary) 2.5%, #fff));
+}
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-rail-cell[data-hero="true"] .lgr-rail-label { color: var(--primary-deep); font-size: 13px; font-weight: 650; }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-rail-cell[data-hero="true"] .lgr-rail-value { font-variant-numeric: tabular-nums; }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-rail-label { color: #5d616c; font-weight: 500; }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-rail-value { font-weight: 650; letter-spacing: -0.025em; color: var(--ink); font-variant-numeric: tabular-nums; }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-rail-cell .lgr-cur { color: #8a8e99; font-weight: 500; }
+/* the three satellites ruled apart, so each figure owns its column */
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-rail-cells > .lgr-rail-cell:nth-child(n + 3):nth-child(-n + 4) { box-shadow: inset -1px 0 0 var(--cs-hair); }
+/* the composition bar: rounded segments with a clean gap */
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-rail-strip { display: flex; gap: 3px; height: 8px; background: transparent; overflow: visible; }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-rail-strip span { border-radius: 3px; min-width: 4px; }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-rail-strip span + span { box-shadow: none; }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-rail-legend { color: #5d616c; }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-rail-legend .lgr-dot { border-radius: 999px; }
+/* the assumptions: white panel, grey wells, the same answer to the pointer */
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-rail > .lgr-rail-assume { background: #fff; }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-rail-assume .lgr-rail-label { color: #3a3d46; }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-rail-assume-well {
+  border-color: transparent;
+  background: var(--cs-well);
+  box-shadow: var(--cs-well-shade);
+  transition: background-color 150ms var(--ease), box-shadow 180ms var(--ease), border-color 150ms var(--ease);
+}
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-rail-assume:hover .lgr-rail-assume-well { background: var(--cs-well-hot); }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-rail-assume-well:focus-within {
+  border-color: var(--focus);
+  background: #fff;
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-well .lgr-cell,
+  .lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table thead th,
+  .lgr-root[data-sheet="clear"][data-v="v105"] .lgr-row > td,
+  .lgr-root[data-sheet="clear"][data-v="v105"] .lgr-rail-assume-well { transition: none !important; }
+}
+
+/* ============================================================================
+   SEPARATION (owner: "better separation between the cells… so it will be
+   clear what belongs to what, where"). Every body column gets a hairline on
+   its start edge, as the head already had, so each figure sits in its own
+   column all the way down; the family rules (4, 6, 11, 13) stay a step
+   firmer. On the output lane, where there are no wells to part the values,
+   the hairline is the only edge, so it is drawn in the lane's own violet.
+   ========================================================================== */
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-row > td:not(:last-child):not(:is(:nth-child(4), :nth-child(6), :nth-child(11), :nth-child(13))) {
+  box-shadow: inset -1px 0 0 var(--cs-hair);
+}
+.lgr-root[data-sheet="clear"][data-v="v105"] :is(.lgr-row > td, .lgr-table thead th):is(:nth-child(14), :nth-child(15)) {
+  box-shadow: inset -1px 0 0 color-mix(in oklab, var(--primary) 12%, #e6e7ec);
+}
+.lgr-root[data-sheet="clear"][data-v="v105"] :is(.lgr-groupbar, tfoot tr) > td:is(:nth-child(6), :nth-child(7)) {
+  box-shadow: inset -1px 0 0 color-mix(in oklab, var(--primary) 12%, #e6e7ec);
+}
+/* the outputs' own closing edge, before the actions */
+.lgr-root[data-sheet="clear"][data-v="v105"] :is(.lgr-row > td, .lgr-table thead th):nth-child(16) { box-shadow: inset -1px 0 0 var(--cs-rule); }
+.lgr-root[data-sheet="clear"][data-v="v105"] :is(.lgr-groupbar, tfoot tr) > td:last-child { box-shadow: inset -1px 0 0 var(--cs-rule); }
+/* the shekel sign hugs its figure in the read-outs */
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-ro .lgr-cur { margin-inline-end: 1px; color: #8a8e99; font-weight: 500; }
+
+/* Below the owner's 1917 the sixteen columns tighten their chrome, not their
+   figures (measured at 1536 and 1366: the family word and שת"פ were 10px over). */
+@media (max-width: 1600px) {
+  .lgr-root[data-sheet="clear"][data-v="v105"] > .max-w-\[1300px\] { padding-inline: 12px; }
+  .lgr-ro { padding-inline: 4px; font-size: 13px; }
+  .lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-row .lgr-fam-sel { padding-inline: 3px 1px; gap: 2px; font-size: 12px; }
+  .lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-row .lgr-fam-sel svg:first-child { display: none; }
+}
+@media (max-width: 1440px) {
+  .lgr-ro { padding-inline: 3px; }
+  .lgr-ro-num { font-size: 12.5px; letter-spacing: -0.02em; }
+}
+@media (max-width: 1440px) {
+  .lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-row .lgr-cell.lgr-sel-btn { padding-inline: 5px 2px; gap: 1px; }
+  .lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-row .lgr-cell.lgr-sel-btn[aria-label="מטרת ההלוואה"] { font-size: 12px; padding-inline: 4px 1px; gap: 0; }
+}
+
+/* ============================================================================
+   HOVER, SIGNIFICANT (owner: "a more significant mouseover and hover states…
+   more polished"). The old answer was a #fafafc row: invisible on most
+   screens. Now the pointer is answered three ways at once:
+   · THE ROW lifts onto a violet wash with a violet hairline above and below,
+     and its wells come up white with a soft shadow: the row turns into a form.
+   · THE WELL under the pointer takes a firm edge and a deeper shadow.
+   · THE COLUMN names itself: its header turns violet and its underline grows,
+     so row and column meet at the value you are pointing at.
+   ========================================================================== */
+.lgr-root[data-sheet="clear"][data-v="v105"] {
+  --cs-row-hot: color-mix(in oklab, var(--primary) 6%, #fff);
+  --cs-row-edge: color-mix(in oklab, var(--primary) 30%, #fff);
+  --cs-lift: 0 1px 2px rgba(20, 22, 32, 0.08), 0 0 0 1px rgba(20, 22, 32, 0.06);
+  --cs-lift-hot: 0 2px 6px -1px rgba(20, 22, 32, 0.16), 0 0 0 1px #b9bcc8;
+}
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-row > td { transition: background-color 140ms var(--ease), border-color 140ms var(--ease); }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-row:is(:hover, :focus-within) > td {
+  background-color: var(--cs-row-hot);
+  border-bottom-color: var(--cs-row-edge);
+}
+/* the hairline above the row is the previous row's bottom */
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-row:has(+ .lgr-row:is(:hover, :focus-within)) > td { border-bottom-color: var(--cs-row-edge); }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-row:is(:hover, :focus-within) > td:is(:nth-child(13), :nth-child(14), :nth-child(15)) {
+  background-color: color-mix(in oklab, var(--primary) 10%, #fff);
+}
+/* the row's wells come up white */
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-row:is(:hover, :focus-within) .lgr-well:not([data-auto]):not([data-mismatch]):not([data-flash]) .lgr-cell:not(.lgr-sel-btn):not([data-state]),
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-row:is(:hover, :focus-within) .lgr-cell.lgr-sel-btn {
+  background: #fff;
+  box-shadow: var(--cs-lift);
+}
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-row:is(:hover, :focus-within) .lgr-pair-money > .lgr-cell:last-child { box-shadow: var(--cs-lift); }
+/* the well under the pointer */
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-row .lgr-well:not([data-auto]):not([data-mismatch]):not([data-flash]) .lgr-cell:not(.lgr-sel-btn):not([data-state]):hover:not(:focus),
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-row .lgr-cell.lgr-sel-btn:hover:not([data-open="true"]) {
+  background: #fff;
+  box-shadow: var(--cs-lift-hot);
+}
+/* focus stays the strongest state */
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-row .lgr-well:not([data-auto]):not([data-mismatch]):not([data-flash]) .lgr-cell:not(.lgr-sel-btn):not([data-state]):focus,
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-row .lgr-cell.lgr-sel-btn:is([data-open="true"], :focus-visible) {
+  border-color: var(--focus);
+  background: #fff;
+  box-shadow: 0 0 0 3px var(--focus-ring), 0 2px 6px -1px rgba(91, 84, 214, 0.18);
+}
+/* the automatic rate on a hovered row: its dashed edge firms up */
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-row:hover .lgr-well[data-auto] .lgr-cell { border-color: color-mix(in oklab, var(--primary) 60%, transparent); }
+/* the column names itself */
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table:has(.lgr-row > td:nth-child(2):hover) thead th:nth-child(2),
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table:has(.lgr-row > td:nth-child(3):hover) thead th:nth-child(3),
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table:has(.lgr-row > td:nth-child(4):hover) thead th:nth-child(4),
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table:has(.lgr-row > td:nth-child(5):hover) thead th:nth-child(5),
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table:has(.lgr-row > td:nth-child(6):hover) thead th:nth-child(6),
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table:has(.lgr-row > td:nth-child(7):hover) thead th:nth-child(7),
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table:has(.lgr-row > td:nth-child(8):hover) thead th:nth-child(8),
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table:has(.lgr-row > td:nth-child(9):hover) thead th:nth-child(9),
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table:has(.lgr-row > td:nth-child(10):hover) thead th:nth-child(10),
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table:has(.lgr-row > td:nth-child(11):hover) thead th:nth-child(11),
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table:has(.lgr-row > td:nth-child(12):hover) thead th:nth-child(12),
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table:has(.lgr-row > td:nth-child(13):hover) thead th:nth-child(13),
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table:has(.lgr-row > td:nth-child(14):hover) thead th:nth-child(14),
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table:has(.lgr-row > td:nth-child(15):hover) thead th:nth-child(15) {
+  color: var(--primary-deep);
+  background-size: 100% 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .lgr-root[data-sheet="clear"][data-v="v105"] .lgr-row > td { transition: none !important; }
+}
+
+/* ============================================================================
+   ROOM (owner: "the sums are cramped and flow out of the cells… reduce a
+   little of the cell dead space"). The subtotal and total read-outs were set
+   at the payment's 16/21px in columns half its width; they now sit a step
+   under it, so the payment stays the figure the row closes on and every
+   figure stays inside its own column. Rows lose 4px of air each.
+   ========================================================================== */
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table td { padding-block: 4px; }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-groupbar-sum.lgr-ro-num { font-size: 14.5px; font-weight: 650; }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-total-fig.lgr-ro-num { font-size: 17px; font-weight: 650; letter-spacing: -0.02em; }
+.lgr-root[data-sheet="clear"][data-v="v105"] :is(.lgr-groupbar, .lgr-table tfoot tr) > td:is(:nth-child(6), :nth-child(7)) { padding-inline: 2px; text-align: start; }
+/* גוף מימון gave width to the read-outs; at 1366 "מזרחי טפחות" was 7px over,
+   so below 1440 the lender's mark sits closer and its name a half-step smaller. */
+@media (max-width: 1440px) {
+  .lgr-root[data-sheet="clear"][data-v="v105"] .lgr-row > td:nth-child(3) { padding-inline: 3px; }
+  .lgr-root[data-sheet="clear"][data-v="v105"] .lgr-lender-id { gap: 4px; }
+  .lgr-root[data-sheet="clear"][data-v="v105"] .lgr-lender-name { font-size: 12px; }
+}
+/* the proposal's אחוז total ("100%") in its narrow column, a step under the payment */
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table tfoot td:nth-child(3) .lgr-total-fig { font-size: 17px; }
+
+/* ============================================================================
+   THE ROW KEY AND ITS DIAL (RowRadial). One round key per row in place of
+   three icons; it opens a dial of the three actions along a short arc into
+   the row. The dial is portalled to <body>, so its rules are not scoped to
+   the sheet: the .lgr-rr* classes exist only on /aa107test.
+
+   The key is the dial in miniature (owner, 2026-12-07, after the orb pass:
+   "return the previous button"): three dots in the actions' hues on the arc
+   they open along, on a plain white disc. Quiet at rest, because a column of
+   them runs down the sheet; full colour on the row in reach; violet when open.
+   ========================================================================== */
+.lgr-rr-key {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+  background: #fff;
+  box-shadow: 0 0 0 1px #e3e4ea, 0 1px 2px rgba(20, 22, 32, 0.05);
+  transition: background-color 180ms var(--ease), box-shadow 180ms var(--ease), transform 180ms var(--ease);
+}
+.lgr-row:is(:hover, :focus-within) .lgr-rr-key {
+  box-shadow: 0 0 0 1.5px color-mix(in oklab, var(--primary) 30%, #fff), 0 3px 8px -4px rgba(91, 84, 214, 0.35);
+}
+.lgr-rr-key:active { transform: scale(0.94); }
+.lgr-rr-key:focus-visible { outline: none; box-shadow: 0 0 0 1.5px var(--primary), 0 0 0 4px var(--focus-ring); }
+.lgr-rr-glyph { display: block; overflow: visible; }
+.lgr-rr-glyph-arc { transform-origin: -5.6px 0; transform-box: view-box; transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1); }
+.lgr-rr-glyph-line { fill: none; stroke: #d5d7df; stroke-width: 1.2; stroke-dasharray: 1.2 2.2; stroke-linecap: round; transition: stroke 180ms var(--ease); }
+.lgr-rr-glyph circle { opacity: 0.62; transition: fill 180ms var(--ease), opacity 180ms var(--ease); }
+.lgr-rr-glyph circle[data-act="settings"] { fill: var(--primary); }
+.lgr-rr-glyph circle[data-act="schedule"] { fill: #0e7c86; }
+.lgr-rr-glyph circle[data-act="delete"] { fill: var(--neg); }
+.lgr-row:is(:hover, :focus-within) .lgr-rr-glyph circle,
+.lgr-rr-key:focus-visible .lgr-rr-glyph circle { opacity: 1; }
+.lgr-rr-key:hover .lgr-rr-glyph-arc { transform: scale(1.16); }
+.lgr-rr-key[data-open] { background: var(--primary); box-shadow: 0 0 0 1px var(--primary), 0 4px 12px -4px rgba(91, 84, 214, 0.6); }
+.lgr-rr-key[data-open] .lgr-rr-glyph circle { fill: #fff; opacity: 1; }
+.lgr-rr-key[data-open] .lgr-rr-glyph-line { stroke: rgba(255, 255, 255, 0.55); }
+
+/* THE DIAL. Fixed at the key's centre; a white wash so its names read over
+   the figures beneath, the dashed arc the keys travel, and three 44px discs
+   in their action's colour with the name beside each. The names are part of
+   the keys: they take the same click and the same hover. */
+.lgr-rr { position: fixed; z-index: 80; width: 0; height: 0; pointer-events: none; }
+.lgr-rr-wash {
+  position: absolute;
+  left: 18px;
+  top: -130px;
+  width: 280px;
+  height: 260px;
+  transform-origin: 0 130px;
+  background: radial-gradient(ellipse 62% 50% at 22% 50%, rgba(255, 255, 255, 0.97) 55%, rgba(255, 255, 255, 0));
+  pointer-events: none;
+}
+.lgr-rr-arc { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); overflow: visible; pointer-events: none; }
+.lgr-rr-arc path { fill: none; stroke: color-mix(in oklab, var(--primary) 45%, transparent); stroke-width: 1.5; stroke-dasharray: 2 5; stroke-linecap: round; }
+.lgr-rr-slot { position: absolute; left: 0; top: 0; width: 0; height: 0; --rr-c: var(--primary); --rr-ink: var(--primary-deep); }
+.lgr-rr-slot[data-act="schedule"] { --rr-c: #0e7c86; --rr-ink: #0b646c; }
+.lgr-rr-slot[data-act="delete"] { --rr-c: var(--neg); --rr-ink: var(--neg); }
+.lgr-rr-item {
+  position: absolute;
+  left: -22px;
+  top: -22px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+  pointer-events: auto;
+  color: #fff;
+  background: linear-gradient(180deg, color-mix(in oklab, var(--rr-c) 88%, #fff), var(--rr-c));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 4px 12px -5px color-mix(in oklab, var(--rr-c) 65%, transparent), 0 0 0 1px color-mix(in oklab, var(--rr-c) 85%, #000);
+  transition: box-shadow 160ms var(--ease), background-color 160ms var(--ease);
+}
+.lgr-rr-slot[data-hot] .lgr-rr-item { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32), 0 8px 18px -6px color-mix(in oklab, var(--rr-c) 75%, transparent), 0 0 0 1px color-mix(in oklab, var(--rr-c) 85%, #000); }
+.lgr-rr-item:focus-visible { outline: 2px solid #fff; outline-offset: -5px; }
+.lgr-rr-item[data-armed] { box-shadow: 0 0 0 4px var(--neg-tint), 0 0 0 1px var(--neg); }
+.lgr-rr-icon { display: grid; place-items: center; }
+.lgr-rr-label {
+  position: absolute;
+  left: 31px;
+  top: -14px;
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding-inline: 11px;
+  border-radius: 999px;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--rr-ink);
+  background: color-mix(in oklab, var(--rr-c) 10%, #fff);
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--rr-c) 18%, #fff);
+  pointer-events: auto;
+  cursor: pointer;
+  transition: background-color 140ms var(--ease), color 140ms var(--ease);
+}
+.lgr-rr-label::before { content: ""; position: absolute; inset: -4px 0 -4px -12px; }
+.lgr-rr-slot[data-hot] .lgr-rr-label { color: #fff; background: var(--rr-c); box-shadow: none; }
+.lgr-rr-label[data-armed] { color: #fff; background: var(--neg); box-shadow: 0 6px 16px -8px color-mix(in oklab, var(--neg) 70%, transparent); }
+@media (prefers-reduced-motion: reduce) {
+  .lgr-rr-key, .lgr-rr-glyph-arc, .lgr-rr-glyph circle, .lgr-rr-item, .lgr-rr-label { transition: none; }
+}
+
+/* ============================================================================
+   THE HOUSEHOLD'S DOCUMENTS (2026-12-07).
+
+   Several letters of one household used to print the household once per
+   letter, each over a file name truncated exactly where Mizrahi's names
+   differ ("…06.12.26 (1).pdf"), and wrapped onto the receipt's action row.
+   Now the people are named once with one line of what was loaded, and a
+   shelf under the receipt holds a cell per תיק (or per credit report): the
+   lender's mark, the number the bank knows it by, what it was for, how many
+   tracks. Cells are ruled by the page's own hairlines on the quiet band
+   colour, the same seam idiom as the ledger below, not cards in a card.
+   ========================================================================== */
+.lgr-root[data-sheet="clear"] .lgr-who-meta {
+  margin-top: 2px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  font-size: 11.5px;
+  color: var(--lgr-3);
+}
+.lgr-root[data-sheet="clear"] .lgr-who-meta > span + span::before {
+  content: "·";
+  margin-inline: 6px;
+  color: var(--lgr-4);
+}
+
+.lgr-root[data-sheet="clear"] .lgr-shelf {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  border-top: 1px solid var(--line);
+  background: var(--card-2);
+  /* each cell rules its own end and bottom; the last column's and the last
+     row's rules fall outside the card and are clipped by it */
+  margin-inline-end: -1px;
+  margin-bottom: -1px;
+}
+.lgr-root[data-sheet="clear"] .lgr-shelf-doc {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 58px;
+  padding: 9px 16px;
+  border: 0;
+  border-inline-end: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  font: inherit;
+  text-align: start;
+  color: var(--ink);
+  cursor: pointer;
+  transition: background var(--t) var(--ease);
+}
+.lgr-root[data-sheet="clear"] .lgr-shelf-doc:hover:not(:disabled) { background: #fff; }
+.lgr-root[data-sheet="clear"] .lgr-shelf-doc:hover:not(:disabled) .lgr-shelf-title { color: var(--primary-deep); }
+.lgr-root[data-sheet="clear"] .lgr-shelf-doc:focus-visible {
+  outline: none;
+  background: #fff;
+  box-shadow: inset 0 0 0 2px var(--focus-ring-strong);
+}
+.lgr-root[data-sheet="clear"] .lgr-shelf-doc:disabled { cursor: default; }
+
+.lgr-root[data-sheet="clear"] .lgr-shelf-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+}
+.lgr-root[data-sheet="clear"] .lgr-shelf-mark[data-kind="credit"] {
+  background: var(--primary-tint);
+  color: var(--primary-deep);
+}
+.lgr-root[data-sheet="clear"] .lgr-shelf-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.lgr-root[data-sheet="clear"] .lgr-shelf-title,
+.lgr-root[data-sheet="clear"] .lgr-shelf-detail {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.lgr-root[data-sheet="clear"] .lgr-shelf-title {
+  font-size: 13px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  transition: color var(--t) var(--ease);
+}
+.lgr-root[data-sheet="clear"] .lgr-shelf-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.lgr-root[data-sheet="clear"] .lgr-shelf-head > .lgr-shelf-title {
+  flex: none;
+  overflow: visible;
+}
+.lgr-root[data-sheet="clear"] .lgr-shelf-detail {
+  font-size: 11.5px;
+  color: var(--lgr-3);
+}
+.lgr-root[data-sheet="clear"] .lgr-shelf-parts {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 18px;
+  padding-inline: 6px;
+  border-radius: 999px;
+  background: var(--card-3);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--lgr-3);
+  white-space: nowrap;
+}
+.lgr-root[data-sheet="clear"] .lgr-shelf-open {
+  flex: none;
+  color: var(--neg);
+  opacity: 0;
+  translate: 3px 0;
+  transition: opacity var(--t) var(--ease), translate var(--t) var(--ease);
+}
+.lgr-root[data-sheet="clear"] .lgr-shelf-doc:hover .lgr-shelf-open,
+.lgr-root[data-sheet="clear"] .lgr-shelf-doc:focus-visible .lgr-shelf-open {
+  opacity: 1;
+  translate: 0 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .lgr-root[data-sheet="clear"] .lgr-shelf-open { translate: none; }
+}
+
+/* The section by purpose on the clear sheet: the sheet's hairlines, and the
+   output lanes keep their violet so the per-purpose rate and החזר לשקל sit in
+   the same lane as every other read-out. */
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table tr.lgr-purpose-sum > td { border-bottom-color: var(--cs-row); }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table tr.lgr-purpose-sum[data-last] > td { border-bottom: 0; }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table tr.lgr-purpose-sum[data-first] > td { border-top-color: var(--cs-rule); }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table tr.lgr-purpose-sum > td:is(:nth-child(5), :nth-child(6), :nth-child(7)) { background-color: var(--cs-lane); }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table tr.lgr-purpose-sum > td:is(:nth-child(6), :nth-child(7)) {
+  padding-inline: 2px;
+  text-align: start;
+  box-shadow: inset -1px 0 0 color-mix(in oklab, var(--primary) 12%, #e6e7ec);
+}
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table tr.lgr-purpose-sum > td:last-child { box-shadow: inset -1px 0 0 var(--cs-rule); }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-purpose-sum-fig.lgr-ro-num { display: block; padding-inline: 8px; font-size: 13.5px; color: #2b2e36; }
+
+/* THE PURPOSE, IN ITS OWN CELL. On a new row the מטרה cell carries the
+   purpose's colour (owner, 2026-12-07: "the colour to the cell itself, not
+   the entire row"): a tinted capsule under the select, the word in the
+   purpose's ink (no mark: "מחזור לשיפוץ" fills the column). Cells of one purpose that follow each other
+   join into one capsule down the column, so מחזור לדיור and מחזור לשיפוץ
+   read as two blocks with a gap between them, the same colours as the lines
+   that sum them under the rows. */
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table td.lgr-purpose-cell[data-pp] { --pp: var(--pp-other); position: relative; }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table td.lgr-purpose-cell[data-pp="housing"] { --pp: var(--pp-housing); }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table td.lgr-purpose-cell[data-pp="renovation"] { --pp: var(--pp-renovation); }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table td.lgr-purpose-cell[data-pp="any"] { --pp: var(--pp-any); }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table td.lgr-purpose-cell[data-pp]::before {
+  content: "";
+  position: absolute;
+  inset: 5px 3px;
+  z-index: 0;
+  border: 1px solid color-mix(in oklab, var(--pp) 22%, #fff);
+  border-radius: 9px;
+  background: color-mix(in oklab, var(--pp) 7%, #fff);
+  pointer-events: none;
+  transition: background-color 160ms var(--ease), border-color 160ms var(--ease);
+}
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table td.lgr-purpose-cell[data-pp-run="start"]::before { inset-block-end: -1px; border-bottom: 0; border-end-start-radius: 0; border-end-end-radius: 0; }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table td.lgr-purpose-cell[data-pp-run="mid"]::before { inset-block: -1px; border-block: 0; border-radius: 0; }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table td.lgr-purpose-cell[data-pp-run="end"]::before { inset-block-start: -1px; border-top: 0; border-start-start-radius: 0; border-start-end-radius: 0; }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-row:is(:hover, :focus-within) > td.lgr-purpose-cell[data-pp]::before {
+  border-color: color-mix(in oklab, var(--pp) 34%, #fff);
+  background: color-mix(in oklab, var(--pp) 11%, #fff);
+}
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table td.lgr-purpose-cell[data-pp] > .lgr-well { position: relative; z-index: 1; }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-row td.lgr-purpose-cell[data-pp] .lgr-cell.lgr-sel-btn {
+  font-weight: 600;
+  color: color-mix(in oklab, var(--pp) 74%, #15171c);
+}
+/* the select's own wells stay off the capsule: the capsule is the well */
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-row:is(:hover, :focus-within) td.lgr-purpose-cell[data-pp] .lgr-cell.lgr-sel-btn:not([data-open="true"]):not(:focus-visible) { background: transparent; }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table .lgr-row td.lgr-purpose-cell[data-pp] .lgr-cell.lgr-sel-btn:hover:not([data-open="true"]) { background: color-mix(in oklab, var(--pp) 9%, transparent); }
+.lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table td.lgr-purpose-cell[data-pp] .lgr-sel-caret { color: color-mix(in oklab, var(--pp) 55%, #8a8e99); }
+@media (prefers-reduced-motion: reduce) {
+  .lgr-root[data-sheet="clear"][data-v="v105"] .lgr-table td.lgr-purpose-cell[data-pp]::before { transition: none; }
+}

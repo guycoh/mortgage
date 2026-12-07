@@ -14,10 +14,10 @@
 // The sheet computes nothing itself: every figure is the engine's
 // (lib/automix), which prices through the board's own priceLoan.
 
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { motion, useReducedMotion } from "motion/react";
-import { CaretDown, Plus, Warning, X } from "@phosphor-icons/react";
+import { Bank, CaretDown, HandCoins, Plus, Warning, X } from "@phosphor-icons/react";
 import Btn from "@/app/aa102test/components/Btn";
 import Select from "@/app/aa102test/components/Select";
 import { TRACK_HEX, type ImportedLoan } from "@/app/aa102test/lib/credit";
@@ -32,7 +32,8 @@ import { lenderOf } from "@/app/aa102test/lib/lenders";
 import { BANK_RULES } from "@/lib/anchors/registry";
 import type { AnchorResponse, AnchorResultRow } from "@/lib/anchors/types";
 import type { SolveReply, SolveRequest } from "./automix.worker";
-import { DEFAULT_PROFILE, type AutoMixInput, type AutoMixResult, type ClientProfile, type DebtMove, type GoalId, type Headroom, type MixMetrics, type PricingTier, type Proposal } from "../lib/automix/types";
+import { DEFAULT_PROFILE, type AutoMixInput, type AutoMixResult, type ClientProfile, type DebtMove, type GoalId, type Headroom, type MixMetrics, type PricingTier, type NewTranche, type Proposal } from "../lib/automix/types";
+import SolveCanvas from "./SolveCanvas";
 import "../automix.css";
 
 type Props = {
@@ -112,6 +113,41 @@ const asOfLabel = (s: string) => {
 const share = (x: number) => `${Math.round(x * 100)}%`;
 
 /**
+ * The new money by what it refinances, when it holds renovation money beside
+ * other money (owner, 2026-12-07): מחזור לדיור, מחזור לשיפוץ, מחזור כל מטרה.
+ * A tranche's renovation part pays its share of the tranche's payment (same
+ * rate, same term). Empty when the money is all of one purpose.
+ */
+function byPurpose(tranches: NewTranche[]): { label: string; fam: string; amount: number; monthly: number; from: number; share: number }[] {
+  const reno = tranches.reduce((s, t) => s + (t.renovation ?? 0), 0);
+  const all = tranches.reduce((s, t) => s + t.amount, 0);
+  if (reno <= 0 || reno >= all) return [];
+  const part = (t: NewTranche, a: number) => (t.amount > 0 ? (t.monthly * a) / t.amount : 0);
+  const out = [
+    { label: "מחזור לדיור", fam: "housing", of: (t: NewTranche) => (t.segment === "housing" ? t.amount - (t.renovation ?? 0) : 0) },
+    { label: "מחזור לשיפוץ", fam: "renovation", of: (t: NewTranche) => t.renovation ?? 0 },
+    { label: "מחזור כל מטרה", fam: "any", of: (t: NewTranche) => (t.segment === "allPurpose" ? t.amount : 0) },
+  ]
+    .map((g) => ({
+      label: g.label,
+      fam: g.fam,
+      amount: tranches.reduce((s, t) => s + g.of(t), 0),
+      monthly: tranches.reduce((s, t) => s + part(t, g.of(t)), 0),
+      from: 0,
+      share: 0,
+    }))
+    .filter((g) => g.amount > 0);
+  // Share bars that tile the new money, start edge to end.
+  let at = 0;
+  for (const g of out) {
+    g.from = at / all;
+    g.share = g.amount / all;
+    at += g.amount;
+  }
+  return out;
+}
+
+/**
  * A change against today. Less is better for all three headline figures, so a
  * negative delta reads as the gain (green) and a positive one as the price
  * (red); zero is said as a word rather than as a coloured "₪0".
@@ -168,8 +204,32 @@ function left(of: DebtMove[]): string {
 const SECTION_HEAD: Record<NonNullable<Proposal["section"]>, { title: string; sub: string }> = {
   refi: { title: "מחזור המשכנתא", sub: "המשכנתא בלבד, וההלוואות הצרכניות נשארות כמות שהן" },
   consolidate: { title: "איחוד הלוואות", sub: "ההלוואות הצרכניות בלבד, כנגד נכס בבעלות הלקוח. המשכנתא נשארת כמות שהיא" },
-  together: { title: "מחזור ואיחוד", sub: "שניהם יחד" },
+  together: { title: "מחזור ואיחוד", sub: "המשכנתא וההלוואות הצרכניות יחד, בעסקה אחת" },
 };
+
+/** WHICH PRODUCT A LINE IS (owner, 2026-12-05: "unclear whether what we offer
+ *  is איחוד or מחזור"). Every goal line, every section head and the detail's
+ *  title carry it, in the two families' own colours: מחזור in the mortgage
+ *  violet with the bank glyph, איחוד in the loan orange with the coins glyph,
+ *  and the two together with both. */
+type Sect = NonNullable<Proposal["section"]>;
+const PROD_LABEL: Record<Sect, string> = { refi: "מחזור משכנתא", consolidate: "איחוד הלוואות", together: "מחזור + איחוד" };
+function ProdGlyph({ sect, size = 13 }: { sect: Sect; size?: number }) {
+  return (
+    <span className="am-prod-ico" aria-hidden>
+      {sect !== "consolidate" && <Bank size={size} weight="bold" data-fam="mortgage" />}
+      {sect !== "refi" && <HandCoins size={size} weight="bold" data-fam="loan" />}
+    </span>
+  );
+}
+function ProdTag({ sect }: { sect: Sect }) {
+  return (
+    <span className="am-prod" data-sect={sect}>
+      <ProdGlyph sect={sect} size={12} />
+      {PROD_LABEL[sect]}
+    </span>
+  );
+}
 
 /** Which mix opens when the engine recommends none: the order its own recommendation walks, the lowest payment last. */
 const OPEN_ORDER: GoalId[] = ["balanced", "savings", "stable", "years", "consolidate", "payment"];
@@ -292,6 +352,17 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
   const solvedInput = useRef<AutoMixInput | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [busy, setBusy] = useState(true);
+  // the WebGL wait (SolveCanvas); a browser without WebGL keeps the skeleton
+  const [glFailed, setGlFailed] = useState(false);
+  // The first solve can take under a second; the wait still plays one whole
+  // search (4.4s, SolveCanvas's first arc) so the sheet never flashes. Reduced motion skips the hold.
+  const [hold, setHold] = useState(true);
+  useEffect(() => {
+    const t = window.setTimeout(() => setHold(false), 4400);
+    return () => window.clearTimeout(t);
+  }, []);
+  const solving = (hold && !reduce) || (!result && !(failed && !busy));
+  const onGlFail = useCallback(() => setGlFailed(true), []);
   const [picked, setPicked] = useState<GoalId | null>(null);
   const [keptOpen, setKeptOpen] = useState(false);
   const [allOpen, setAllOpen] = useState(false);
@@ -505,7 +576,6 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
 
   const offered = useMemo(() => (result?.proposals ?? []).filter((p) => !p.sameAs), [result]);
   const usable = useMemo(() => offered.filter((p) => p.status === "ok"), [offered]);
-  const sections = useMemo(() => new Set(offered.map((p) => p.section ?? "refi")).size, [offered]);
   // The open line: the advisor's pick while it still exists, else the recommendation.
   const current: Proposal | null = useMemo(() => {
     const byId = (id: GoalId | null) => usable.find((p) => p.goal === id) ?? null;
@@ -757,7 +827,9 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
           </section>
           )}
 
-          {failed && !busy ? (
+          {solving && !glFailed ? (
+            <SolveCanvas onFail={onGlFail} />
+          ) : failed && !busy ? (
             <p className="am-empty" role="status">
               <Warning size={18} weight="fill" />
               <span>
@@ -939,11 +1011,13 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
                     const also = twins(p);
                     // מחזור and איחוד are two products (Proposal.section): each opens under its own heading.
                     const sect = p.section ?? "refi";
-                    const head = sections > 1 && (i === 0 || (offered[i - 1].section ?? "refi") !== sect) ? SECTION_HEAD[sect] : null;
+                    // every product opens under its own head, even when the file has one
+                    const head = i === 0 || (offered[i - 1].section ?? "refi") !== sect ? SECTION_HEAD[sect] : null;
                     return (
                       <Fragment key={p.goal}>
                       {head && (
-                        <div className="am-sect" role="presentation">
+                        <div className="am-sect" data-sect={sect} role="presentation">
+                          <ProdGlyph sect={sect} size={15} />
                           <b>{head.title}</b>
                           <span>{head.sub}</span>
                         </div>
@@ -1114,6 +1188,7 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
                   <div className="am-col">
                     <h2 className="am-detail-h">
                       {current.label}
+                      <ProdTag sect={current.section ?? "refi"} />
                       {current.structure === "bank" && current.refinance && current.priceBank && (
                         <span className="am-tag" data-tone="bank">
                           {current.refinance === "internal" ? "מחזור פנימי" : "מעבר בנק"}
@@ -1162,6 +1237,32 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
                           ))}
                         </tbody>
                         <tfoot>
+                          {byPurpose(current.tranches).map((g) => (
+                            <tr
+                              key={g.label}
+                              className="am-purpose"
+                              data-pp={g.fam}
+                              style={{ "--pp-from": `${(g.from * 100).toFixed(3)}%`, "--pp-w": `${(g.share * 100).toFixed(3)}%` } as React.CSSProperties}
+                            >
+                              <td>
+                                <span className="am-pp">
+                                  <i className="am-pp-mark" aria-hidden />
+                                  {g.label}
+                                </span>
+                              </td>
+                              <td>
+                                <Nis v={g.amount} />
+                              </td>
+                              <td colSpan={2}>
+                                <span className="am-pp-rail" aria-hidden>
+                                  <i />
+                                </span>
+                              </td>
+                              <td>
+                                <Nis v={g.monthly} />
+                              </td>
+                            </tr>
+                          ))}
                           <tr>
                             <td>סה״כ</td>
                             <td>

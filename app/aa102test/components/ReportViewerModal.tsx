@@ -15,15 +15,20 @@ import { createPortal } from "react-dom";
 import { motion } from "motion/react";
 import { DownloadSimple, IdentificationCard, X } from "@phosphor-icons/react";
 import type { ImportSummary } from "../lib/credit";
+import { docTab } from "../lib/docs";
+import { BankIcon } from "./bankIcons";
 
 export default function ReportViewerModal({
   reports,
+  initial = 0,
   onClose,
 }: {
   reports: ImportSummary[];
+  /** The document to open on. */
+  initial?: number;
   onClose: () => void;
 }) {
-  const [active, setActive] = useState(0);
+  const [active, setActive] = useState(() => Math.min(Math.max(initial, 0), Math.max(reports.length - 1, 0)));
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -84,9 +89,11 @@ export default function ReportViewerModal({
                   onClick={() => setActive(i)}
                   title={`${r.clientName || "דוח"} · ${r.fileName}${r.reportDate ? ` · ${r.reportDate}` : ""}`}
                 >
-                  <IdentificationCard size={13} />
+                  {r.bank ? <BankIcon source={r.bank.bankLabel} size={14} /> : <IdentificationCard size={13} />}
+                  {/* By תיק, not by file: Mizrahi names a household's letters
+                      alike down to the "(1)" the truncation cut off. */}
                   <span className="truncate" style={{ maxWidth: 190 }}>
-                    {r.fileName || r.clientName || `דוח ${i + 1}`}
+                    {docTab(r)}
                   </span>
                 </button>
               ))}

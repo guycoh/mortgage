@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import Simulator from "@/app/aa102test/Simulator";
 import { parseTool } from "@/app/aa102test/lib/tools";
 import "../aa105test/board.css";
+import "./ledger.css";
 
 export default async function Aa107TestPage({
   searchParams,
