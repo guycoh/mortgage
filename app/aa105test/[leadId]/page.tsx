@@ -1,7 +1,8 @@
 // /aa105test/<leadId> — one lead's board, with the full-screen reading views.
 // Same lead resolution as /aa102test/<leadId>.
 
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
+import { LEAD_SAVING_ENABLED, leadFreeUrl } from "@/app/simulator/lib/leadSaving";
 import { createClient } from "@supabase/supabase-js";
 import Simulator from "@/app/aa102test/Simulator";
 import { parseTool } from "@/app/aa102test/lib/tools";
@@ -28,6 +29,8 @@ export default async function LeadBoardPage({
 }) {
   const { leadId } = await params;
   const { tool } = await searchParams;
+  // Lead saving is off (app/simulator/lib/leadSaving.ts): open the lead-free board.
+  if (!LEAD_SAVING_ENABLED) redirect(leadFreeUrl("/aa105test", parseTool(tool)));
   const id = Number(leadId);
   if (!Number.isFinite(id) || id <= 0) notFound();
 

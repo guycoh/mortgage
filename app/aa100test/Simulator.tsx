@@ -45,6 +45,7 @@ import StatementSummaryModal from "./components/StatementSummaryModal";
 import { analyseStatement } from "@/lib/bank-parser/analysis";
 import { useRouter } from "next/navigation";
 import LeadPicker, { type Lead } from "./components/LeadPicker";
+import { LEAD_SAVING_ENABLED } from "@/app/simulator/lib/leadSaving";
 import Ledger from "./components/Ledger";
 import Charts from "./components/Charts";
 import Compare from "./components/Compare";
@@ -415,7 +416,8 @@ export default function Simulator({
         >
           <div className="flex items-center gap-3">
             <h1 className="fin-display text-[30px]">סימולטור תמהילים</h1>
-            {locked ? (
+            {/* Lead saving is off (app/simulator/lib/leadSaving.ts): no picker, no chip. */}
+            {!LEAD_SAVING_ENABLED ? null : locked ? (
               // Same chip, no way out of it: the client is stated, not chosen.
               <span className="fin-btn" data-static="" title="הליד שאליו משויך התמהיל">
                 <UserCircle size={15} weight="fill" style={{ color: "var(--primary)" }} />
@@ -486,6 +488,7 @@ export default function Simulator({
               <Copy size={14} weight="bold" />
               שכפל
             </button>
+            {LEAD_SAVING_ENABLED && (
             <button
               className="fin-btn fin-btn-primary"
               onClick={save}
@@ -499,6 +502,7 @@ export default function Simulator({
               )}
               {dirty ? "שמור שינויים" : "נשמר"}
             </button>
+            )}
           </div>
         </motion.header>
 

@@ -6,7 +6,8 @@
 // itself. It saves through the same /api/aa100/mixes route, against the same
 // rows — this route changes where figures sit, never what they are.
 
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
+import { LEAD_SAVING_ENABLED, leadFreeUrl } from "@/app/simulator/lib/leadSaving";
 import { createClient } from "@supabase/supabase-js";
 import Simulator from "../Simulator";
 
@@ -24,6 +25,8 @@ export async function generateMetadata({ params }: { params: Promise<{ leadId: s
 }
 
 export default async function HachamLeadBoardPage({ params }: { params: Promise<{ leadId: string }> }) {
+  // Lead saving is off (app/simulator/lib/leadSaving.ts): open the lead-free board.
+  if (!LEAD_SAVING_ENABLED) redirect("/hachamsim");
   const { leadId } = await params;
   const id = Number(leadId);
   if (!Number.isFinite(id) || id <= 0) notFound();

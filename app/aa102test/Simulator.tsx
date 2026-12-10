@@ -54,6 +54,7 @@ import { analyseStatement } from "@/lib/bank-parser/analysis";
 import { joinLetters } from "@/lib/bank-parser";
 import { useRouter } from "next/navigation";
 import LeadPicker, { type Lead } from "./components/LeadPicker";
+import { LEAD_SAVING_ENABLED } from "@/app/simulator/lib/leadSaving";
 import Ledger from "./components/Ledger";
 import ToolSwitch from "./components/ToolSwitch";
 import { TOOLS, parseTool, type Tool } from "./lib/tools";
@@ -361,6 +362,9 @@ export default function Simulator({
   autoMix?: boolean;
 }) {
   const v105 = variant === "v105";
+  /** No picker, chip or save: lead saving is switched off app-wide
+   *  (app/simulator/lib/leadSaving.ts), or noPicker on a board with no lead. */
+  const hideLead = !LEAD_SAVING_ENABLED || (noPicker && !lead);
   const [mixes, setMixes] = useState<Mix[] | null>(null);
   const [activeMixId, setActiveMixId] = useState<string | null>(null);
   const [compareMixId, setCompareMixId] = useState<string | null>(null);
@@ -1392,7 +1396,7 @@ export default function Simulator({
           />
 
           <div className="lgr-nav-end">
-            {noPicker && !lead ? null : locked || noPicker ? (
+            {hideLead ? null : locked || noPicker ? (
               // Same picker, no way out of it: the client is stated, not chosen.
               <span className="lgr-picker" data-static="" title="הליד שאליו משויך התמהיל">
                 <span className="lgr-avatar">{initialOf(lead?.name)}</span>
@@ -1451,7 +1455,7 @@ export default function Simulator({
           </motion.h1>
 
           <AnimatePresence initial={false}>
-            {tool === "mix" && !(noPicker && !lead) && (
+            {tool === "mix" && !hideLead && (
               <motion.div
                 key="mix-controls"
                 className="lgr-masthead-tools"

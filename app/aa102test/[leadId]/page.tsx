@@ -4,7 +4,8 @@
 // first paint (no flash of "בחרו ליד"), and an id that does not exist 404s
 // instead of rendering an empty board that would happily save itself.
 
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
+import { LEAD_SAVING_ENABLED, leadFreeUrl } from "@/app/simulator/lib/leadSaving";
 import { createClient } from "@supabase/supabase-js";
 import Simulator from "../Simulator";
 import { parseTool } from "../lib/tools";
@@ -35,6 +36,8 @@ export default async function LeadBoardPage({
 }) {
   const { leadId } = await params;
   const { tool } = await searchParams;
+  // Lead saving is off (app/simulator/lib/leadSaving.ts): open the lead-free board.
+  if (!LEAD_SAVING_ENABLED) redirect(leadFreeUrl("/aa102test", parseTool(tool)));
   const id = Number(leadId);
   if (!Number.isFinite(id) || id <= 0) notFound();
 

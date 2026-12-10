@@ -13,6 +13,7 @@ import { createClient } from "@supabase/supabase-js";
 import { parseTool } from "@/app/aa102test/lib/tools";
 import { FB_COOKIE, readCookieSession } from "../lib/fblink";
 import { recordEvent } from "../lib/telemetry";
+import { LEAD_SAVING_ENABLED, leadFreeUrl } from "../lib/leadSaving";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "סימולטור תמהילים" };
@@ -32,6 +33,9 @@ export default async function BoardPage({
   searchParams: Promise<{ tool?: string }>;
 }) {
   const { tool } = await searchParams;
+  // Lead saving is off (../lib/leadSaving.ts): an old cookie link opens the
+  // plain board too, never one tied to a lead.
+  if (!LEAD_SAVING_ENABLED) redirect(leadFreeUrl("/aa105test", parseTool(tool)));
   const session = readCookieSession((await cookies()).get(FB_COOKIE)?.value);
   if (!session) redirect("/simulator/denied?r=expired");
   const leadId = session.leadId;

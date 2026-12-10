@@ -22,6 +22,8 @@ import {
 import { leadForFireberry } from "../../lib/lead";
 import { lookupAccount } from "../../lib/fireberry";
 import { recordEvent, requestIp, requestUa } from "../../lib/telemetry";
+import { LEAD_SAVING_ENABLED, leadFreeUrl } from "../../lib/leadSaving";
+import { parseTool } from "@/app/aa102test/lib/tools";
 
 export const dynamic = "force-dynamic";
 
@@ -56,6 +58,25 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ fbId: strin
   const rawSource = (sp.get("us") || "").trim();
   const operatorSource: OperatorSource =
     operator && (rawSource === "user" || rawSource === "owner") ? rawSource : "";
+
+  // Lead saving is switched off (see ../../lib/leadSaving.ts): the button opens
+  // the plain /aa105test board — no Fireberry lookup, no leads row, no cookie.
+  // The click is still logged so the console sees who opened the simulator.
+  if (!LEAD_SAVING_ENABLED) {
+    void recordEvent({
+      ts: new Date().toISOString(),
+      event: "door_entry",
+      surface: "board",
+      fb_id: hit ? fbId : null,
+      lead_id: null,
+      operator: operator || null,
+      data: { lead_saving: "off" },
+      ip: requestIp(req),
+      ua: requestUa(req),
+    });
+    const tool = parseTool(sp.get("tool") ?? undefined);
+    return NextResponse.redirect(new URL(leadFreeUrl("/aa105test", tool), req.url));
+  }
 
   // The Fireberry record page, so the console can offer the trip back.
   //

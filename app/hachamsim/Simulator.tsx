@@ -46,6 +46,7 @@ import StatementSummaryModal from "@/app/aa102test/components/StatementSummaryMo
 import { analyseStatement } from "@/lib/bank-parser/analysis";
 import { useRouter } from "next/navigation";
 import LeadPicker, { type Lead } from "@/app/aa102test/components/LeadPicker";
+import { LEAD_SAVING_ENABLED } from "@/app/simulator/lib/leadSaving";
 import Ledger from "./components/Ledger";
 import Charts from "@/app/aa102test/components/Charts";
 import Compare from "@/app/aa102test/components/Compare";
@@ -656,7 +657,8 @@ export default function Simulator({
         {/* ------------------------------------------------- 1. the title row */}
         <motion.header {...rise(0)} className="mb-4 flex flex-wrap items-center gap-3">
           <h1 className="lgr-display text-[30px]">סימולטור תמהילים</h1>
-          {locked ? (
+          {/* Lead saving is off (app/simulator/lib/leadSaving.ts): no picker, no chip. */}
+          {!LEAD_SAVING_ENABLED ? null : locked ? (
             // Same picker, no way out of it: the client is stated, not chosen.
             <span className="lgr-picker" data-static="" title="הליד שאליו משויך התמהיל">
               <span className="lgr-avatar">{initialOf(lead?.name)}</span>
@@ -723,7 +725,7 @@ export default function Simulator({
             {/* Only the commit stays up here — it is the one control that has to
                 be findable without looking. */}
             <div className="lgr-tool-group" data-end="true">
-              <SaveButton dirty={dirty} saving={saving} justSaved={justSaved} canSave={!!lead} onSave={save} />
+              {LEAD_SAVING_ENABLED && <SaveButton dirty={dirty} saving={saving} justSaved={justSaved} canSave={!!lead} onSave={save} />}
             </div>
           </div>
 

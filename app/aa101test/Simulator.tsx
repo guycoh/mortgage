@@ -45,6 +45,7 @@ import StatementSummaryModal from "./components/StatementSummaryModal";
 import { analyseStatement } from "@/lib/bank-parser/analysis";
 import { useRouter } from "next/navigation";
 import LeadPicker, { type Lead } from "./components/LeadPicker";
+import { LEAD_SAVING_ENABLED } from "@/app/simulator/lib/leadSaving";
 import Ledger from "./components/Ledger";
 import Charts from "./components/Charts";
 import Compare from "./components/Compare";
@@ -527,7 +528,8 @@ export default function Simulator({
         {/* ------------------------------------------------- 1. the title row */}
         <motion.header {...rise(0)} className="mb-4 flex flex-wrap items-center gap-3">
           <h1 className="ink-display text-[30px]">סימולטור תמהילים</h1>
-          {locked ? (
+          {/* Lead saving is off (app/simulator/lib/leadSaving.ts): no picker, no chip. */}
+          {!LEAD_SAVING_ENABLED ? null : locked ? (
             // Same picker, no way out of it: the client is stated, not chosen.
             <span className="ink-picker" data-static="" title="הליד שאליו משויך התמהיל">
               <span className="ink-avatar">{initialOf(lead?.name)}</span>
@@ -605,7 +607,7 @@ export default function Simulator({
                 <Copy size={14} weight="bold" />
                 שכפל
               </Btn>
-              <SaveStatus dirty={dirty} saving={saving} canSave={!!lead} onSave={save} />
+              {LEAD_SAVING_ENABLED && <SaveStatus dirty={dirty} saving={saving} canSave={!!lead} onSave={save} />}
             </div>
           </div>
 
