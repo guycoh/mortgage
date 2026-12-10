@@ -485,6 +485,9 @@ if (!ONLY || ONLY === "fuzz") {
       tier: chance(0.75) ? "auto" : pick(["bank", "bankPremium", "nonbank"] as const),
       override: chance(0.35),
     };
+    // Every sixth household also owns a mortgage-free property (the איחוד on it, 2026-12-10). Set without the
+    // random stream, so every other household stays the one its seed always drew.
+    if (k % 6 === 1) profile.freeProperty = 400_000 + ((k * 37_919) % 2_000_000);
     const over: Partial<AutoMixInput> = {
       analysis,
       forecastOn: chance(0.85),

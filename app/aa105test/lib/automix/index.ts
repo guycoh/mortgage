@@ -297,9 +297,9 @@ const TAGLINE: Record<GoalId, string> = {
   savings: "אותו החזר חודשי לכל היותר, והכי פחות כסף משולם בסך הכול",
   balanced: "גם הקלה בהחזר וגם חיסכון בסך הכול, בסיכון מתון",
   stable: "הכי פחות חשיפה לפריים ולמדד במסגרת ההחזר",
-  consolidate: "הכי הרבה הקלה בהחזר שלא עולה יותר בסך הכול, כנגד נכס בבעלות הלקוח, והמשכנתא נשארת כמות שהיא",
-  consolidatePayment: "ההחזר החודשי הנמוך ביותר שמשתלם: כל שקל הקלה בחודש עולה לכל היותר ₪360 בסך התשלומים",
-  consolidateSavings: "אותו החזר חודשי לכל היותר, וההלוואות היקרות מתחלפות בכסף זול כנגד הנכס: הכי פחות כסף בסך הכול",
+  consolidate: "הכי הרבה הקלה בהחזר שלא עולה יותר בסך הכול",
+  consolidatePayment: "ההחזר הנמוך ביותר שמשתלם: כל שקל הקלה בחודש עולה לכל היותר ₪360 בסך התשלומים",
+  consolidateSavings: "אותו החזר לכל היותר, וההלוואות היקרות מתחלפות בכסף זול כנגד הנכס",
   consolidateNonbank: "ההלוואות הצרכניות מאוחדות אצל מלווה חוץ בנקאי, כנגד נכס בבעלות הלקוח, והמשכנתא נשארת בבנק",
   together: "המחזור המומלץ והאיחוד המשתלם ביותר, יחד",
   togetherPayment: "המשכנתא וההלוואות יחד, בהחזר החודשי הנמוך ביותר שמשתלם",
@@ -6874,7 +6874,7 @@ function separate(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): void {
     if (c.split) return `בבנק עד גבול הכללים, והיתרה אצל ${lender ?? "מלווה חוץ בנקאי"} בשעבוד שני`;
     if (c.kind === "nonbank") return c.p.structure === "secondLien" ? `אצל ${lender ?? "מלווה חוץ בנקאי"}, שעבוד שני מאחורי המשכנתא` : `אצל ${lender ?? "מלווה חוץ בנקאי"}, שעבוד ראשון על הנכס`;
     const bank = ctx.priceBank !== "system" ? BANKS.find((b) => b.id === ctx.priceBank)?.label : null;
-    return `${bank ? `בבנק ${bank}` : "בבנק"}, הלוואה לכל מטרה כנגד הדירה`;
+    return `${bank ? `בבנק ${bank}` : "בבנק"}, כל מטרה כנגד הדירה`;
   };
   const leadOf = (c: Cand): string | undefined => {
     if (c.split) return undefined;
@@ -6936,7 +6936,7 @@ function separate(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): void {
   if (bankTier && !chosen.some((c) => c.kind === "nonbank")) {
     const nb = (g: Cand["goal"]) => cands.find((c) => c.goal === g && c.kind === "nonbank" && !c.onFree);
     const c = [nb("consolidate"), nb("payment")].find((x) => x?.p.status === "ok") ?? nb("consolidate");
-    if (c) lines.push({ ...relabel(withMine(c.p), "consolidateNonbank", c.p.status === "ok" ? leadOf(c) : undefined), ...(c.p.status === "ok" ? { tagline: `${where(c)}. ${TAGLINE.consolidateNonbank}` } : {}) });
+    if (c) lines.push({ ...relabel(withMine(c.p), "consolidateNonbank", c.p.status === "ok" ? leadOf(c) : undefined), ...(c.p.status === "ok" ? { tagline: `${where(c)}. החלופה כשהבנק אינו מאשר: יחס ההחזר ושיעור המימון הם מדיניות המלווה` } : {}) });
   }
   // The section's lines replace the main build's own איחוד line, in the section's order.
   const at = proposals.findIndex((p) => p.goal === "consolidate");
