@@ -321,23 +321,26 @@ export function verifier(market: MarketSnapshot, forecast: Forecast | null) {
       const d = p.delta;
       check(d.monthly === p.metrics.monthly - r.today.monthly && Math.abs(d.totalInterest - (p.metrics.totalInterest - r.today.totalInterest)) < 0.01, `${tag(p.goal)}: delta inconsistent`);
       // 3. hard rules, recomputed
+      // (On a two-deal line each lender's tranches answer to its own solve: fuzz 2027 Z254, three all-purpose
+      // tranches from the bank's כל מטרה and the non-bank lender behind it.)
       for (const seg of ["housing", "allPurpose"] as const) {
         const ts = p.tranches.filter((t) => t.segment === seg);
         if (!ts.length) continue;
+        const one = !p.twoLenders;
         const N = ts.reduce((a, t) => a + t.amount, 0);
         const fixed = ts.filter((t) => t.track === "klz" || t.track === "kz").reduce((a, t) => a + t.amount, 0);
         // 329 binds banks only (circular 2852); a non-bank mix answers to the Fair Credit Law below.
         // At the bank that holds the mortgage, Q&A 5.1 measures all its credit on the property (checked below), not the new money.
-        if (!nonbank && !r.pricing.sameBank) check(fixed / N >= FIXED_MIN - 0.005, `${tag(p.goal)}: ${seg} fixed ${(fixed / N).toFixed(3)} < ⅓ (329 §7)`);
+        if (one && !nonbank && !r.pricing.sameBank) check(fixed / N >= FIXED_MIN - 0.005, `${tag(p.goal)}: ${seg} fixed ${(fixed / N).toFixed(3)} < ⅓ (329 §7)`);
         // A balloon is its own family beside an amortizing tranche of the same track (solve.ts famOf).
-        check(new Set(ts.map((t) => `${t.track}~${t.schedule ?? 1}`)).size === ts.length, `${tag(p.goal)}: ${seg} two tranches on one track`);
-        check(ts.length <= (seg === "housing" ? 4 : 2), `${tag(p.goal)}: ${seg} has ${ts.length} tranches`);
-        if (ts.length > 1) check(ts.every((t) => t.amount >= MIN_TRANCHE - 1000), `${tag(p.goal)}: ${seg} tranche under ₪${MIN_TRANCHE}`);
+        if (one) check(new Set(ts.map((t) => `${t.track}~${t.schedule ?? 1}`)).size === ts.length, `${tag(p.goal)}: ${seg} two tranches on one track`);
+        if (one) check(ts.length <= (seg === "housing" ? 4 : 2), `${tag(p.goal)}: ${seg} has ${ts.length} tranches`);
+        if (one && ts.length > 1) check(ts.every((t) => t.amount >= MIN_TRANCHE - 1000), `${tag(p.goal)}: ${seg} tranche under ₪${MIN_TRANCHE}`);
         // A bank writes no home-secured all-purpose loan under BANK_AP_MIN (rules.ts), unless the rule's own
         // exception holds, and then the tranche says which (keptSmall): Mizrahi-Tefahot's green track (₪10,000 to
         // ₪60,000) for a client whose mortgage stays there, or money the mix must lend (debt due now or its
         // arrears under the override, a כל מטרה mortgage row moving with the whole mortgage).
-        if (seg === "allPurpose" && !nonbank && N < BANK_AP_MIN) {
+        if (one && seg === "allPurpose" && !nonbank && N < BANK_AP_MIN) {
           wave.apSmall++;
           const forced = p.moves.some((m) => m.action !== "keep" && m.segment === "allPurpose" && (m.due || (p.refinance === "move" && m.group === "mortgage"))) || p.moves.some((m) => (m.cure ?? 0) > 0);
           const green = p.refinance === "internal" && p.priceBank === "Mizrahi Tefahot" && N >= AP_GREEN.min;
@@ -351,7 +354,7 @@ export function verifier(market: MarketSnapshot, forecast: Forecast | null) {
           check(t.amount > 0 && Number.isInteger(t.amount), `${tag(p.goal)}: tranche ${t.amount}`);
         }
         // Every tranche in ₪1,000s except the one that takes the remainder.
-        check(ts.filter((t) => !Number.isInteger(t.amount / 1000)).length <= 1, `${tag(p.goal)}: ${seg} has more than one unrounded tranche`);
+        if (one) check(ts.filter((t) => !Number.isInteger(t.amount / 1000)).length <= 1, `${tag(p.goal)}: ${seg} has more than one unrounded tranche`);
       }
       if (input.profile.income) {
         const housing = owed.filter((l) => l.group !== "loan" || l.source_type === "תמהיל אוטומטי").reduce((a, l) => a + Math.round(boardMonthly(l, todayPayment(priceLoan(l, typed(input.inflation))))), 0);
@@ -387,7 +390,8 @@ export function verifier(market: MarketSnapshot, forecast: Forecast | null) {
     }
     if (input.profile.propertyValue && p.status === "ok") {
         const housing = owed.filter((l) => l.group !== "loan").reduce((a, l) => a + Number(l.amount), 0);
-        if (!nonbank) check(housing <= LTV_MAX[input.profile.propertyType] * input.profile.propertyValue + 1, `${tag(p.goal)}: LTV ${(housing / input.profile.propertyValue).toFixed(3)}`);
+        // (A line against the other property leaves the home's mortgage as it is, a breach included: fuzz 2027 Z127.)
+        if (!nonbank && !p.onFreeProperty) check(housing <= LTV_MAX[input.profile.propertyType] * input.profile.propertyValue + 1, `${tag(p.goal)}: LTV ${(housing / input.profile.propertyValue).toFixed(3)}`);
         else if (!p.onFreeProperty) {
           // The non-bank lender's own policy: first lien, or first + second together.
           const secured = owed.filter((l) => l.group !== "loan" || l.source_type === "תמהיל אוטומטי").reduce((a, l) => a + Number(l.amount), 0);

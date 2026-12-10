@@ -6770,7 +6770,7 @@ function separate(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): void {
   const override = !!input.profile.override && ctx.reliefFirst;
   const loans = ctx.debts.filter((d) => d.group === "loan" && !d.lock && !d.due);
   const loansText = `${loans.length === 1 ? "הלוואה צרכנית אחת" : `${loans.length} הלוואות צרכניות`} בסך ${nis(sum(loans.map((d) => d.balance)))}`;
-  const relabel = (p: Proposal, goal: GoalId, lead?: string): Proposal => ({ ...p, goal, label: LABEL[goal], tagline: TAGLINE[goal], section: SECTION[goal], sameAs: undefined, ...(lead ? { reasons: [...p.reasons.slice(0, 1), lead, ...p.reasons.slice(1)].slice(0, 5) } : {}) });
+  const relabel = (p: Proposal, goal: GoalId, lead?: string): Proposal => ({ ...p, goal, label: LABEL[goal], tagline: TAGLINE[goal], section: SECTION[goal], sameAs: undefined, ...(lead ? { reasons: withLead(p.reasons, lead) } : {}) });
   // Every line is measured against the one reference (today, or today and the debt due now cleared).
   const fP = (p: Proposal) => (p.stress[0] ? p.stress[0].totalPaid - p.stress[0].todayTotalPaid : 0);
   const neutral = MATERIAL.neutral(ctx.ref.paid);
@@ -6858,6 +6858,9 @@ function separate(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): void {
       const sp = splitOf(ctx, input, b.p, goal, override);
       if (sp) cands.push({ goal, p: sp, kind: "nonbank", onFree: false, split: true });
     }
+  // An איחוד folds a loan by choice: a line that only clears debt due now is the reference, not a consolidation
+  // (fuzz 2027 Z220, under the override: the lowest payment was the reference itself, ₪0 of relief).
+  for (const c of cands) if (c.p.status === "ok" && !c.p.moves.some((m) => m.action !== "keep" && m.group === "loan" && !m.due)) c.p = { ...c.p, status: "no-gain", note: "אין הלוואה צרכנית שכדאי לאחד, מעבר לחוב שעומד לפירעון." };
   const costsNoMore = (p: Proposal) => fP(p) <= neutral;
   /** Does x beat the incumbent materially on the goal's own measure? */
   const beats = (goal: Cand["goal"], x: Proposal, inc: Proposal): boolean => {
@@ -6897,7 +6900,8 @@ function separate(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): void {
   // Built past the client's blocks, every line leads with THIS file's blocks (what it is built past).
   const built = (x: string) => x.startsWith("נבנה למרות");
   const mine = (proposals.find((x) => x.caveats.some(built))?.caveats ?? []).filter(built);
-  const withMine = (p: Proposal): Proposal => (mine.length && !p.caveats.some(built) ? { ...p, caveats: [...mine, ...p.caveats] } : p);
+  // (A nested build states its own lender's version of a block; the line leads with this file's, fuzz 2027 Z11.)
+  const withMine = (p: Proposal): Proposal => (mine.length ? { ...p, caveats: [...mine, ...p.caveats.filter((c) => !built(c))] } : p);
   const LINE: Record<Cand["goal"], GoalId> = { consolidate: "consolidate", payment: "consolidatePayment", savings: "consolidateSavings" };
   const lines: Proposal[] = [];
   const chosen: Cand[] = [];
@@ -6983,7 +6987,9 @@ function separate(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): void {
   const unions: Proposal[] = [];
   if (!(ctx.ref.due > 0))
     for (const c of cands.filter((x) => x.p.status === "ok" && (x.onFree || (x.kind === "nonbank" && x.p.structure === "secondLien"))))
-      for (const r of proposals.filter((p) => p.section === "refi" && p.status === "ok" && !p.sameAs && p.tranches.every((t) => t.segment === "housing"))) {
+      // (The מחזור at a bank: behind a non-bank first lien that just took the whole mortgage, a second non-bank
+      // lender makes no sense, the first would lend it all: fuzz 2027 Z320.)
+      for (const r of proposals.filter((p) => p.section === "refi" && p.status === "ok" && !p.sameAs && p.structure === "bank" && p.tranches.every((t) => t.segment === "housing"))) {
         const u = unionOf(ctx, r, c.onFree ? { ...c.p, onFreeProperty: true } : c.p);
         if (movesBoth(u) && (c.onFree || linkedShare(u.rows) <= Math.max(LINKED_MAX, linkedToday) + 0.005)) unions.push(u);
       }
@@ -6991,7 +6997,7 @@ function separate(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): void {
   // are, so it never spends the relief the איחוד frees. The איחוד at a separate lender with the most relief that
   // is worth its price is set in place, and the savings goal is solved again on the mortgage at the household's
   // budget: the freed payment goes into shorter, cheaper mortgage money (one bank deal does this in its own solve).
-  if (!(ctx.ref.due > 0)) {
+  if (!(ctx.ref.due > 0) && bankTier) {
     const sep = cands.filter((c) => c.p.status === "ok" && (c.onFree || c.split || (c.kind === "nonbank" && c.p.structure === "secondLien")) && relief(c.p) >= monthlyMargin && fP(c.p) <= relief(c.p) * RELIEF_PRICE_MAX);
     const c = sep.reduce<Cand | null>((b, x) => (!b || relief(x.p) > relief(b.p) ? x : b), null);
     const syn = c ? fundedOf(ctx, input, c.p, !!c.onFree) : null;
@@ -7033,6 +7039,32 @@ function separate(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): void {
   if (tBal && tPay && outdone(tBal, tPay)) out.splice(out.indexOf(tBal), 1);
   proposals.push(...out);
   foldSame(proposals, out);
+}
+
+/** What a repaid state-eligibility loan gives up (reasonsOf): said on every line that repays one. */
+const ELIGIBILITY_REASON = /^(\d+ )?הלוואו?ת הזכאות, /;
+/** A line's reasons with a lead sentence second, at most five, the eligibility sentence never cut (fuzz 2027 Z320). */
+function withLead(reasons: string[], lead: string): string[] {
+  const out = [...reasons.slice(0, 1), lead, ...reasons.slice(1)].slice(0, 5);
+  for (const e of reasons.filter((x) => ELIGIBILITY_REASON.test(x))) if (!out.includes(e)) out[out.length - 1] = e;
+  return out;
+}
+/**
+ * The figures sentences of a line read again on its own rows (two deals, or a deal on the other property): its
+ * payment and total against the reference, and first, when the board's typed read-out and the forecast disagree
+ * on the cost, both (the rule every proposal keeps: reasonsOf, verify's "disagree in sign").
+ */
+function figureReasons(ctx: Ctx, line: Proposal, lead: string, rest: string[]): string[] {
+  const R = ctx.ref.book ?? ctx.today;
+  const dPaid = line.stress[0] ? line.stress[0].totalPaid - line.stress[0].todayTotalPaid : 0;
+  const typedCost = line.metrics.totalCost - (ctx.ref.typedCost ?? ctx.today.metrics.totalCost);
+  const pay = `ההחזר החודשי ${nis(line.metrics.monthly)} במקום ${nis(ctx.ref.monthly)} ${ctx.ref.due > 0 ? "בקו ההשוואה" : "היום"} (${line.metrics.monthly <= ctx.ref.monthly ? "הקלה של" : "תוספת של"} ${nis(Math.abs(ctx.ref.monthly - line.metrics.monthly))}), והחוב כולו נגמר בעוד ${yrs(line.metrics.months)}.`;
+  const total = `בתחזית בנק ישראל ישולמו ${nis(R.paid[0] + dPaid)} בסך הכול, ${dPaid <= 0 ? "חיסכון של" : "תוספת של"} ${nis(Math.abs(dPaid))} מול ${ctx.ref.due > 0 ? "קו ההשוואה" : "היום"}.`;
+  const disagree = Math.abs(typedCost) >= 1000 && Math.abs(dPaid) > Math.max(1000, MATERIAL.neutral(ctx.ref.paid)) && Math.sign(typedCost) !== Math.sign(dPaid);
+  const both = `בלוח התמהיל, לפי הריבית המוקלדת, הריבית וההצמדה ${typedCost > 0 ? "עולות" : "יורדות"} ב-${nis(Math.abs(typedCost))}, ובתחזית בנק ישראל סך התשלומים ${dPaid > 0 ? "עולה" : "יורד"} ב-${nis(Math.abs(dPaid))}.`;
+  const elig = rest.filter((x) => ELIGIBILITY_REASON.test(x));
+  const out = [...(disagree ? [both] : []), lead, pay, ...(disagree ? [] : [total]), ...rest.filter((x) => !ELIGIBILITY_REASON.test(x) && /\d/.test(x))].slice(0, 5 - elig.length);
+  return [...out, ...elig];
 }
 
 /** Two deals' rule checks on one line: a check the first part also states is named for the part it belongs to. */
@@ -7117,21 +7149,17 @@ function splitOf(ctx: Ctx, input: AutoMixInput, bank: Proposal, goal: "consolida
   const lender = np.lender?.name ?? "מלווה חוץ בנקאי";
   const why = `שתי הלוואות כנגד הנכס: בבנק לכל מטרה ${nis(bankNew)}, עד גבול הכללים של הבנק, ואצל ${lender} בשעבוד שני ${nis(nbNew)} ל-${nbMoved.length === 1 ? "הלוואה שנשארה" : `${nbMoved.length} ההלוואות שנשארו`}, היקרות מהמחיר שלו.`;
   const line = composeLine(ctx, rows, [bank, np], { reasons: [] }, ["הבנק", lender]);
-  const R = ctx.ref.book ?? ctx.today;
-  const dPaid = line.stress[0] ? line.stress[0].totalPaid - line.stress[0].todayTotalPaid : 0;
   return {
     ...line,
     twoLenders: true,
     structure: "secondLien",
     lender: np.lender,
     structureWhy: why,
-    reasons: [
-      why,
-      `ההחזר החודשי ${nis(line.metrics.monthly)} במקום ${nis(ctx.ref.monthly)} ${ctx.ref.due > 0 ? "בקו ההשוואה" : "היום"} (${line.metrics.monthly <= ctx.ref.monthly ? "הקלה של" : "תוספת של"} ${nis(Math.abs(ctx.ref.monthly - line.metrics.monthly))}), מול ${nis(bank.metrics.monthly)} בבנק לבדו.`,
-      `בתחזית בנק ישראל ישולמו ${nis(R.paid[0] + dPaid)} בסך הכול, ${dPaid <= 0 ? "חיסכון של" : "תוספת של"} ${nis(Math.abs(dPaid))}, מול ${bank.stress[0] ? `${bank.stress[0].totalPaid <= bank.stress[0].todayTotalPaid ? "חיסכון של" : "תוספת של"} ${nis(Math.abs(bank.stress[0].totalPaid - bank.stress[0].todayTotalPaid))}` : "היום"} בבנק לבדו.`,
+    reasons: figureReasons(ctx, line, why, [
+      `בבנק לבדו ההחזר ${nis(bank.metrics.monthly)} בחודש${bank.stress[0] ? `, ו${bank.stress[0].totalPaid <= bank.stress[0].todayTotalPaid ? "חיסכון של" : "תוספת של"} ${nis(Math.abs(bank.stress[0].totalPaid - bank.stress[0].todayTotalPaid))} בתחזית` : ""}.`,
       ...bank.reasons.slice(0, 1),
       ...np.reasons.slice(0, 1),
-    ].slice(0, 5),
+    ]),
   };
 }
 
@@ -7155,12 +7183,12 @@ function fundedOf(ctx: Ctx, input: AutoMixInput, cons: Proposal, onFree: boolean
     return unmark(r, o ? { group: o.group, source_type: o.source_type, purpose: o.purpose } : { source_type: AUTOMIX_SOURCE });
   });
   const lender = cons.lender?.name ?? "מלווה חוץ בנקאי";
+  const consNew = nis(sum(cons.tranches.map((x) => x.amount)));
+  const refiNew = nis(sum(sp.tranches.map((x) => x.amount)));
   const why = onFree
-    ? `שתי הלוואות: ההלוואות הצרכניות מאוחדות כנגד הנכס הנוסף של הלקוח, בשעבוד ראשון${cons.structure === "bank" ? " בבנק" : ` אצל ${lender}`}, וההקלה שהאיחוד נותן מקצרת את המשכנתא בבנק באותו החזר.`
-    : `שני מלווים: ההלוואות הצרכניות מאוחדות אצל ${lender} בשעבוד שני, וההקלה שהאיחוד נותן מקצרת את המשכנתא בבנק באותו החזר.`;
+    ? `שתי הלוואות: ההלוואות הצרכניות מאוחדות כנגד הנכס הנוסף של הלקוח (${consNew}), בשעבוד ראשון${cons.structure === "bank" ? " בבנק" : ` אצל ${lender}`}, וההקלה שהאיחוד נותן מקצרת את המשכנתא בבנק (${refiNew}) באותו החזר.`
+    : `שני מלווים: ההלוואות הצרכניות מאוחדות אצל ${lender} בשעבוד שני (${consNew}), וההקלה שהאיחוד נותן מקצרת את המשכנתא בבנק (${refiNew}) באותו החזר.`;
   const line = composeLine(ctx, rows, [sp, cons], { reasons: [] }, ["המחזור", onFree ? "הנכס הנוסף" : lender]);
-  const dPaid = line.stress[0] ? line.stress[0].totalPaid - line.stress[0].todayTotalPaid : 0;
-  const R = ctx.ref.book ?? ctx.today;
   return {
     ...line,
     twoLenders: true,
@@ -7173,12 +7201,7 @@ function fundedOf(ctx: Ctx, input: AutoMixInput, cons: Proposal, onFree: boolean
     ...(onFree ? { onFreeProperty: true } : {}),
     ...(cons.lender ? { lender: cons.lender } : {}),
     structureWhy: why,
-    reasons: [
-      why,
-      `ההחזר החודשי ${nis(line.metrics.monthly)} במקום ${nis(ctx.ref.monthly)} היום, והחוב כולו נגמר בעוד ${yrs(line.metrics.months)}.`,
-      `בתחזית בנק ישראל ישולמו ${nis(R.paid[0] + dPaid)} בסך הכול, ${dPaid <= 0 ? "חיסכון של" : "תוספת של"} ${nis(Math.abs(dPaid))} מול היום.`,
-      ...sp.reasons.filter((x) => /^(\d+ )?הלוואו?ת הזכאות, /.test(x)),
-    ],
+    reasons: figureReasons(ctx, line, why, [...sp.reasons.slice(0, 1), ...sp.reasons.filter((x) => ELIGIBILITY_REASON.test(x))]),
   };
 }
 
@@ -7199,13 +7222,15 @@ function foldSame(proposals: Proposal[], added: Proposal[]) {
  * mortgage rows as they are, beside the consolidation's rows; the figures are the whole mix's own.
  */
 function liftOf(ctx: Ctx, p: Proposal, mortRows: ImportedLoan[], proposals: Proposal[]): Proposal {
-  const rows = [...mortRows, ...p.rows];
+  // The mortgage as the board's own copy of its rows (keptRow), as every kept row is (fuzz 2027: Z43, Z229, Z343).
+  let n = 0;
+  const rows = [...mortRows.filter((l) => l.is_guarantor || (Number(l.amount) || 0) > 0).map((l) => keptRow(l, `keep-m${++n}`)), ...p.rows];
   const book = bookOf(rows, ctx.input, ctx.f);
   const m = book.metrics;
   const t = ctx.today.metrics;
   const ids = new Set(p.moves.map((x) => x.id));
   const kept = (proposals.find((x) => x.moves.length)?.moves ?? []).filter((x) => !ids.has(x.id)).map((x) => ({ ...x, action: "keep" as const, why: "המשכנתא נשארת כמות שהיא", fee: 0, feeEstimated: false }));
-  return {
+  const lifted: Proposal = {
     ...p,
     rows,
     target: Math.round(sum(owedOnly(rows).map((r) => Number(r.amount) || 0))),
@@ -7214,7 +7239,13 @@ function liftOf(ctx: Ctx, p: Proposal, mortRows: ImportedLoan[], proposals: Prop
     moves: [...kept, ...p.moves],
     moveGroups: undefined,
     stress: stressOf(ctx.ref.book ?? ctx.today, book),
+    // The loans-only build's payments and its five-year guard were the loans' alone: the household's are read here
+    // (fuzz 2027 Z43: "no payment above ₪8,852 in five years" quoted the loans' cap on a household's line).
+    guard: undefined,
+    reasons: [],
+    caveats: p.caveats.filter((c) => !/₪[\d,]+ בחודש|שמשלמים היום/.test(c)),
   };
+  return { ...lifted, reasons: figureReasons(ctx, lifted, p.reasons[0] ?? "", p.reasons.slice(1).filter((x) => !/ההחזר|משלמים|סך התשלומים|בתרחיש/.test(x))) };
 }
 
 /**
@@ -7244,7 +7275,7 @@ function unionOf(ctx: Ctx, refi: Proposal, cons: Proposal): Proposal {
   const why = cons.onFreeProperty
     ? `שתי הלוואות: ${refi.label} של המשכנתא בבנק (${nNew(refi)}), וההלוואות הצרכניות מאוחדות כנגד הנכס הנוסף של הלקוח, שאין עליו משכנתא, בשעבוד ראשון${cons.structure === "bank" ? " בבנק" : " אצל מלווה חוץ בנקאי"}.`
     : `שני מלווים: ${refi.label} של המשכנתא בבנק (${nNew(refi)}), וההלוואות הצרכניות מאוחדות אצל מלווה חוץ בנקאי כנגד אותו נכס (${nNew(cons)}), בשעבוד שני מאחורי המשכנתא.`;
-  return {
+  const u: Proposal = {
     ...refi,
     twoLenders: true,
     goal: "together",
@@ -7276,17 +7307,13 @@ function unionOf(ctx: Ctx, refi: Proposal, cons: Proposal): Proposal {
     moveGroups: undefined,
     tranches: [...refi.tranches, ...cons.tranches],
     // The union's own figures only: each part's reasons and caveats quote that part's payment and totals.
-    reasons: [
-      why,
-      `ההחזר החודשי ${nis(m.monthly)} במקום ${nis(t.monthly)} היום (${m.monthly <= t.monthly ? "הקלה של" : "תוספת של"} ${nis(Math.abs(t.monthly - m.monthly))}).`,
-      `בתחזית בנק ישראל ישולמו ${nis(book.paid[0])} בסך הכול, ${book.paid[0] <= (ctx.ref.book ?? ctx.today).paid[0] ? "חיסכון של" : "תוספת של"} ${nis(Math.abs((ctx.ref.book ?? ctx.today).paid[0] - book.paid[0]))} מול היום.`,
-      // What the מחזור gives up stays said: a subsidised eligibility loan it repays (fuzz 2027 Z96).
-      ...refi.reasons.filter((x) => /^(\d+ )?הלוואו?ת הזכאות, /.test(x)),
-    ],
+    // (What the מחזור gives up stays said: a subsidised eligibility loan it repays, fuzz 2027 Z96.)
+    reasons: [],
     caveats: Array.from(new Set([...cons.caveats, ...refi.caveats])).filter((c) => !/סך התשלומים|₪[\d,]+ בחודש/.test(c)),
     checks: partChecks(refi.checks, cons.checks, cons.lender?.name ?? "האיחוד"),
     stress: stressOf(ctx.ref.book ?? ctx.today, book),
   };
+  return { ...u, reasons: figureReasons(ctx, u, why, refi.reasons.filter((x) => ELIGIBILITY_REASON.test(x))) };
 }
 
 /**
