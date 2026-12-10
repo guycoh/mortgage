@@ -10,6 +10,8 @@
 //   git archive <base> app/aa105test/lib/automix | tar -x -C <tmp>   (never committed)
 //   copy <tmp>/app/aa105test/lib/automix to app/aa105test/lib/automix-base
 //   npx tsx --tsconfig tsconfig.json scripts/automix-regress.mts [--base app/aa105test/lib/automix-base] [--only L44,r02] [--profile none|typical]
+//   (/aa107test's frozen engine, app/aa107test/lib/automix, is a ready base: the
+//   optimizer before the 2026-12-10 איחוד rebuild.)
 //
 // Letters are numbered L01… in file order and never named; reports are r01…
 import fs from "node:fs";

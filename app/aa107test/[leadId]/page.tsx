@@ -1,4 +1,4 @@
-// /aa107test/<leadId> — one lead's board with תמהיל אופטימלי.
+// /aa107test/<leadId> — one lead's board with תמהיל אופטימלי (frozen, see ../page.tsx).
 // Same lead resolution as /aa105test/<leadId>.
 
 import { notFound, redirect } from "next/navigation";
@@ -38,5 +38,5 @@ export default async function LeadBoardPage({
   const { data, error } = await supabase.from("leads").select("id, name").eq("id", id).limit(1);
   if (error || !data?.length) notFound();
 
-  return <Simulator lead={data[0]} initialTool={parseTool(tool)} variant="v105" base="/aa107test" autoMix />;
+  return <Simulator lead={data[0]} initialTool={parseTool(tool)} variant="v105" base="/aa107test" autoMix="v107" />;
 }

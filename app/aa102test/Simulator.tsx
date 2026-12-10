@@ -145,6 +145,9 @@ const CostMap = dynamic(() => import("@/app/aa105test/components/CostMap"), { ss
 // תמהיל אופטימלי — the goal-driven mix builder, code-split and offered only where
 // the route asks for it (`autoMix`), so the other boards never load the solver.
 const AutoMix = dynamic(() => import("@/app/aa105test/components/AutoMix"), { ssr: false });
+// /aa107test keeps the builder as it was before the איחוד rebuild (2026-12-10), a
+// frozen sheet + engine copy for comparison; /aa110test runs the live one above.
+const AutoMixV107 = dynamic(() => import("@/app/aa107test/components/AutoMix"), { ssr: false });
 
 type Mix = {
   id: string;
@@ -358,8 +361,10 @@ export default function Simulator({
   variant?: "v105";
   /** The route this board lives under — where the lead picker navigates. */
   base?: string;
-  /** /aa107test: offer תמהיל אופטימלי — the goal-driven mix builder (app/aa105test/components/AutoMix). */
-  autoMix?: boolean;
+  /** Offer תמהיל אופטימלי — the goal-driven mix builder. true = the live sheet
+   *  (app/aa105test/components/AutoMix, /aa110test); "v107" = the frozen copy
+   *  /aa107test keeps for comparison (app/aa107test/components/AutoMix). */
+  autoMix?: boolean | "v107";
 }) {
   const v105 = variant === "v105";
   /** No picker, chip or save: lead saving is switched off app-wide
@@ -1758,7 +1763,7 @@ export default function Simulator({
                     onBoard={loans}
                     onImport={enqueueImport}
                     onClear={() => setAskClear(true)}
-                    shelf={autoMix}
+                    shelf={!!autoMix}
                     onOpen={(i) => {
                       setDocAt(i);
                       setShowDoc(true);
@@ -2085,7 +2090,7 @@ export default function Simulator({
                 // do to a proposal, so both gates read off the one flag.
                 isBase={isPrimaryMix}
                 master={master?.loans ?? null}
-                clear={autoMix}
+                clear={!!autoMix}
                 target={activeMix?.target_amount ?? null}
                 onTarget={setTarget}
                 onChange={setLoans}
@@ -2317,8 +2322,10 @@ export default function Simulator({
         }}
         onClose={closeClear}
       />
-      {autoMix && autoOpen && master && (
-        <AutoMix
+      {autoMix && autoOpen && master && (() => {
+        const Sheet = autoMix === "v107" ? AutoMixV107 : AutoMix;
+        return (
+        <Sheet
           master={master.loans}
           forecast={forecastState?.forecast ?? forecastState?.boi ?? null}
           forecastOn={econMode === "forecast" && !!activeForecast}
@@ -2330,7 +2337,8 @@ export default function Simulator({
           onApply={applyAutoMix}
           onClose={() => setAutoOpen(false)}
         />
-      )}
+        );
+      })()}
 
       {sharePair &&
         (() => {
