@@ -14,7 +14,9 @@
 // (the subline), how to do it without dragging (the button), and what it takes
 // (the formats). A first-time advisor should need none of them explained.
 //
-// The file never leaves the tab: the PDF is decoded here, in the browser.
+// The PDF is decoded here, in the browser. Since 2026-12-10 every dropped PDF
+// is also kept — uploaded to the private report archive beside the reading,
+// never in its way (lib/archive.client.ts).
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useAnimationControls } from "motion/react";
@@ -38,6 +40,7 @@ import { parseBankStatement } from "@/lib/bank-parser";
 import { assembleDrop, type PdfPart } from "@/lib/bank-parser/assemble";
 import { bankStatementToLoans } from "@/lib/bank-parser/to-loans";
 import { track } from "../lib/track.client";
+import { archiveDrop, fateOf, noteFate, type DropFate } from "../lib/archive.client";
 import { FAMILY, importReportToLoans, type ImportedLoan, type ImportSummary } from "../lib/credit";
 import Btn from "./Btn";
 import { BankIcon } from "./bankIcons";
@@ -254,6 +257,10 @@ export default function Bay({
         setRejects((n) => n + 1);
         return;
       }
+      // Every PDF in the drop is kept, whatever the reader makes of it. The
+      // upload starts now, beside the reading; what the reader found follows.
+      const archive = archiveDrop(pdfs);
+      const fates = new Map<File, DropFate>();
       setBusy(true);
       setError("");
       const t0 = performance.now();
@@ -279,9 +286,11 @@ export default function Bay({
                 "הקובץ הוא תמונה (סריקה או צילום מסך שהודפס ל-PDF) ואין בו טקסט לקריאה. יש להוריד את המסמך המקורי מאתר הבנק או ממערכת נתוני אשראי."
               );
               track("import", { ok: false, file_name: f.name, error: "image-only" });
+              noteFate(fates, f, { outcome: "image-only", pages: pages.length });
             } else parts.push({ name: f.name, pages, file: f });
           } catch (e) {
             say(f.name, (e as Error)?.message || "לא הצלחנו לקרוא את המסמך.");
+            noteFate(fates, f, { outcome: "unreadable", error: (e as Error)?.message || "unreadable" });
           }
         }
 
@@ -294,6 +303,17 @@ export default function Bay({
         for (const it of items) {
           const name = it.kind === "letter" ? it.names.join(" + ") : parts[it.part].name;
           const pageCount = it.kind === "letter" ? it.pages.length : parts[it.part].pages.length;
+          // The files this item was read from, for the archive: a letter the
+          // bank sent in parts is several, each kept as the file that was dropped.
+          const from = it.kind === "letter" ? it.parts : [it.part];
+          const fate = (f: DropFate) => {
+            for (const p of from)
+              noteFate(fates, parts[p].file, {
+                ...f,
+                pages: parts[p].pages.length,
+                ...(from.length > 1 ? { letter: name, parts: from.length } : {}),
+              });
+          };
           try {
             let summary: ImportSummary;
             let file: File;
@@ -324,6 +344,7 @@ export default function Bay({
                 skipped: summary.skipped.reduce((s, x) => s + x.count, 0),
                 error: "no-importable-rows",
               });
+              fate({ ...fateOf(summary, pageCount), outcome: "no-rows" });
               say(
                 name,
                 summary.skipped.length
@@ -345,7 +366,10 @@ export default function Bay({
               (summary.bank?.loans ?? []).map((l) => l.loanNumber).sort().join(","),
               summary.kind === "credit" ? summary.loans.length : "",
             ].join("|");
-            if (loaded.has(key)) continue;
+            if (loaded.has(key)) {
+              fate({ ...fateOf(summary, pageCount), outcome: "duplicate" });
+              continue;
+            }
             loaded.add(key);
 
             track("import", {
@@ -367,6 +391,7 @@ export default function Bay({
             // analysis, and re-picking it just to look at it is friction. A
             // letter put together from several files is one PDF, in page order.
             ready.push({ ...summary, file });
+            fate({ ...fateOf(summary, pageCount), outcome: "loaded" });
           } catch (e) {
             track("import", {
               ok: false,
@@ -375,9 +400,11 @@ export default function Bay({
               error: ((e as Error)?.message || "unreadable").slice(0, 300),
             });
             say(name, (e as Error)?.message || "לא הצלחנו לקרוא את המסמך.");
+            fate({ outcome: "error", error: ((e as Error)?.message || "unreadable").slice(0, 300) });
           }
         }
       } finally {
+        archive.settle(fates);
         setBusy(false);
         depth.current = 0;
         setDrag(false);

@@ -101,7 +101,10 @@ Schedules 1 שפיצר · 2 קרן שווה · 3 בלון חלקי · 4 בלון
 Track identity comes from the STATIC `app/data/paths.ts` (1 פריים · 2 קל"צ · 3 ק"צ · 4 מל"צ · 5 מ"צ; `indexed` flag), never from the API.
 `app/data/amortization_schedules.ts` names the schedules.
 
-## 5. Parsers (client-side, PDF never leaves the browser)
+## 5. Parsers (client-side — the PDF is READ in the browser)
+
+Since 2026-12-10 every PDF dropped on a board is also KEPT (owner's ask: daily drops were being lost): `Bay.tsx` → `lib/archive.client.ts` uploads it beside the reading to the private Storage bucket `report-drops` at `pdf/<sha256>.pdf` (signed upload URL from `/api/simulator/report-archive`, read back and hash-checked server-side) and records one `report_file` row in `sim_events` with what the reader made of it (`data.sha256`, `data.outcome`, `data.stored`). `loadEvents` keeps those rows out of the console. Pull them for testing with `npx tsx --tsconfig tsconfig.json scripts/report-archive.mts list|pull <dir outside the repo>|orphans`.
+
 
 - `lib/credit-parser/` — חיווי אשראי / דוח ריכוז נתונים (BDI). `extract.client.ts` (pdf.js) → `parse.ts`/`report.ts` → `loan-mapping.ts#extractLoans` (balance, rate, term, track label, purpose 201-017, anchor 201-034/035, printed payment 201-046). Term is measured from the report date, not today.
 - `lib/bank-parser/` — bank payoff letters: `banks/{leumi,poalim,discount,mizrahi,jerusalem}.ts` (mercantile = discount template), `types.ts` (`BankTranche`: principal, indexation, breakFee, anchor/margin/reset, dates), `to-loans.ts` (tranche → `ImportedLoan`, fills `indexation`, `prepayment_fee`, `purpose`), `purpose.ts` (`PurposeKind`, `classifyPurpose`, `creditReportPurpose`), `analysis.ts` (`StatementAnalysis`: tracks, payoff, break fees, findings).

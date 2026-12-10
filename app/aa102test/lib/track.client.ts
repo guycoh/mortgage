@@ -14,8 +14,8 @@
 const onBoard = () =>
   typeof window !== "undefined" && window.location.pathname.startsWith("/simulator/board");
 
-/** One id per tab session, so the funnel (view → drop → save) can be read. */
-function sessionId(): string {
+/** One id per tab session, so the funnel (view → drop → save) can be read. Also stamps archived drops. */
+export function sessionId(): string {
   try {
     const k = "sim_session";
     let v = window.sessionStorage.getItem(k);

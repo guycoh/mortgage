@@ -40,12 +40,21 @@ export const EVENT_NAMES = [
 
 export type EventName = (typeof EVENT_NAMES)[number];
 
+/**
+ * One PDF dropped on a board, kept in the report archive
+ * (app/simulator/lib/reportArchive.ts). Written by its own route on every
+ * board, not by the beacon — so it is not in EVENT_NAMES, which is what the
+ * beacon accepts — and kept out of the console by loadEvents.
+ */
+export const ARCHIVE_EVENT = "report_file";
+
 export interface SimEvent {
   id?: number;
   ts: string; // ISO
-  event: EventName;
+  event: EventName | typeof ARCHIVE_EVENT;
   session_id?: string | null;
-  surface?: "board" | "aa102test" | null;
+  /** "board" for the beacon; the archive writes the board's route ("aa107test", …). */
+  surface?: string | null;
   lead_id?: number | null;
   lead_name?: string | null;
   operator?: string | null;
@@ -118,6 +127,7 @@ export async function loadEvents(days: number): Promise<LoadedEvents> {
     const { data, error } = await db
       .from("sim_events")
       .select("*")
+      .neq("event", ARCHIVE_EVENT)
       .gte("ts", since)
       .order("ts", { ascending: false })
       .limit(20_000);
@@ -139,7 +149,7 @@ export async function loadEvents(days: number): Promise<LoadedEvents> {
           return null;
         }
       })
-      .filter((r): r is SimEvent => !!r && r.ts >= since);
+      .filter((r): r is SimEvent => !!r && r.ts >= since && r.event !== ARCHIVE_EVENT);
     if (rows.length) {
       sources.file = true;
       out.push(...rows);
