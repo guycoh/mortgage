@@ -7035,6 +7035,12 @@ function separate(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): void {
   foldSame(proposals, out);
 }
 
+/** Two deals' rule checks on one line: a check the first part also states is named for the part it belongs to. */
+function partChecks(first: Check[], other: Check[], part: string): Check[] {
+  const own = new Set(first.map((c) => c.label));
+  return [...first, ...other.map((c) => (own.has(c.label) ? { ...c, label: `${c.label}, ${part}` } : c))];
+}
+
 /** A marker on rows carried through a nested build, to find them again among its kept rows. */
 const PART = "automix_part";
 type Marked = ImportedLoan & { [PART]?: "bank" | "cons" };
@@ -7048,7 +7054,7 @@ const unmark = (r: ImportedLoan, restore: Partial<ImportedLoan>): ImportedLoan =
  * One line from two deals solved apart (the split איחוד, the מחזור that spends the איחוד's relief): its rows, and
  * every figure read again on those rows against this build's reference, as the board will read the tab.
  */
-function composeLine(ctx: Ctx, rows: ImportedLoan[], parts: Proposal[], over: Partial<Proposal> & Pick<Proposal, "reasons">): Proposal {
+function composeLine(ctx: Ctx, rows: ImportedLoan[], parts: Proposal[], over: Partial<Proposal> & Pick<Proposal, "reasons">, names: string[]): Proposal {
   const book = bookOf(rows, ctx.input, ctx.f);
   const m = book.metrics;
   const t = ctx.today.metrics;
@@ -7078,7 +7084,7 @@ function composeLine(ctx: Ctx, rows: ImportedLoan[], parts: Proposal[], over: Pa
     moveGroups: moveGroupsOf(moves),
     tranches: parts.flatMap((p) => p.tranches),
     caveats: Array.from(new Set(parts.flatMap((p) => p.caveats))).filter((c) => !/סך התשלומים|₪[\d,]+ בחודש/.test(c)),
-    checks: parts.flatMap((p) => p.checks),
+    checks: parts.slice(1).reduce((cs, p, i) => partChecks(cs, p.checks, names[i + 1] ?? "החלק השני"), base.checks),
     stress: stressOf(ref, book),
     ...over,
   };
@@ -7110,7 +7116,7 @@ function splitOf(ctx: Ctx, input: AutoMixInput, bank: Proposal, goal: "consolida
   const nbMoved = np.moves.filter((m) => m.action !== "keep" && m.group === "loan");
   const lender = np.lender?.name ?? "מלווה חוץ בנקאי";
   const why = `שתי הלוואות כנגד הנכס: בבנק לכל מטרה ${nis(bankNew)}, עד גבול הכללים של הבנק, ואצל ${lender} בשעבוד שני ${nis(nbNew)} ל-${nbMoved.length === 1 ? "הלוואה שנשארה" : `${nbMoved.length} ההלוואות שנשארו`}, היקרות מהמחיר שלו.`;
-  const line = composeLine(ctx, rows, [bank, np], { reasons: [] });
+  const line = composeLine(ctx, rows, [bank, np], { reasons: [] }, ["הבנק", lender]);
   const R = ctx.ref.book ?? ctx.today;
   const dPaid = line.stress[0] ? line.stress[0].totalPaid - line.stress[0].todayTotalPaid : 0;
   return {
@@ -7152,7 +7158,7 @@ function fundedOf(ctx: Ctx, input: AutoMixInput, cons: Proposal, onFree: boolean
   const why = onFree
     ? `שתי הלוואות: ההלוואות הצרכניות מאוחדות כנגד הנכס הנוסף של הלקוח, בשעבוד ראשון${cons.structure === "bank" ? " בבנק" : ` אצל ${lender}`}, וההקלה שהאיחוד נותן מקצרת את המשכנתא בבנק באותו החזר.`
     : `שני מלווים: ההלוואות הצרכניות מאוחדות אצל ${lender} בשעבוד שני, וההקלה שהאיחוד נותן מקצרת את המשכנתא בבנק באותו החזר.`;
-  const line = composeLine(ctx, rows, [sp, cons], { reasons: [] });
+  const line = composeLine(ctx, rows, [sp, cons], { reasons: [] }, ["המחזור", onFree ? "הנכס הנוסף" : lender]);
   const dPaid = line.stress[0] ? line.stress[0].totalPaid - line.stress[0].todayTotalPaid : 0;
   const R = ctx.ref.book ?? ctx.today;
   return {
@@ -7278,7 +7284,7 @@ function unionOf(ctx: Ctx, refi: Proposal, cons: Proposal): Proposal {
       ...refi.reasons.filter((x) => /^(\d+ )?הלוואו?ת הזכאות, /.test(x)),
     ],
     caveats: Array.from(new Set([...cons.caveats, ...refi.caveats])).filter((c) => !/סך התשלומים|₪[\d,]+ בחודש/.test(c)),
-    checks: [...refi.checks, ...cons.checks],
+    checks: partChecks(refi.checks, cons.checks, cons.lender?.name ?? "האיחוד"),
     stress: stressOf(ctx.ref.book ?? ctx.today, book),
   };
 }
