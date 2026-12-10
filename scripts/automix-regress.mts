@@ -182,8 +182,9 @@ for (const c of await cases()) {
     // And the combined row keeps what the old build recommended: by the payment value test, no worse.
     const oRec = old.proposals.find((p: Proposal) => p.goal === old.recommended) as Proposal | undefined;
     if (oRec && oRec.status === "ok" && movesLoan(oRec)) {
-      const both = now0.proposals.find((p) => p.goal === "together" && p.status === "ok");
       const W = (p: Proposal) => p.metrics.monthly + (p.stress[0] ? p.stress[0].totalPaid - p.stress[0].todayTotalPaid : 0) / RELIEF_PRICE_MAX;
+      // (Three combined lines since 2026-12-10, מאוזן, the lowest payment and the saving: the best of them by the test.)
+      const both = now0.proposals.filter((p) => p.section === "together" && p.status === "ok").reduce<Proposal | undefined>((b, p) => (!b || W(p) < W(b) ? p : b), undefined);
       const tolW = Math.max(10, 0.002 * oRec.metrics.monthly);
       const v = !both ? "OLD MIX BETTER" : W(both) <= W(oRec) + tolW ? (W(both) < W(oRec) - tolW ? "new better" : "same") : "OLD MIX BETTER";
       const line = `${c.id.padEnd(8)}${tag.padEnd(8)}${"together".padEnd(9)}${v.padEnd(26)}the old recommendation (${oRec.goal}, loans in) ₪${fmt(oRec.metrics.monthly)}/value ${fmt(W(oRec))}; today's מחזור ואיחוד יחד ${both ? `₪${fmt(both.metrics.monthly)}/value ${fmt(W(both))}` : "none"}`;

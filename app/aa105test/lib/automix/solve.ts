@@ -832,6 +832,17 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
   if (sol.status !== "optimal" && !incumbent)
     return { ok: false, status: sol.status, refinance: [], amounts: {}, objective: NaN, setupHousing: 0, setupAp: 0 };
   const val = new Map(sol.variables);
+  // The solver's point, held to every row of the model it was given. yalps can report "optimal" for a point
+  // outside the model (r01+r02 under a typical profile: the one-term neighbourhood solve returned ₪645,827 of
+  // all-purpose money against a §10א room of ₪202,000, and the line died at the final 329 check); such a
+  // point is no answer, and the search goes on from the others.
+  const broken = violatedRow(C, V, val);
+  if (broken) {
+    VIOLATIONS.n++;
+    VIOLATIONS.by[broken.row.replace(/[:_].*$/, "")] = (VIOLATIONS.by[broken.row.replace(/[:_].*$/, "")] ?? 0) + 1;
+    if (VIOLATIONS.log) console.log(`VIOL ${broken.row} by ${broken.by.toExponential(3)} (scale ${broken.scale.toExponential(2)}) ${relaxed ? "LP" : ""}${oneTerm ? " 1T" : ""} ${sol.status}`);
+    if (!VIOLATIONS.measureOnly) return { ok: false, status: "violated", refinance: [], amounts: {}, objective: NaN, setupHousing: 0, setupAp: 0 };
+  }
   const amounts: Record<string, number> = {};
   for (const c of use) {
     const x = (val.get(`x:${c.key}`) ?? 0) * U;
@@ -855,6 +866,43 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
     setupHousing: anyH ? s.setupHousing : 0,
     setupAp: anyAp ? s.setupAp - (anyH ? shared : 0) : 0,
   };
+}
+
+/**
+ * How often a solver point broke a row of its own model, by row family (the check prints it). `measureOnly`
+ * (env AUTOMIX_VIOL=measure) counts without refusing; AUTOMIX_VIOL=log prints each one.
+ */
+const ENV_VIOL = typeof process !== "undefined" ? process.env?.AUTOMIX_VIOL ?? "" : "";
+export const VIOLATIONS = { n: 0, by: {} as Record<string, number>, measureOnly: ENV_VIOL.includes("measure"), log: ENV_VIOL.includes("log") };
+/**
+ * A row's tolerance: 5e-5 of its scale, at least 5e-3 (₪5 on a money row in thousands, 0.005 of a
+ * binary): above the float residue measured on the fixtures (₪13–32 of funding on a ₪1–1.5M row, ₪2.5 of a
+ * closed tranche), far below the breaches it exists to catch (₪276–2,253 a month over a budget, ₪1,464 and
+ * ₪11,890 of debt left unfunded, a ₪1,907 tranche with its open binary off, all-purpose money with its file
+ * binary off).
+ */
+const ROW_TOL = 5e-5;
+const ROW_TOL_ABS = 5e-3;
+function violatedRow(C: Map<string, { min?: number; max?: number; equal?: number }>, V: Map<string, Map<string, number>>, val: Map<string, number>): { row: string; by: number; scale: number } | null {
+  const act = new Map<string, number>();
+  const mag = new Map<string, number>();
+  for (const [v, rows] of Array.from(V.entries())) {
+    const x = val.get(v) ?? 0;
+    if (!x) continue;
+    for (const [r, a] of Array.from(rows.entries())) {
+      act.set(r, (act.get(r) ?? 0) + a * x);
+      mag.set(r, (mag.get(r) ?? 0) + Math.abs(a * x));
+    }
+  }
+  let worst: { row: string; by: number; scale: number } | null = null;
+  for (const [r, b] of Array.from(C.entries())) {
+    const a = act.get(r) ?? 0;
+    const scale = Math.max(1, mag.get(r) ?? 0, Math.abs(b.max ?? 0), Math.abs(b.min ?? 0), Math.abs(b.equal ?? 0));
+    const tol = Math.max(ROW_TOL_ABS, ROW_TOL * scale);
+    const by = b.equal !== undefined ? Math.abs(a - b.equal) - tol : Math.max(b.max !== undefined ? a - b.max - tol : -Infinity, b.min !== undefined ? b.min - a - tol : -Infinity);
+    if (by > 0 && (!worst || by / scale > worst.by / worst.scale)) worst = { row: r, by, scale };
+  }
+  return worst;
 }
 
 const better = (a: Plan, b: Plan) => a.ok && (!b.ok || a.objective < b.objective - Math.max(1e-6, Math.abs(b.objective) * 1e-9));

@@ -116,7 +116,9 @@ function sameUnderOverride(on: AutoMixResult, off: AutoMixResult): boolean {
   const gated = new Set(off.proposals.filter((p) => (p.note ?? "").startsWith("הכסף החדש")).map((p) => p.goal));
   // מחזור ואיחוד יחד is built from the איחוד lines: one the cost share gated is gated in it too.
   const derived = new Set<string>();
-  if (gated.has("consolidate") || gated.has("consolidateNonbank")) derived.add("together");
+  // (Since 2026-12-10 every איחוד line picks its lender among several builds, so one gated line can move the others.)
+  const CONS = ["consolidate", "consolidatePayment", "consolidateSavings", "consolidateNonbank"];
+  if (CONS.some((g) => gated.has(g))) for (const g of [...CONS, "together", "togetherPayment", "togetherSavings"]) derived.add(g);
   for (const p of on.proposals) if (gated.has(p.goal) && p.status === "ok") check(p.caveats.some((c) => c.includes("גבוהות מדי ביחס לחוב")), `${p.goal}: built past the cost share without saying so`);
   const cut = (x: AutoMixResult) =>
     JSON.stringify({ ...x, ms: 0, ...(gated.size ? { recommended: null } : {}), proposals: x.proposals.map((p) => (gated.has(p.goal) || derived.has(p.goal) ? { goal: p.goal } : gated.size ? { ...p, sameAs: undefined } : p)) });
@@ -278,7 +280,7 @@ const cases: Case[] = [
     profile: { propertyValue: 2_000_000 },
     expect: (r) => [
       [r.proposals.filter((p) => p.status === "ok").every((p) => p.checks.some((c) => c.label.startsWith("שיעור מימון") && c.ok)), "LTV reported and holding"],
-      [r.proposals.filter((p) => p.goal !== "consolidateNonbank" && !(p.goal === "together" && p.structure !== "bank")).every((p) => p.tranches.every((t) => t.segment === "housing")), "no all-purpose money above the §10א cap"],
+      [r.proposals.filter((p) => p.structure === "bank" && !p.onFreeProperty && !p.twoLenders).every((p) => p.tranches.every((t) => t.segment === "housing")), "no all-purpose money above the §10א cap"],
       [r.proposals.some((p) => p.status === "ok"), "housing moves stay possible"],
     ],
   },
@@ -391,7 +393,7 @@ const bad: BadCase[] = [
     profile: { tier: "nonbank" },
     expect: (on, off) => [
       [off.proposals.every((p) => p.status !== "ok"), "off: nothing moves without collateral"],
-      [on.proposals.some((p) => (p.goal === "consolidate" || p.goal === "consolidateNonbank") && p.status === "ok"), "on: consolidation against a property to be pledged"],
+      [on.proposals.some((p) => p.section === "consolidate" && p.status === "ok"), "on: consolidation against a property to be pledged"],
     ],
   },
   {

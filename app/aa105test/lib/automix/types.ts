@@ -38,18 +38,40 @@ export type GoalId =
   | "balanced"
   /** יציבות מרבית — the least exposure to prime and CPI the budget allows. */
   | "stable"
-  /** איחוד הלוואות בבנק — the mortgage untouched, consumer debt folded into the bank's all-purpose money (329 binds). */
+  /**
+   * איחוד מאוזן — the mortgage untouched, consumer debt folded into money secured on a property the client owns:
+   * the most relief that costs nothing more in total (up to ¾ of the way to the lowest payment), else half the
+   * way and the price said. At the lender that does best on it: the bank (כל מטרה, 329 binds), a non-bank lender
+   * behind the bank mortgage, or the client's other, mortgage-free property (index.ts separate).
+   */
   | "consolidate"
+  /**
+   * איחוד להחזר נמוך — the same product, the lowest monthly payment that is worth its price (the payment goal's
+   * value test: month one + forecast total paid above the reference / 360), at the lender that does best on it.
+   */
+  | "consolidatePayment"
+  /**
+   * איחוד לחיסכון מרבי — the same product, at no higher a payment than the budget, the least paid overall: dear
+   * loans folded into cheaper home-secured money on terms that keep the payment, cheap loans left as they are.
+   */
+  | "consolidateSavings"
   /**
    * איחוד הלוואות חוץ בנקאי — the same, at a non-bank lender from the office's table, on a second lien behind
    * the bank mortgage (329 does not bind it; the Fair Credit Law does).
    */
   | "consolidateNonbank"
   /**
-   * מחזור ואיחוד יחד — the recommended מחזור and the better איחוד together: one bank deal (the מחזור goal solved
+   * מחזור ואיחוד מאוזן — the recommended מחזור and the better איחוד together: one bank deal (the מחזור goal solved
    * with the loans in it), or the מחזור at the bank and the איחוד behind it at a non-bank lender.
    */
-  | "together";
+  | "together"
+  /** מחזור ואיחוד להחזר נמוך — mortgage and loans together, the lowest payment worth its price (the value test). */
+  | "togetherPayment"
+  /**
+   * מחזור ואיחוד לחיסכון מרבי — mortgage and loans together at no higher a payment than the budget, the least paid
+   * overall: the relief the loans free goes into shorter, cheaper mortgage money.
+   */
+  | "togetherSavings";
 
 export type PropertyType = "single" | "replacement" | "investment";
 
@@ -131,8 +153,10 @@ export type AutoMixInput = {
   /**
    * What the מחזור goals may move. "refi" (default): the mortgage only, consumer loans are איחוד's. "all": the
    * mortgage and the loans in one bank deal (the build before the separation; מחזור ואיחוד יחד uses it).
+   * "loans": the consumer loans only, the mortgage as it is: the goals solved as איחוד הלוואות (index.ts separate
+   * builds its goal lines from it).
    */
-  scope?: "refi" | "all";
+  scope?: "refi" | "all" | "loans";
   /**
    * The board's analysis of the credit report(s) behind the master
    * (analyseReports, the same object the analysis modal reads). Optional — a
@@ -345,6 +369,12 @@ export type Proposal = {
   structureWhy?: string;
   /** איחוד against the client's other, mortgage-free property (ClientProfile.freeProperty), on a first lien. */
   onFreeProperty?: boolean;
+  /**
+   * Two deals read as one line (index.ts separate): the split איחוד (the bank's כל מטרה money and a non-bank
+   * lender behind it), or a מחזור at the bank beside an איחוד at another lender or on the other property. Each
+   * part was solved, and is held, under its own lender's law; `checks` holds both parts'.
+   */
+  twoLenders?: boolean;
   /**
    * The non-bank lender of the office's table this line is priced at (tiers.ts NONBANK_LENDERS): its name, its
    * LTV cap (share of the property's value, null = not stated) and its file fee (share of the loan).

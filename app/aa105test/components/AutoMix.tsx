@@ -204,7 +204,7 @@ function left(of: DebtMove[]): string {
 const SECTION_HEAD: Record<NonNullable<Proposal["section"]>, { title: string; sub: string }> = {
   refi: { title: "מחזור המשכנתא", sub: "המשכנתא בלבד, וההלוואות הצרכניות נשארות כמות שהן" },
   consolidate: { title: "איחוד הלוואות", sub: "ההלוואות הצרכניות בלבד, כנגד נכס בבעלות הלקוח. המשכנתא נשארת כמות שהיא" },
-  together: { title: "מחזור ואיחוד", sub: "המשכנתא וההלוואות הצרכניות יחד, בעסקה אחת" },
+  together: { title: "מחזור ואיחוד", sub: "המשכנתא וההלוואות הצרכניות יחד, בעסקה אחת בבנק או בשתי הלוואות" },
 };
 
 /** WHICH PRODUCT A LINE IS (owner, 2026-12-05: "unclear whether what we offer
@@ -232,7 +232,7 @@ function ProdTag({ sect }: { sect: Sect }) {
 }
 
 /** Which mix opens when the engine recommends none: the order its own recommendation walks, the lowest payment last. */
-const OPEN_ORDER: GoalId[] = ["balanced", "savings", "stable", "years", "consolidate", "payment"];
+const OPEN_ORDER: GoalId[] = ["balanced", "savings", "stable", "years", "together", "togetherSavings", "consolidate", "consolidateSavings", "consolidateNonbank", "payment", "togetherPayment", "consolidatePayment"];
 
 /** The mix's colour signature — share of balance per track. */
 function MixBar({ m }: { m: MixMetrics }) {
@@ -575,6 +575,8 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
   const set = <K extends keyof ClientProfile>(k: K, v: ClientProfile[K]) => setProfile((p) => ({ ...p, [k]: v }));
 
   const offered = useMemo(() => (result?.proposals ?? []).filter((p) => !p.sameAs), [result]);
+  /** Does the client's home carry a bank mortgage today (a first lien elsewhere replaces it, or stands alone)? */
+  const hasMortgage = useMemo(() => master.some((l) => !l.is_guarantor && l.group === "mortgage" && (Number(l.amount) || 0) > 0), [master]);
   const usable = useMemo(() => offered.filter((p) => p.status === "ok"), [offered]);
   // The open line: the advisor's pick while it still exists, else the recommendation.
   const current: Proposal | null = useMemo(() => {
@@ -1189,17 +1191,23 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
                     <h2 className="am-detail-h">
                       {current.label}
                       <ProdTag sect={current.section ?? "refi"} />
-                      {current.structure === "bank" && current.refinance && current.priceBank && (
-                        <span className="am-tag" data-tone="bank">
-                          {current.refinance === "internal" ? "מחזור פנימי" : "מעבר בנק"}
+                      {current.structure === "bank" && current.refinance && current.priceBank && !current.onFreeProperty && (
+                        <span className="am-tag" data-tone="bank" title={current.section === "consolidate" ? current.structureWhy : undefined}>
+                          {current.section === "consolidate" ? "כל מטרה בבנק" : current.refinance === "internal" ? "מחזור פנימי" : "מעבר בנק"}
                           {current.priceBank !== "system" ? `, ${BANKS.find((b) => b.id === current.priceBank)?.label ?? ""}` : ""}
                         </span>
                       )}
-                      {current.structure && current.structure !== "bank" && (
-                        <span className="am-tag" title={current.structureWhy}>
-                          {current.structure === "secondLien" ? "שעבוד שני, מאחורי המשכנתא בבנק" : "שעבוד ראשון, במקום המשכנתא בבנק"}
+                      {current.onFreeProperty && (
+                        <span className="am-tag" data-tone={current.structure === "bank" ? "bank" : undefined} title={current.structureWhy}>
+                          {current.structure === "bank" ? "שעבוד ראשון על הנכס הנוסף, בבנק" : "שעבוד ראשון על הנכס הנוסף"}
                         </span>
                       )}
+                      {current.structure && current.structure !== "bank" && !current.onFreeProperty && (
+                        <span className="am-tag" title={current.structureWhy}>
+                          {current.structure === "secondLien" ? "שעבוד שני, מאחורי המשכנתא בבנק" : hasMortgage ? "שעבוד ראשון, במקום המשכנתא בבנק" : "שעבוד ראשון על הנכס"}
+                        </span>
+                      )}
+                      {current.lender && current.structure !== "bank" && <span className="am-tag">{current.lender.name}</span>}
                     </h2>
                     <h3>הכסף החדש</h3>
                     {current.tranches.length > 0 ? (
