@@ -6819,7 +6819,13 @@ function separate(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): void {
   // The client's own lender kind: the payment and savings goals with the mortgage held.
   take(buildAutoMix({ ...input, goals: ["payment", "savings"], scope: "loans" }), ownKind, ["payment", "savings"]);
   // A non-bank lender behind the bank mortgage, beside a bank client (a lender kind the advisor fixed is respected).
-  if (bankTier && auto) take(buildAutoMix({ ...input, goals: ["consolidate", "payment", "savings"], scope: "loans", profile: { ...input.profile, tier: "nonbank", override } }), "nonbank", ["consolidate", "payment", "savings"]);
+  // מאוזן is solved on its own, as the build before solved it: solved beside the payment and savings goals, the
+  // polish across them moved it (r01+r02 at 65% LTV: ₪1,724 a month for ₪100,232 became ₪3,444 for ₪771,025).
+  if (bankTier && auto) {
+    const nbProfile = { ...input.profile, tier: "nonbank" as const, override };
+    take(buildAutoMix({ ...input, goals: ["consolidate"], profile: nbProfile }), "nonbank", ["consolidate"]);
+    take(buildAutoMix({ ...input, goals: ["payment", "savings"], scope: "loans", profile: nbProfile }), "nonbank", ["payment", "savings"]);
+  }
   // AGAINST THE CLIENT'S OTHER, MORTGAGE-FREE PROPERTY (ClientProfile.freeProperty): the same goals on a first
   // lien there, solved on the loans alone with that property's value; the mortgage rows stand as they are.
   // The bank's payment-to-income cap still counts the mortgage: (M + C) / I ≤ p is C / (I − M/p) ≤ p, so the
@@ -6835,8 +6841,11 @@ function separate(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): void {
       ...(auto || input.profile.tier === "nonbank" ? [{ kind: "nonbank" as Kind, tier: "nonbank" as ClientProfile["tier"] }] : []),
     ];
     for (const k of kinds) {
-      const sub = buildAutoMix({ ...input, master: loansOnly, goals: ["consolidate", "payment", "savings"], scope: "loans", profile: { ...input.profile, propertyValue: free, freeProperty: null, income, budget, tier: k.tier, override } });
-      take(sub, k.kind, ["consolidate", "payment", "savings"], (p) => ({ ...liftOf(ctx, p, mortRows, proposals), onFreeProperty: true, structure: k.kind === "nonbank" ? "firstLien" : "bank" }));
+      const profile = { ...input.profile, propertyValue: free, freeProperty: null, income, budget, tier: k.tier, override };
+      const lift = (p: Proposal): Proposal => ({ ...liftOf(ctx, p, mortRows, proposals), onFreeProperty: true, structure: k.kind === "nonbank" ? "firstLien" : "bank" });
+      // (מאוזן on its own, as above.)
+      take(buildAutoMix({ ...input, master: loansOnly, goals: ["consolidate"], profile }), k.kind, ["consolidate"], lift);
+      take(buildAutoMix({ ...input, master: loansOnly, goals: ["payment", "savings"], scope: "loans", profile }), k.kind, ["payment", "savings"], lift);
     }
   }
   /*

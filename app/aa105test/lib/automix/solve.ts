@@ -841,7 +841,10 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
     VIOLATIONS.n++;
     VIOLATIONS.by[broken.row.replace(/[:_].*$/, "")] = (VIOLATIONS.by[broken.row.replace(/[:_].*$/, "")] ?? 0) + 1;
     if (VIOLATIONS.log) console.log(`VIOL ${broken.row} by ${broken.by.toExponential(3)} (scale ${broken.scale.toExponential(2)}) ${relaxed ? "LP" : ""}${oneTerm ? " 1T" : ""} ${sol.status}`);
-    if (!VIOLATIONS.measureOnly) return { ok: false, status: "violated", refinance: [], amounts: {}, objective: NaN, setupHousing: 0, setupAp: 0 };
+    // (Not a relaxation: the search reads an LP only for rounding hints and never offers it, and refusing its
+    // point moved that search onto another path: r01+r02 at 65% LTV, a non-bank מאוזן of ₪1,724 a month for
+    // ₪100,232 became ₪3,444 for ₪771,025.)
+    if (!VIOLATIONS.measureOnly && !relaxed) return { ok: false, status: "violated", refinance: [], amounts: {}, objective: NaN, setupHousing: 0, setupAp: 0 };
   }
   const amounts: Record<string, number> = {};
   for (const c of use) {
