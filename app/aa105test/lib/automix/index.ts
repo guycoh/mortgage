@@ -97,6 +97,7 @@ import {
 } from "./rules";
 import { solveTerms as solveTermsRaw, solveOnce, termsOf, famOf, canonical, STATS, EARLY, AHEAD, U, SHARE_SLACK, ROUNDING, FIRST_CAP, type Seed, type Column, type Plan, type Segment, type SolverDebt, type Spec } from "./solve";
 import history from "./history.json";
+import { boundMax, boundMin, boundsBroken, boundTracks, boundWords, linkedCap, linkedMin, normalBounds, propertyShares } from "./bounds";
 
 export * from "./types";
 export { DEFAULT_PROFILE } from "./types";
@@ -1055,7 +1056,8 @@ function rowsOf(ctx: Ctx, plan: Plan): { rows: ImportedLoan[]; tranches: NewTran
     const keptFixed = sum(keptMort.filter((d) => d.fixed).map((d) => d.balance)) + sec.fixed + sum(other.filter((p) => FIX(p.c.track)).map((p) => p.a));
     const keptLinked = sum(keptMort.filter((d) => d.linked).map((d) => d.balance)) + sec.linked + sum(other.filter((p) => LNK(p.c.track)).map((p) => p.a));
     const phi = Math.min(FIXED_MIN, ctx.base.fixedToday);
-    const psi = Math.max(LINKED_MAX, ctx.base.linkedToday);
+    const bounds = ctx.base.bounds ?? null;
+    const psi = linkedCap(bounds, ctx.base.linkedToday, LINKED_MAX);
     // The whole-mix track ceiling, held in the solve by every goal but stable (spec.shareCap).
     const keptOn = (t: TrackKey) =>
       sum(keptMort.filter((d) => d.track === t).map((d) => d.balance)) + (sec.tracks?.[t] ?? 0) + sum(other.filter((p) => p.c.track === t).map((p) => p.a));
@@ -1063,7 +1065,12 @@ function rowsOf(ctx: Ctx, plan: Plan): { rows: ImportedLoan[]; tranches: NewTran
     const todayOn = (t: TrackKey) => sum(ctx.debts.filter((d) => d.group === "mortgage" && d.track === t).map((d) => d.balance)) + (sec.tracks?.[t] ?? 0);
     const total0 = sum(parts.map((p) => p.a));
     const capHolds = (on: (t: TrackKey) => number, all: number, tol: number) =>
-      SHARE_TRACKS.every((t) => keptOn(t) + on(t) <= trackCap(todayBal > 0 ? todayOn(t) / todayBal : 0) * all + TRACK_SHARE_SLACK + SHARE_SLACK + tol * all);
+      SHARE_TRACKS.every((t) => keptOn(t) + on(t) <= Math.max(trackCap(todayBal > 0 ? todayOn(t) / todayBal : 0), boundMin(bounds, t)) * all + TRACK_SHARE_SLACK + SHARE_SLACK + tol * all);
+    // The advisor's bounds (Spec.bounds), on the same base, re-tested on the rounded amounts.
+    const boundsHold = (on: (t: TrackKey) => number, all: number, tol: number) =>
+      boundTracks(bounds).every(
+        (t) => keptOn(t) + on(t) >= boundMin(bounds, t) * all - SHARE_SLACK - tol * all && keptOn(t) + on(t) <= boundMax(bounds, t) * all + SHARE_SLACK + tol * all
+      );
     // Held in the solve when the solver's own amounts keep it (the stable goal's do not have to).
     const shareCapOn = capHolds((t) => sum(parts.filter((p) => p.c.track === t).map((p) => p.a)), keptBal + total0, 1e-6);
     const attempt = (absorber: (typeof parts)[number], up: (t: TrackKey) => boolean) => {
@@ -1084,7 +1091,8 @@ function rowsOf(ctx: Ctx, plan: Plan): { rows: ImportedLoan[]; tranches: NewTran
         (!bankLaw || ((ctx.base.sameBank || share(FIX) >= FIXED_MIN - 1e-9) && keptFixed + of(FIX) >= phi * allBal - SHARE_SLACK));
       const guard = (tol: number) =>
         keptLinked + of(LNK) <= psi * allBal + SHARE_SLACK + tol * allBal &&
-        (!shareCapOn || capHolds((t) => of((x) => x === t), allBal, tol));
+        (!shareCapOn || capHolds((t) => of((x) => x === t), allBal, tol)) &&
+        (!bounds || boundsHold((t) => of((x) => x === t), allBal, tol));
       // Rounding may not raise the month-one payment the solver promised (the
       // budget holds on the board's read-out): an absorber dearer per shekel than
       // the cheapest may only be used where the payment does not rise.
@@ -1170,7 +1178,9 @@ function trackShareOk(ctx: Ctx, rows: ImportedLoan[], tol: number): boolean {
   const todayBal = sum(ctx.debts.filter((d) => d.group === "mortgage").map((d) => d.balance)) + (sec?.balance ?? 0);
   const todayOn = (t: TrackKey) => sum(ctx.debts.filter((d) => d.group === "mortgage" && d.track === t).map((d) => d.balance)) + (sec?.tracks?.[t] ?? 0);
   return SHARE_TRACKS.every(
-    (t) => sum(onProperty.filter((r) => TRACK_OF[Number(r.path_id)] === t).map((r) => Number(r.amount) || 0)) <= trackCap(todayBal > 0 ? todayOn(t) / todayBal : 0) * T + TRACK_SHARE_SLACK + tol
+    (t) =>
+      sum(onProperty.filter((r) => TRACK_OF[Number(r.path_id)] === t).map((r) => Number(r.amount) || 0)) <=
+      Math.max(trackCap(todayBal > 0 ? todayOn(t) / todayBal : 0), boundMin(ctx.base.bounds, t)) * T + TRACK_SHARE_SLACK + tol
   );
 }
 
@@ -1221,12 +1231,31 @@ function checksOf(ctx: Ctx, rows: ImportedLoan[], plan: Plan, metrics: MixMetric
     // The engine's CPI guardrail on all the property's credit (rules.ts LINKED_MAX).
     const linked = amt(secured.filter((r) => isLinkedPath(Number(r.path_id)))) / amt(secured);
     const before = ctx.base.linkedToday;
+    // The advisor's bounds may ask for more CPI-linked money than the engine's own guardrail: theirs stands.
+    const asked = linkedMin(ctx.base.bounds);
     out.push({
       label: "חשיפה למדד בכל האשראי בנכס",
-      ok: linked <= Math.max(LINKED_MAX, before) + 0.005,
+      ok: linked <= linkedCap(ctx.base.bounds, before, LINKED_MAX) + 0.005,
       value: `${pct(linked)} (היום ${pct(before)})`,
-      rule: "מדיניות התמהיל: צמוד מדד עד שליש מכל האשראי בנכס, או לא יותר מהיום (בשוק כ-10% מהאשראי החדש, לפי בנק ישראל)",
+      rule:
+        asked > 0
+          ? `לפי גבולות התמהיל שנקבעו: צמוד מדד לפחות ${pct(asked)}, והחשיפה למדד נקבעת בגבולות ולא במדיניות המנוע (עד שליש, או לא יותר מהיום)`
+          : "מדיניות התמהיל: צמוד מדד עד שליש מכל האשראי בנכס, או לא יותר מהיום (בשוק כ-10% מהאשראי החדש, לפי בנק ישראל)",
     });
+  }
+  // The advisor's bounds (AutoMixInput.bounds), each on the mortgage after the move.
+  const bounds = ctx.base.bounds ?? null;
+  if (bounds) {
+    const { total, on } = propertyShares(rows);
+    for (const t of boundTracks(bounds)) {
+      const share = total > 0 ? on[t] / total : 0;
+      out.push({
+        label: boundWords(t, bounds[t]!),
+        ok: share >= boundMin(bounds, t) - 0.0025 && share <= boundMax(bounds, t) + 0.0025,
+        value: pct(share, share > 0 && share < 0.1 ? 1 : 0),
+        rule: "גבולות התמהיל שנקבעו, מתוך כל המשכנתא אחרי המחזור",
+      });
+    }
   }
   const longest = Math.max(0, ...fresh.map((r) => Number(r.months) || 0));
   if (fresh.length) {
@@ -3417,13 +3446,19 @@ function proposalOf(ctx: Ctx, goal: GoalId, solved: Solved): Proposal {
     const mortgageBal = sum(ctx.debts.filter((d) => d.group === "mortgage").map((d) => d.balance));
     const overLtv = ctx.propertyValue && mortgageBal / ctx.propertyValue > LTV_MAX[ctx.input.profile.propertyType];
     const gap = equityGap(ctx);
+    // Under the advisor's bounds (AutoMixInput.bounds) it is the bounds, with the rules, that leave no mix.
+    const bounded = !!ctx.base.bounds;
     const why = gap
       ? gap
       : overLtv
         ? `שיעור המימון היום ${pct(mortgageBal / ctx.propertyValue!)}, מעל ${pct(LTV_MAX[ctx.input.profile.propertyType])}. מחזור אסור להגדיל אותו (הוראה 329 סעיף 9), ועמלות ועלויות שממומנות בהלוואה מגדילות אותו, ולכן יש לשלם אותן במזומן.`
         : goal === "years" || goal === "savings" || goal === "stable"
-          ? `אין תמהיל שעומד בכל הכללים בהחזר של עד ${nis(ctx.budget)}. המסגרת נמוכה מדי לתנאי השוק של הלקוח.`
-          : "אין תמהיל שעומד בכל הכללים יחד.";
+          ? bounded
+            ? `אין תמהיל בגבולות שנקבעו שעומד בכל הכללים בהחזר של עד ${nis(ctx.budget)}.`
+            : `אין תמהיל שעומד בכל הכללים בהחזר של עד ${nis(ctx.budget)}. המסגרת נמוכה מדי לתנאי השוק של הלקוח.`
+          : bounded
+            ? "אין תמהיל בגבולות שנקבעו שעומד בכל הכללים יחד."
+            : "אין תמהיל שעומד בכל הכללים יחד.";
     return empty("unavailable", why);
   }
   let { rows, tranches } = rowsOf(ctx, plan);
@@ -5814,7 +5849,8 @@ function referenceOf(ctx: Ctx): Ctx["ref"] {
   if (!(ctx.ref.due > 0)) return none;
   // The reference is a yardstick, not an offer: today's mix as it stands may
   // already break the PTI or LTV guardrail, and the yardstick must still exist.
-  const spec = specFor(ctx, { wMonthly: 1, wCost: 1e-3, lambda: 0, budget: null, peakCap: null, finish: null, keepMortgage: true, loansAllowed: false, shareCap: false, ptiCap: null, ltv: null, hold: undefined });
+  // (Nor bounded: the advisor's bounds shape the offers, never the yardstick they are measured against.)
+  const spec = specFor(ctx, { wMonthly: 1, wCost: 1e-3, lambda: 0, budget: null, peakCap: null, finish: null, keepMortgage: true, loansAllowed: false, shareCap: false, ptiCap: null, ltv: null, hold: undefined, bounds: null });
   const plan = solveTermsRaw(ctx.debts, ctx.cols, spec, []);
   if (!plan.ok) return ctx.ref;
   const built = rowsOf(ctx, plan);
@@ -6374,6 +6410,8 @@ function prepare(
     // Mizrahi-Tefahot mortgage client refinanced there, its green track (AP_GREEN).
     apMin: nonbankLaw ? null : variant === "bank" && !moveWhole && incumbent === AP_GREEN.bank && priceBank === AP_GREEN.bank ? AP_GREEN.min : BANK_AP_MIN,
     ...(cheap.length ? { hold: cheap.map((x) => x.id) } : {}),
+    // The advisor's hard boundaries (bounds.ts): absent, the spec is the spec without them.
+    ...(normalBounds(input.bounds) ? { bounds: normalBounds(input.bounds) } : {}),
   };
   const ctx: Ctx = {
     input,
@@ -6457,7 +6495,10 @@ function buildIn(input: AutoMixInput): AutoMixResult {
   const { today, pricing, maxYears } = ctx;
   const profile = input.profile;
   const tier = pricing.tier;
-  const wanted = new Set<GoalId>(input.goals ?? ORDER);
+  // The advisor's bounds shape the mortgage's mix: a bounded build solves the מחזור goals only (איחוד leaves the
+  // mortgage as it is, so there is no mix of it to bound).
+  const bounds = ctx.base.bounds ?? null;
+  const wanted = new Set<GoalId>(input.goals ?? (bounds ? ORDER.filter((g) => SECTION[g] === "refi") : ORDER));
 
   // STRUCTURES. A bank tier lends as a bank does. A non-bank lender either
   // lends behind the existing mortgage on a second lien (the mortgage stays), or
@@ -6548,6 +6589,19 @@ function buildIn(input: AutoMixInput): AutoMixResult {
       altFloor: floorPlan?.plan.ok ? shown(missing!.ctx, floorPlan.plan).monthly : undefined,
     });
   }
+  // BOUNDED, AND NOTHING THERE BEATS TODAY. A cost goal that found no offer inside the advisor's bounds still
+  // shows the best mix the bounds allow at its budget, as no-gain with its figures, so what the bounds cost can be
+  // read against the unbounded answer (boundedBest).
+  const fellBack = new Set<GoalId>();
+  if (bounds)
+    for (const goal of BOUNDED_BEST) {
+      if (!wanted.has(goal) || solvedBy.get(goal)?.plan.ok) continue;
+      const best = boundedBest(ctx, goal);
+      if (best) {
+        solvedBy.set(goal, best);
+        fellBack.add(goal);
+      }
+    }
   // THE SHEET'S OWN ORDERING, across structures: adopt another goal's mix when it
   // shows a better figure on this goal's displayed measure and obeys its rules.
   adoptAcross(ctx, solvedBy);
@@ -6612,11 +6666,13 @@ function buildIn(input: AutoMixInput): AutoMixResult {
   const lead = overrideCaveat(ctx, blocks);
   if (lead) for (const p of proposals) p.caveats.unshift(lead);
   for (const p of proposals) p.section = SECTION[p.goal];
-  if (!input.goals && input.scope !== "all") separate(input, ctx, proposals);
+  if (bounds) boundedLines(ctx, bounds, proposals, fellBack);
+  if (!input.goals && input.scope !== "all" && !bounds) separate(input, ctx, proposals);
   const recommended = recommendationOf(ctx, proposals);
   const mostSaving = mostSavingOf(ctx, proposals, recommended);
-  const unlock = unlockOf(input, ctx, proposals);
-  const reverse = reverseOf(input, ctx, proposals);
+  // (What opens a saving, and the reverse mortgage, answer the build without bounds; a bounded build is compared with it.)
+  const unlock = bounds ? null : unlockOf(input, ctx, proposals);
+  const reverse = bounds ? null : reverseOf(input, ctx, proposals);
 
   const rate = (t: TrackKey, y: number) => round2(pricing.rate(t, Math.min(y, maxYears), "housing").rate);
   const asOf = input.market.levelPeriod;
@@ -6663,6 +6719,136 @@ function buildIn(input: AutoMixInput): AutoMixResult {
     dueNow: dueNowOf(ctx),
     ms: now() - t0,
   };
+}
+
+/**
+ * The goals a bounded build shows even when nothing inside the bounds passes
+ * their tests (buildIn, boundedBest). Not קיצור שנים: its answer is an end date,
+ * and the cheapest mix is not one.
+ */
+const BOUNDED_BEST: GoalId[] = ["balanced", "payment", "savings", "stable"];
+/**
+ * The best mix inside the advisor's bounds for a goal that has no offer there:
+ * the goal's own objective (a cost goal's λ at its budget; the lowest payment's
+ * month one + forecast total / 360, no budget), under every law and the bounds,
+ * without the tests that make a mix an offer (no more paid than today in the
+ * forecast, in present value or on the read-out, the break-even rows, the costs'
+ * share, the five-year guard, stability's band). Judged after as no-gain.
+ */
+function boundedBest(ctx: Ctx, goal: GoalId): Solved | null {
+  const spec = goal === "payment" ? specFor(ctx, { wMonthly: 1, wCost: paymentWCost(ctx), lambda: 0, budget: null, ...looseOf(goal) }) : costSpec(ctx, goal, looseOf(goal));
+  const plan = solveTerms(ctx.debts, ctx.cols, spec);
+  if (typeof process !== "undefined" && process.env?.AUTOMIX_BOUNDS_LOG) console.log(`boundedBest ${goal} ${ctx.variant}: ${plan.status}`);
+  return plan.ok ? { plan, spec, cols: ctx.cols, ctx } : null;
+}
+/** A goal's problem without the tests that make a mix an offer (boundedBest, boundsWhy): every law and the bounds stay. */
+function looseOf(goal: GoalId): Partial<Spec> {
+  return {
+    pvCap: null,
+    paidCap: null,
+    typedPaidCap: null,
+    typedCostCap: null,
+    typedInterestCap: null,
+    ahead: null,
+    costShareMax: null,
+    peakCap: null,
+    guardAt: null,
+    floor: null,
+    finish: null,
+    lifeAt: null,
+    riseCap: null,
+    riseShare: null,
+    peakTop: null,
+    wRise: 0,
+    hold: undefined,
+    ...(goal === "stable" ? { shareCap: false } : {}),
+  };
+}
+
+/**
+ * WHY NO MIX FITS THE BOUNDS, for a goal that has none (boundedLines), in the
+ * order an advisor can act on: a bounded track the new money is not offered on
+ * here (a mortgage that is all כל מטרה money is lent on prime and קל"צ only); a
+ * bound the part of the mortgage that cannot move rules out (each bound dropped
+ * in turn, the one whose absence opens a mix is named); the budget (the lowest
+ * month one the bounds allow, against it). Null when none of these is it.
+ */
+function boundsWhy(ctx: Ctx, bounds: NonNullable<Spec["bounds"]>, goal: GoalId): string | null {
+  const free = (d: Debt) => !d.lock || (ctx.base.unlock ?? []).includes(d.id);
+  const segs = new Set(ctx.debts.filter((d) => d.group === "mortgage" && free(d)).map((d) => d.segment));
+  const offered = new Set(ctx.cols.filter((c) => segs.has(c.segment) && !c.sched).map((c) => c.track));
+  const missing = boundTracks(bounds).filter((t) => boundMin(bounds, t) > 0 && !offered.has(t));
+  if (missing.length) {
+    const apOnly = segs.size === 1 && segs.has("allPurpose");
+    return `${missing.map((t) => TRACK_SHORT[t]).join(" ו")} לא ${missing.length > 1 ? "מוצעים" : "מוצע"} בכסף החדש של המשכנתא הזו${apOnly ? `: היא כולה כסף לכל מטרה, שניתן כאן ב${TRACKS.filter((t) => offered.has(t)).map((t) => TRACK_SHORT[t]).join(" וב")} בלבד` : ""}. יש להוריד את הגבול על ${missing.map((t) => TRACK_SHORT[t]).join(" ועל ")}.`;
+  }
+  const lowest = (b: NonNullable<Spec["bounds"]> | null, budget: number | null) =>
+    solveOnce(ctx.debts, ctx.cols, specFor(ctx, { wMonthly: 1, wCost: 1e-3, lambda: 0, ...looseOf(goal), budget, bounds: b, hold: undefined }), true).ok;
+  if (!lowest(bounds, null)) {
+    const blocking = boundTracks(bounds).filter((t) => {
+      const rest = { ...bounds };
+      delete rest[t];
+      return lowest(Object.keys(rest).length ? rest : null, null);
+    });
+    if (blocking.length === 1) return `אין תמהיל שעומד בגבול "${boundWords(blocking[0], bounds[blocking[0]]!)}" יחד עם חלק המשכנתא שלא זז ועם כללי בנק ישראל. בלעדיו יש.`;
+    return null;
+  }
+  if (goal === "payment") return null;
+  // (קיצור שנים and יציבות מרבית take no balloon, rules.ts BALLOON: their lowest payment is without one.)
+  const spec = specFor(ctx, { wMonthly: 1, wCost: 1e-3, lambda: 0, ...looseOf(goal), budget: null, hold: undefined, ...(goal === "years" || goal === "stable" ? { balloon: null } : {}) });
+  const plan = solveTerms(ctx.debts, ctx.cols, spec);
+  if (!plan.ok) return null;
+  const low = bookOf(rowsOf(ctx, plan).rows, ctx.input, ctx.f).metrics.monthly;
+  const noBalloon = (goal === "years" || goal === "stable") && !!ctx.base.balloon ? " בלי הלוואת בלון" : "";
+  return low > ctx.budget + 0.5 ? `בגבולות האלה ההחזר החודשי הנמוך ביותר${noBalloon} הוא ${nis(low)}, מעל המסגרת של ${nis(ctx.budget)}.` : null;
+}
+
+/**
+ * THE ADVISOR'S BOUNDS on every finished line (AutoMixInput.bounds). Each solve
+ * held them as rows and the rounding re-tested them, so a line breaks one only
+ * when no mix inside them was found and the goal fell back to what it had (today
+ * kept as it is, say, under a minimum today does not meet): that is no answer
+ * under the bounds, and it says so with the shares. A line held inside them that
+ * the bounds took past the engine's own practice (a track over ⅔ of the
+ * mortgage, CPI-linked money over a third) says that too, once, as a caveat.
+ */
+function boundedLines(ctx: Ctx, bounds: NonNullable<Spec["bounds"]>, proposals: Proposal[], fellBack: Set<GoalId>) {
+  const sec = ctx.base.secured;
+  const todayBal = sum(ctx.debts.filter((d) => d.group === "mortgage").map((d) => d.balance)) + (sec?.balance ?? 0);
+  const todayOn = (t: TrackKey) => sum(ctx.debts.filter((d) => d.group === "mortgage" && d.track === t).map((d) => d.balance)) + (sec?.tracks?.[t] ?? 0);
+  for (const p of proposals) {
+    // No mix at all inside the bounds: say which bound, or the budget, stands in the way (boundsWhy).
+    if (p.status === "unavailable" && !p.rows.length && !ctx.blocked) {
+      const why = boundsWhy(ctx, bounds, p.goal);
+      if (why) p.note = why;
+      continue;
+    }
+    if (p.status === "unavailable" || !p.rows.length) continue;
+    // The best the bounds allow, solved without the goal's own tests (boundedBest): never an offer.
+    if (fellBack.has(p.goal)) {
+      p.status = "no-gain";
+      p.note = "בגבולות שנקבעו אין תמהיל שעומד במבחני המטרה מול היום. מוצג הטוב ביותר בגבולות, במסגרת ההחזר.";
+    }
+    const broken = boundsBroken(p.rows, bounds);
+    if (broken.length) {
+      p.status = "unavailable";
+      p.note = `אין תמהיל בגבולות שנקבעו שעומד בכל הכללים יחד. הקרוב ביותר: ${broken
+        .map((b) => `${TRACK_SHORT[b.track]} ${pct(b.share)} מול ${b.side === "min" ? "לפחות" : "עד"} ${pct(b.bound)}`)
+        .join(", ")}.`;
+      continue;
+    }
+    const { total, on } = propertyShares(p.rows);
+    if (!(total > 0)) continue;
+    const past: string[] = [];
+    for (const t of SHARE_TRACKS) {
+      const share = on[t] / total;
+      if (boundMin(bounds, t) > 0 && share > trackCap(todayBal > 0 ? todayOn(t) / todayBal : 0) + 0.005) past.push(`${TRACK_SHORT[t]} ${pct(share)}, מעל שני שלישים`);
+    }
+    const linked = (on.kz + on.mz) / total;
+    if (linkedMin(bounds) > 0 && linked > Math.max(LINKED_MAX, ctx.base.linkedToday) + 0.005) past.push(`צמוד מדד ${pct(linked)}, מעל שליש`);
+    if (past.length)
+      p.caveats.push(`הגבולות שנקבעו מעבירים את התמהיל מעבר למה שהמנוע מציע בעצמו (${past.join("; ")}). בתרחישי הלחץ ההחזר זז יותר, כפי שמראה "אם הכלכלה תשתנה".`);
+  }
 }
 
 /**

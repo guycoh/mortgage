@@ -362,9 +362,11 @@ export default function Simulator({
   /** The route this board lives under — where the lead picker navigates. */
   base?: string;
   /** Offer תמהיל אופטימלי — the goal-driven mix builder. true = the live sheet
-   *  (app/aa105test/components/AutoMix, /aa110test); "v107" = the frozen copy
-   *  /aa107test keeps for comparison (app/aa107test/components/AutoMix). */
-  autoMix?: boolean | "v107";
+   *  (app/aa105test/components/AutoMix, /aa110test); "bounds" = the same sheet
+   *  with גבולות תמהיל, the advisor's hard boundaries per track (/aa111test);
+   *  "v107" = the frozen copy /aa107test keeps for comparison
+   *  (app/aa107test/components/AutoMix). */
+  autoMix?: boolean | "v107" | "bounds";
 }) {
   const v105 = variant === "v105";
   /** No picker, chip or save: lead saving is switched off app-wide
@@ -2323,21 +2325,19 @@ export default function Simulator({
         onClose={closeClear}
       />
       {autoMix && autoOpen && master && (() => {
-        const Sheet = autoMix === "v107" ? AutoMixV107 : AutoMix;
-        return (
-        <Sheet
-          master={master.loans}
-          forecast={forecastState?.forecast ?? forecastState?.boi ?? null}
-          forecastOn={econMode === "forecast" && !!activeForecast}
-          inflation={annualInflation}
-          discountRate={annualDiscount}
-          clientName={reports[0]?.clientName || lead?.name || ""}
-          analysis={autoAnalysis}
-          profileUrl={profileUrlFor("ability")}
-          onApply={applyAutoMix}
-          onClose={() => setAutoOpen(false)}
-        />
-        );
+        const props = {
+          master: master.loans,
+          forecast: forecastState?.forecast ?? forecastState?.boi ?? null,
+          forecastOn: econMode === "forecast" && !!activeForecast,
+          inflation: annualInflation,
+          discountRate: annualDiscount,
+          clientName: reports[0]?.clientName || lead?.name || "",
+          analysis: autoAnalysis,
+          profileUrl: profileUrlFor("ability"),
+          onApply: applyAutoMix,
+          onClose: () => setAutoOpen(false),
+        };
+        return autoMix === "v107" ? <AutoMixV107 {...props} /> : <AutoMix {...props} boundsUi={autoMix === "bounds"} />;
       })()}
 
       {sharePair &&

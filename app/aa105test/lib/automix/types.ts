@@ -20,6 +20,8 @@ import type { ImportedLoan } from "@/app/aa102test/lib/credit";
 import type { Forecast } from "@/app/aa102test/lib/forecast";
 import type { BankId, MarketSnapshot, TrackKey } from "@/app/aa107test/lib/market";
 import type { Analysis } from "@/app/aa102test/lib/analysis";
+import type { MixBounds } from "./bounds";
+export type { MixBounds, TrackBound } from "./bounds";
 
 /* ------------------------------------------------------------------ input */
 
@@ -174,6 +176,13 @@ export type AutoMixInput = {
    * Absent (scripts, or the request failed), the engine's own market anchors.
    */
   anchorsToday?: { prime?: number; mlz?: number; mz?: number };
+  /**
+   * גבולות תמהיל: the advisor's hard boundaries on each track's share of the
+   * mortgage after the move (bounds.ts). Every goal finds its best mix inside them;
+   * a goal that cannot is "unavailable" and says which bound or rule stood in the
+   * way. Absent, null or empty: the build is exactly the build without the field.
+   */
+  bounds?: MixBounds | null;
   /**
    * Back-test and calibration only (scripts/automix-backtest.mts); the sheet
    * never sets it. Absent, every output is byte-identical to the engine without

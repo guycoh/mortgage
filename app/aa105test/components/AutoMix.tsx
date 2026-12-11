@@ -34,6 +34,7 @@ import type { AnchorResponse, AnchorResultRow } from "@/lib/anchors/types";
 import type { SolveReply, SolveRequest } from "./automix.worker";
 import { DEFAULT_PROFILE, type AutoMixInput, type AutoMixResult, type ClientProfile, type DebtMove, type GoalId, type Headroom, type MixMetrics, type PricingTier, type NewTranche, type Proposal } from "../lib/automix/types";
 import SolveCanvas from "./SolveCanvas";
+import { BoundsComposer, BoundsVs, conflictOf, toEngine, type PctBounds } from "./MixBounds";
 import "../automix.css";
 
 type Props = {
@@ -49,7 +50,16 @@ type Props = {
   profileUrl?: string | null;
   onApply: (made: { rows: ImportedLoan[]; name: string; target: number }[]) => void;
   onClose: () => void;
+  /**
+   * גבולות תמהיל (/aa111test): the advisor sets a minimum or maximum share per
+   * track, every מחזור goal is built again inside them, and each bounded answer
+   * is shown under the optimizer's own (MixBounds.tsx, AutoMixInput.bounds).
+   */
+  boundsUi?: boolean;
 };
+
+/** The goals a bounded build solves: the מחזור lines (איחוד leaves the mortgage, and its mix, as it is). */
+const BOUNDED_GOALS: GoalId[] = ["balanced", "payment", "years", "savings", "stable"];
 
 /* ---------------------------------------------------------------- figures */
 
@@ -320,7 +330,7 @@ const TIER_OPTIONS = [{ value: "auto", label: "לפי הדוח" }, ...(Object.ke
 const CLOSED_SHOWN = 6;
 const FINDINGS_SHOWN = 3;
 
-export default function AutoMix({ master, forecast, forecastOn, inflation, discountRate, clientName, analysis, profileUrl, onApply, onClose }: Props) {
+export default function AutoMix({ master, forecast, forecastOn, inflation, discountRate, clientName, analysis, profileUrl, onApply, onClose, boundsUi = false }: Props) {
   const reduce = useReducedMotion();
   const [market, setMarket] = useState<MarketSnapshot>(fallback as unknown as MarketSnapshot);
   const [marketReady, setMarketReady] = useState(false);
@@ -364,6 +374,8 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
   const solving = (hold && !reduce) || (!result && !(failed && !busy));
   const onGlFail = useCallback(() => setGlFailed(true), []);
   const [picked, setPicked] = useState<GoalId | null>(null);
+  /** The open line is the bounded answer of `picked` (גבולות תמהיל), not the optimizer's own. */
+  const [pickedBounded, setPickedBounded] = useState(false);
   const [keptOpen, setKeptOpen] = useState(false);
   const [allOpen, setAllOpen] = useState(false);
   /** The folded line whose debts are listed under it. */
@@ -572,6 +584,80 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
     return () => w.terminate();
   }, [result]);
 
+  // גבולות תמהיל. The composer's bounds (whole percents), the engine's form of them, and why none can be met.
+  const [bounds, setBounds] = useState<PctBounds>({});
+  const engineBounds = useMemo(() => (boundsUi ? toEngine(bounds) : null), [boundsUi, bounds]);
+  const boundsConflict = useMemo(() => (boundsUi ? conflictOf(bounds) : null), [boundsUi, bounds]);
+  // Solved after a pause in typing ("2" on the way to "20" is not a question).
+  const [boundsKey, setBoundsKey] = useState("");
+  useEffect(() => {
+    const k = engineBounds && !boundsConflict ? JSON.stringify(engineBounds) : "";
+    const t = window.setTimeout(() => setBoundsKey(k), k ? 450 : 0);
+    return () => window.clearTimeout(t);
+  }, [engineBounds, boundsConflict]);
+  const [bres, setBres] = useState<AutoMixResult | null>(null);
+  const [bresBusy, setBresBusy] = useState(false);
+  const [bresFailed, setBresFailed] = useState<string | null>(null);
+  // THE BOUNDED BUILD, in a worker of its own, on the very input the answer on screen was solved from: every
+  // מחזור goal again, inside the bounds. A new answer or new bounds end the old question (the worker is dropped).
+  useEffect(() => {
+    if (!boundsKey) {
+      setBres(null);
+      setBresBusy(false);
+      setBresFailed(null);
+      setPickedBounded(false);
+      return;
+    }
+    const input = solvedInput.current;
+    if (!result?.ok || !input) return;
+    const request: SolveRequest = { id: 0, input: { ...input, bounds: JSON.parse(boundsKey), goals: BOUNDED_GOALS } };
+    let alive = true;
+    setBresBusy(true);
+    setBresFailed(null);
+    const done = (r: AutoMixResult | null, error?: string) => {
+      if (!alive) return;
+      setBres(r?.ok ? r : null);
+      setBresFailed(r && !r.ok ? r.reason ?? "אין תמהיל בגבולות האלה" : error ? "החישוב בגבולות נכשל" : null);
+      setBresBusy(false);
+    };
+    const onMain = () =>
+      import("../lib/automix")
+        .then((m) => done(m.buildAutoMix(request.input)))
+        .catch((e) => done(null, e instanceof Error ? e.message : "failed"));
+    let w: Worker | null = null;
+    if (!noWorker.current)
+      try {
+        w = new Worker(new URL("./automix.worker.ts", import.meta.url), { type: "module" });
+      } catch {
+        w = null;
+      }
+    if (!w) {
+      void onMain();
+      return () => {
+        alive = false;
+      };
+    }
+    const wk = w;
+    wk.onmessage = (e: MessageEvent<SolveReply>) => {
+      done(e.data.result ?? null, e.data.error);
+      wk.terminate();
+    };
+    wk.onerror = () => {
+      done(null, "worker");
+      wk.terminate();
+    };
+    try {
+      wk.postMessage(request);
+    } catch {
+      wk.terminate();
+      void onMain();
+    }
+    return () => {
+      alive = false;
+      wk.terminate();
+    };
+  }, [result, boundsKey]);
+
   const set = <K extends keyof ClientProfile>(k: K, v: ClientProfile[K]) => setProfile((p) => ({ ...p, [k]: v }));
 
   const offered = useMemo(() => (result?.proposals ?? []).filter((p) => !p.sameAs), [result]);
@@ -579,10 +665,19 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
   const hasMortgage = useMemo(() => master.some((l) => !l.is_guarantor && l.group === "mortgage" && (Number(l.amount) || 0) > 0), [master]);
   const usable = useMemo(() => offered.filter((p) => p.status === "ok"), [offered]);
   // The open line: the advisor's pick while it still exists, else the recommendation.
-  const current: Proposal | null = useMemo(() => {
+  const rawCurrent: Proposal | null = useMemo(() => {
     const byId = (id: GoalId | null) => usable.find((p) => p.goal === id) ?? null;
     return byId(picked) ?? byId(result?.recommended ?? null) ?? OPEN_ORDER.map(byId).find(Boolean) ?? usable[0] ?? null;
   }, [usable, picked, result]);
+  // A bounded line picked: its mix, named as the tab it would make ("מאוזן בגבולות").
+  const boundedCurrent: Proposal | null = useMemo(() => {
+    if (!pickedBounded || !picked) return null;
+    const q = bres?.proposals.find((x) => x.goal === picked && (x.status === "ok" || x.status === "no-gain"));
+    return q ? { ...q, label: `${q.label} בגבולות` } : null;
+  }, [pickedBounded, picked, bres]);
+  const current: Proposal | null = boundedCurrent ?? rawCurrent;
+  /** The optimizer's own answer for the goal of the bounded line that is open. */
+  const rawTwin = boundedCurrent ? (result?.proposals ?? []).find((p) => p.goal === boundedCurrent.goal) ?? null : null;
   /**
    * Mixes are offered and the engine recommends none of them: each buys its goal
    * at a price in the forecast, and the lowest payment is recommended only for a
@@ -703,6 +798,92 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
     reference
       ? { monthly: p.metrics.monthly - reference.monthly, months: p.metrics.months - reference.months, cost: paidOf(p.metrics) - reference.totalPaid }
       : { monthly: p.delta.monthly, months: p.delta.months, cost: result?.today ? costOf(p.metrics) - costOf(result.today) : p.delta.totalCost };
+
+  /**
+   * גבולות תמהיל. Under each מחזור line, the same goal built inside the bounds (and each goal folded into that
+   * line, a line of its own unless the bounds fold it too): its figures, and against the line above, what the bounds
+   * cost or give. Against today only where the line above has no mix to compare with.
+   */
+  const boundedRows = (p: Proposal) => {
+    const group = [p.goal, ...(result?.proposals ?? []).filter((q) => q.sameAs === p.goal && (q.section ?? "refi") === "refi").map((q) => q.goal)];
+    if (!bres)
+      return bresBusy ? (
+        <div className="am-grid am-goal am-bgoal am-bgoal-wait" aria-hidden>
+          <span className="am-radio" />
+          <span className="am-goal-name">
+            <b>בגבולות</b>
+          </span>
+          <span className="am-bd-sk" />
+          <span className="am-bd-sk" />
+          <span className="am-bd-sk" />
+          <span className="am-bd-sk" />
+        </div>
+      ) : null;
+    const lines = group.map((g) => bres.proposals.find((q) => q.goal === g)).filter((q): q is Proposal => !!q);
+    const shownLines = lines.filter((q) => !(q.sameAs && lines.some((x) => x.goal === q.sameAs)));
+    return shownLines.map((q) => {
+      const also = lines.filter((x) => x.sameAs === q.goal).map((x) => x.label);
+      const raw = (result?.proposals ?? []).find((x) => x.goal === q.goal) ?? null;
+      const rawOk = !!raw && raw.status !== "unavailable" && raw.rows.length > 0;
+      const can = q.status === "ok" || q.status === "no-gain";
+      const on = !!boundedCurrent && boundedCurrent.goal === q.goal;
+      const same =
+        rawOk && can && Math.abs(raw!.metrics.monthly - q.metrics.monthly) < 0.5 && Math.abs(paidOf(raw!.metrics) - paidOf(q.metrics)) < 0.5 && raw!.metrics.months === q.metrics.months;
+      const d = rawOk ? { monthly: q.metrics.monthly - raw!.metrics.monthly, months: q.metrics.months - raw!.metrics.months, cost: costOf(q.metrics) - costOf(raw!.metrics) } : versus(q);
+      const sub = !can ? null : same ? "התמהיל ללא גבולות כבר עומד בהם" : q.status === "no-gain" ? "לא משתלם מול היום" : also.length ? `זהה גם ל${also.join(" ול")}` : null;
+      return (
+        <button
+          key={`b-${q.goal}`}
+          type="button"
+          role="radio"
+          aria-checked={on}
+          disabled={!can}
+          className="am-grid am-goal am-bgoal"
+          data-on={on || undefined}
+          data-status={q.status}
+          data-bounded
+          data-busy={bresBusy || undefined}
+          data-monthly={Math.round(q.metrics.monthly)}
+          data-interest={Math.round(q.metrics.totalInterest)}
+          title={can ? (rawOk ? "ההפרש מול התמהיל ללא גבולות שמעליו" : "ההפרש מול המצב היום") : undefined}
+          onClick={() => {
+            setPicked(q.goal);
+            setPickedBounded(true);
+            setKeptOpen(false);
+            setAllOpen(false);
+            setOpenLine(null);
+          }}
+        >
+          <span className="am-radio" aria-hidden />
+          <span className="am-goal-name">
+            <b>{q.goal === p.goal ? "בגבולות" : `${q.label} בגבולות`}</b>
+            {sub && <span>{sub}</span>}
+          </span>
+          {can ? (
+            <>
+              <span className="am-cell">
+                <Nis v={q.metrics.monthly} className="am-fig" />
+                <Delta v={d.monthly} kind="money" />
+              </span>
+              <span className="am-cell">
+                <span className="am-fig">{span(q.metrics.months)}</span>
+                <Delta v={d.months} kind="months" />
+              </span>
+              <span className="am-cell">
+                <Nis v={costOf(q.metrics)} className="am-fig" />
+                <Delta v={d.cost} kind="money" />
+              </span>
+              <MixBar m={q.metrics} />
+            </>
+          ) : (
+            <span className="am-none">
+              <Rich text={q.note ?? "אין תמהיל בגבולות האלה"} />
+            </span>
+          )}
+        </button>
+      );
+    });
+  };
 
   const hasLoans = master.some((l) => !l.is_guarantor && l.group === "loan" && (Number(l.amount) || 0) > 0);
   const today = result?.today ?? null;
@@ -952,6 +1133,10 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
                 </p>
               )}
 
+              {boundsUi && (
+                <BoundsComposer value={bounds} onChange={setBounds} busy={bresBusy} failed={bresFailed} conflict={boundsConflict} built={!!bres && !!boundsKey} />
+              )}
+
               {/* THE COMPARISON. Today on top, one line per goal, same columns. */}
               <section className="am-goals" data-busy={busy || undefined} aria-label="בחירת מטרה">
                 <div className="am-grid am-grid-h" aria-hidden>
@@ -1008,7 +1193,7 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
                 )}
                 <div role="radiogroup" aria-label="מטרת התמהיל">
                   {offered.map((p, i) => {
-                    const on = current?.goal === p.goal;
+                    const on = current?.goal === p.goal && !boundedCurrent;
                     const ok = p.status === "ok";
                     const also = twins(p);
                     // מחזור and איחוד are two products (Proposal.section): each opens under its own heading.
@@ -1036,6 +1221,7 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
                         data-interest={Math.round(p.metrics.totalInterest)}
                         onClick={() => {
                           setPicked(p.goal);
+                          setPickedBounded(false);
                           setKeptOpen(false);
                           setAllOpen(false);
                           setOpenLine(null);
@@ -1076,6 +1262,7 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
                           </span>
                         )}
                       </button>
+                      {boundsKey && sect === "refi" && boundedRows(p)}
                       </Fragment>
                     );
                   })}
@@ -1186,7 +1373,7 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
               </div>
 
               {current && (
-                <section className="am-detail" data-busy={busy || undefined} aria-label={`פירוט: ${current.label}`} key={current.goal}>
+                <section className="am-detail" data-busy={busy || (!!boundedCurrent && bresBusy) || undefined} aria-label={`פירוט: ${current.label}`} key={`${current.goal}${boundedCurrent ? "~b" : ""}`}>
                   <div className="am-col">
                     <h2 className="am-detail-h">
                       {current.label}
@@ -1209,6 +1396,16 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
                       )}
                       {current.lender && current.structure !== "bank" && <span className="am-tag">{current.lender.name}</span>}
                     </h2>
+                    {boundedCurrent && (
+                      <>
+                        {boundedCurrent.status === "no-gain" && boundedCurrent.note && (
+                          <p className="am-bd-nogain">
+                            <Rich text={boundedCurrent.note} />
+                          </p>
+                        )}
+                        <BoundsVs raw={rawTwin} bounded={boundedCurrent} value={bounds} costOf={costOf} paidOf={paidOf} />
+                      </>
+                    )}
                     <h3>הכסף החדש</h3>
                     {current.tranches.length > 0 ? (
                       <table className="am-table">
@@ -1315,7 +1512,7 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
 
                     {(() => {
                       // What a lower rate is worth on THIS mix: its own new money re-priced (index.ts headroomOf).
-                      const c = headroom?.cuts[current.goal];
+                      const c = boundedCurrent ? undefined : headroom?.cuts[current.goal];
                       if (!c || !c.tracks.length) return null;
                       const fmt = (x: number) => x.toFixed(2).replace(/0$/, "");
                       return (

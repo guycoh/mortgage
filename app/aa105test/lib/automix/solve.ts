@@ -36,6 +36,7 @@
 import { solve, type Model } from "yalps";
 import type { TrackKey } from "@/app/aa107test/lib/market";
 import { FIXED_MIN, LINKED_MAX, MAX_AP_TRANCHES, MAX_HOUSING_TRANCHES, MIN_TRANCHE, SHARE_TRACKS, TRACK_SHARE_MAX, TRACK_SHARE_SLACK, trackCap } from "./rules";
+import { boundMax, boundMin, boundTracks, linkedCap, type MixBounds } from "./bounds";
 
 export const U = 1000; // money variables in ₪ thousands — binaries next to millions are badly conditioned
 /** Per opened tranche, ₪ — the read-out's per-row rounding (see the budget row). */
@@ -306,6 +307,13 @@ export type Spec = {
    * Law ceiling (applied to the columns) do. Default "bank".
    */
   law?: "bank" | "nonbank";
+  /**
+   * The advisor's hard boundaries on each track's share of the mortgage after the
+   * move (bounds.ts, AutoMixInput.bounds), held as rows in every solve of the
+   * build. They lift the engine's practice ceilings they would otherwise collide
+   * with (a track's ⅔, CPI-linked ⅓); the law rows stay as they are.
+   */
+  bounds?: MixBounds | null;
 };
 
 export type Plan = {
@@ -525,7 +533,8 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
   // amounts, and ₪100 is under a thousandth of a point of any real mortgage.
   if (bankLaw) C.set("fix_all", { min: -(mortgageFixed - phi * mortgageBal) / U - SHARE_SLACK / U });
   // Practice on the whole secured mix: the move may not leave it more CPI-linked than max(⅓, today).
-  const psi = Math.max(LINKED_MAX, s.linkedToday);
+  // (Lifted by a minimum on a CPI-linked track in the advisor's bounds, Spec.bounds: bounds.ts linkedCap.)
+  const psi = linkedCap(s.bounds, s.linkedToday, LINKED_MAX);
   const mortgageLinked = sum(debts.filter((d) => d.group === "mortgage" && d.linked).map((d) => d.balance)) + (s.secured?.linked ?? 0);
   C.set("link_all", { max: -(mortgageLinked - psi * mortgageBal) / U + SHARE_SLACK / U });
   // Practice: one track's share of the property's credit after the move (rules.ts
@@ -533,8 +542,17 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
   // balance on the track, less what is refinanced off it, plus the new money on it.
   const keptOn = (t: TrackKey) => sum(debts.filter((d) => d.group === "mortgage" && d.track === t).map((d) => d.balance)) + (s.secured?.tracks?.[t] ?? 0);
   if (s.legacy) C.set("link_h", { max: 0 });
-  const wsh = s.shareCap && !s.legacy ? SHARE_TRACKS.filter((t) => use.some((c) => c.track === t) || keptOn(t) > 0).map((t) => ({ t, cap: trackCap(mortgageBal > 0 ? keptOn(t) / mortgageBal : 0) })) : [];
+  const wsh = s.shareCap && !s.legacy ? SHARE_TRACKS.filter((t) => use.some((c) => c.track === t) || keptOn(t) > 0).map((t) => ({ t, cap: Math.max(trackCap(mortgageBal > 0 ? keptOn(t) / mortgageBal : 0), boundMin(s.bounds, t)) })) : [];
   for (const { t, cap } of wsh) C.set(`wsh:${t}`, { max: -(keptOn(t) - cap * mortgageBal) / U + TRACK_SHARE_SLACK / U });
+  // The advisor's bounds (Spec.bounds), the same form on the same base: today's
+  // balance on the track less what is refinanced off it plus the new money on it,
+  // at least min and at most max of the mortgage after the move. ₪100 of slack
+  // (SHARE_SLACK) as on every whole-property row; rowsOf re-tests the rounded amounts.
+  const bnd = boundTracks(s.bounds).flatMap((t) => [
+    ...(boundMin(s.bounds, t) > 0 ? [{ row: `bmin:${t}`, t, k: boundMin(s.bounds, t), min: true }] : []),
+    ...(boundMax(s.bounds, t) < 1 ? [{ row: `bmax:${t}`, t, k: boundMax(s.bounds, t), min: false }] : []),
+  ]);
+  for (const b of bnd) C.set(b.row, b.min ? { min: -(keptOn(b.t) - b.k * mortgageBal) / U - SHARE_SLACK / U } : { max: -(keptOn(b.t) - b.k * mortgageBal) / U + SHARE_SLACK / U });
   // Balloon money (rules.ts BALLOON): at most half the home's value (60+), or at most the balloons it replaces.
   const balloonCols = balloonsOn && use.some((c) => c.sched);
   if (balloonCols && s.balloon!.ltvCap !== null) C.set("bl_ltv", { max: s.balloon!.ltvCap / U });
@@ -584,6 +602,7 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
     if (bankLaw) add(v, "fix_all", (FIXED[c.track] ? 1 : 0) - phi);
     add(v, "link_all", (LINKED[c.track] ? 1 : 0) - psi);
     for (const { t, cap } of wsh) add(v, `wsh:${t}`, (c.track === t ? 1 : 0) - cap);
+    for (const b of bnd) add(v, b.row, (c.track === b.t ? 1 : 0) - b.k);
     if (balloonCols && c.sched && endCap !== null) add(v, "bl_end", c.endPer ?? 1e6);
     if (balloonCols && c.sched === 4 && endCap === null) add(v, "bl_full", 1);
     if (balloonCols && c.sched) {
@@ -772,6 +791,7 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
       // debt twice and an unlinked one as negative).
       put("link_all", -((d.linked ? 1 : 0) - psi) * (d.balance / U));
       for (const { t, cap } of wsh) put(`wsh:${t}`, -((d.track === t ? 1 : 0) - cap) * (d.balance / U));
+      for (const b of bnd) put(b.row, -((d.track === b.t ? 1 : 0) - b.k) * (d.balance / U));
       // A balloon refinanced frees its balance and fee for like-for-like balloon money.
       if (balloonCols && s.balloon!.likeForLike && d.bullet) put("bl_lfl", -(d.balance + d.fee) / U);
       if (s.ltv) {
