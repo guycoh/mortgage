@@ -1,0 +1,1024 @@
+/* תמהיל אופטימלי — the sheet. Prefix .mx-*; portalled to <body>, so it carries
+   .lgr-vars for the board's tokens and never .lgr-root.
+
+   HIERARCHY (2026-12-12). One question per pane, one thing leads each:
+   - the start pane is the CHOICE: the goals as a comparison table, the figures
+     its strongest element, the open line the one filled thing in it;
+   - the end pane is the CHOSEN MIX: a lead (name, product, the goal in one line,
+     three figures against today, its make-up), then what it is made of, then,
+     behind their own headings, what is checked before filing.
+   Inputs are chrome: one quiet off-white surface at the top, one at the foot.
+
+   FOUR TYPE STEPS. 12 keys, deltas, tags / 14 body, names, cells / 16 list
+   figures and section heads / 20 the open mix's title and figures. Weight does
+   the rest: 500 text, 600 labels, 650 figures, 700 headings.
+
+   One material: the board's white card. Bands are ruled by hairlines, never
+   nested cards. Colour is spent on four things only: the five track hues, green
+   and red on a change, the violet of the open line (solid, the list's only
+   fill), and the family hues on what a product is. Figures are tabular and the
+   ₪ leads. */
+
+.mx-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(24, 25, 31, 0.42);
+}
+
+.mx-sheet {
+  display: flex;
+  flex-direction: column;
+  width: min(1640px, 100%);
+  height: calc(100dvh - 48px);
+  max-height: 1040px;
+  border-radius: var(--r);
+  background: var(--card);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1), 0 24px 64px -20px rgba(15, 16, 28, 0.45);
+  overflow: hidden;
+  outline: none;
+  color: var(--ink);
+  font-family: var(--ui);
+  font-size: 14px;
+  line-height: 1.45;
+}
+.mx-sheet ::selection { background: var(--primary-tint-2); }
+/* Nothing to compare (the file cannot be refinanced): the sheet is as tall as
+   the sentence that says why, not a screen of white under it. */
+.mx-sheet[data-empty] { height: auto; width: min(920px, 100%); }
+
+/* ----------------------------------------------------------------- chrome */
+/* The title line carries who and how the new money is priced; the line under
+   it, the client's facts. One off-white surface, one hairline under both. */
+.mx-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 10px 24px 6px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--card-2);
+}
+.mx-sheet:has(.mx-profile) .mx-head { border-bottom-color: transparent; }
+.mx-head h2 { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: -0.01em; white-space: nowrap; }
+.mx-who { font-size: 14px; font-weight: 500; color: var(--lgr-2); white-space: nowrap; }
+/* The pricing group ends on a hairline, 24px clear of the close button. */
+.mx-pricing { display: flex; align-items: center; gap: 20px; margin-inline-start: auto; padding-inline-end: 24px; border-inline-end: 1px solid var(--line-2); }
+.mx-x {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  margin-inline-start: auto;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--lgr-3);
+  cursor: pointer;
+  transition: background var(--t) var(--ease), color var(--t) var(--ease);
+}
+.mx-pricing + .mx-x { margin-inline-start: 16px; }
+.mx-x:hover { background: var(--card-3); color: var(--ink); }
+.mx-x:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--focus-ring-strong); }
+
+.mx-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.mx-body h3 { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: -0.01em; color: var(--ink); }
+
+/* figures */
+.mx-num {
+  unicode-bidi: isolate;
+  white-space: nowrap;
+  font-family: var(--num);
+  font-variant-numeric: tabular-nums lining-nums;
+  font-feature-settings: "tnum" 1, "lnum" 1;
+  letter-spacing: -0.01em;
+}
+.mx-num > i { font-style: normal; font-size: 0.8em; font-weight: 500; margin-right: 0.08em; opacity: 0.72; }
+.mx-n { font-family: var(--num); font-variant-numeric: tabular-nums lining-nums; white-space: nowrap; }
+
+/* ---------------------------------------------------------------- fields */
+/* Inline labels: the label beside its field, so the facts are one ~44px row. */
+.mx-profile {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 24px;
+  padding: 2px 24px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--card-2);
+}
+.mx-field { display: inline-flex; align-items: center; gap: 8px; }
+.mx-field > span:first-child { font-size: 12px; font-weight: 600; color: var(--lgr-2); white-space: nowrap; }
+.mx-input {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-sm);
+  background: #fff;
+  direction: ltr;
+  transition: border-color var(--t) var(--ease), box-shadow 120ms var(--ease);
+}
+.mx-input:hover { border-color: var(--edge); }
+.mx-input:focus-within { border-color: var(--focus); box-shadow: 0 0 0 2px var(--focus-ring-strong); }
+.mx-input > i { font-style: normal; font-size: 12px; font-weight: 500; color: var(--lgr-3); }
+.mx-input > input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--num);
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums lining-nums;
+  caret-color: var(--primary);
+}
+.mx-input > input::placeholder { color: var(--lgr-placeholder); font-weight: 500; }
+/* The board's Select, at the fields' height. */
+.mx-sheet .mx-sel { height: 32px; }
+
+.mx-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--ui);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.mx-switch > span {
+  display: inline-flex;
+  align-items: center;
+  width: 34px;
+  height: 20px;
+  padding: 2px;
+  border-radius: 999px;
+  background: #b9bcc6;
+  transition: background var(--t) var(--ease);
+}
+.mx-switch > span > i {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+  transition: translate 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.mx-switch[aria-checked="true"] > span { background: var(--primary); }
+.mx-switch[aria-checked="true"] > span > i { translate: -14px 0; }
+.mx-switch:focus-visible { outline: none; }
+.mx-switch:focus-visible > span { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--focus-ring-strong); }
+
+/* ------------------------------------------------------------- two panes */
+/* The start side is where you choose; the end side is the mix you chose, read
+   top to bottom. Each scrolls on its own so the comparison never leaves. */
+.mx-split {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(700px, 1.12fr) minmax(0, 1fr);
+}
+.mx-side, .mx-detail {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-2) transparent;
+}
+.mx-side { border-inline-end: 1px solid var(--line); }
+
+/* ------------------------------------------------- the list's toolbar */
+/* גבולות תמהיל and איחוד הלוואות: the two controls that change what the list
+   holds, on one line above it. */
+.mx-bounds { padding: 14px 24px 12px; border-bottom: 1px solid var(--line); }
+.mx-bounds > header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 32px; }
+.mx-bounds > header > h3 { margin-inline-end: 4px; font-size: 14px; font-weight: 650; cursor: help; }
+.mx-bd-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.mx-bd-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 11px 0 10px;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--t) var(--ease), border-color var(--t) var(--ease), color var(--t) var(--ease);
+}
+.mx-bd-chip > i { width: 8px; height: 8px; border-radius: 2px; background: var(--trk); transition: background var(--t) var(--ease); }
+.mx-bd-chip:hover { border-color: var(--edge); }
+.mx-bd-chip[aria-pressed="true"] { background: var(--trk); border-color: var(--trk); color: #fff; }
+.mx-bd-chip[aria-pressed="true"] > i { background: rgba(255, 255, 255, 0.9); }
+.mx-bd-chip:focus-visible { outline: none; box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--focus-ring-strong); }
+.mx-bd-clear { margin-inline-start: -4px; font-size: 12px; }
+.mx-bd-state { font-size: 12px; font-weight: 600; color: var(--lgr-2); }
+.mx-bd-state:empty { display: none; }
+.mx-bd-state[data-busy] { color: var(--primary-deep); animation: mx-bd-pulse 1.4s var(--ease) infinite; }
+.mx-bd-state[data-failed] { color: var(--warn); }
+@keyframes mx-bd-pulse { 50% { opacity: 0.45; } }
+.mx-bd-aside { margin-inline-start: auto; }
+
+.mx-bd-body { margin-top: 12px; }
+/* The lines line up as one table: track, minimum, maximum, remove. */
+.mx-bd-rows { display: grid; grid-template-columns: 78px max-content max-content 28px; justify-content: start; align-items: center; gap: 6px 18px; }
+.mx-bd-row { display: contents; }
+.mx-bd-row > .mx-track { font-size: 14px; }
+.mx-bd-in { display: inline-flex; align-items: center; gap: 8px; }
+.mx-bd-in > span:first-child { font-size: 12px; font-weight: 600; color: var(--lgr-2); }
+.mx-bd-in > .mx-input { width: 72px; height: 30px; }
+.mx-bd-in > .mx-input > input { text-align: end; }
+.mx-bd-in[data-bad] > span:first-child { color: var(--neg); }
+.mx-bd-in[data-bad] > .mx-input { border-color: var(--neg); box-shadow: 0 0 0 1px var(--neg); }
+.mx-bd-in[data-bad] > .mx-input:focus-within { box-shadow: 0 0 0 1px var(--neg), 0 0 0 4px var(--neg-line); }
+.mx-bd-x {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--lgr-3);
+  cursor: pointer;
+  transition: background var(--t) var(--ease), color var(--t) var(--ease);
+}
+.mx-bd-x:hover { background: var(--card-3); color: var(--ink); }
+.mx-bd-x:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--focus-ring-strong); }
+
+/* THE RULER. The whole mortgage after the move, start edge to end: a thin bar
+   (each minimum in its track's hue, the rest hatched for the optimizer) under
+   a line of figures in ink. Its width is the data, so nothing about it moves. */
+.mx-bd-ruler { position: relative; display: grid; gap: 4px; margin-top: 12px; }
+.mx-bd-keys, .mx-bd-bar { display: flex; gap: 2px; direction: rtl; }
+.mx-bd-keys > span {
+  flex-basis: 0;
+  min-width: 4px;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--lgr-2);
+}
+.mx-bd-keys b { font-family: var(--num); font-weight: 650; font-variant-numeric: tabular-nums; color: var(--ink); }
+.mx-bd-bar { height: 8px; border-radius: 4px; overflow: hidden; }
+.mx-bd-blk, .mx-bd-free { flex-basis: 0; min-width: 4px; }
+.mx-bd-free {
+  background: repeating-linear-gradient(135deg, var(--line-2) 0 1.5px, var(--card-2) 1.5px 4.5px);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.mx-bd-conflict { margin: 8px 0 0; font-size: 14px; line-height: 1.5; font-weight: 600; color: var(--neg); max-width: 76ch; text-wrap: pretty; }
+/* Minimums past the whole mortgage: the scale holds them all, a mark where the
+   mortgage ends (its figure above it, in the alarm red), the part past it red. */
+.mx-bd-bar { position: relative; }
+.mx-bd-past { position: absolute; inset-block: 0; inset-inline-end: 0; background: var(--neg); }
+.mx-bd-mark { position: absolute; bottom: -4px; width: 2px; height: 16px; border-radius: 1px; background: var(--ink); translate: 50% 0; }
+.mx-bd-cap { position: absolute; top: 0; translate: 50% 0; padding: 0 4px; border-radius: 4px; background: #fff; font-family: var(--num); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--neg); white-space: nowrap; }
+/* The one reason every bounded line that cannot be built shares, said once. */
+.mx-bd-note { margin: 8px 0 0; max-width: 76ch; font-size: 14px; line-height: 1.5; font-weight: 500; color: var(--warn); text-wrap: pretty; }
+
+/* ------------------------------------------------------- the comparison */
+.mx-goals { padding: 4px 12px 20px; transition: opacity 160ms var(--ease); }
+.mx-goals[data-busy], .mx-detail[data-busy] { opacity: 0.5; pointer-events: none; }
+
+/* Radio, goal and its make-up, then three figure columns that share what is
+   left evenly, so the figures stand in columns and not in a clump. */
+.mx-grid {
+  display: grid;
+  grid-template-columns: 18px minmax(176px, 1.25fr) minmax(104px, 1fr) minmax(108px, 1fr) minmax(120px, 1fr);
+  align-items: center;
+  column-gap: 16px;
+  width: 100%;
+  padding: 0 12px;
+}
+.mx-grid-h { min-height: 40px; align-items: end; padding-bottom: 8px; font-size: 12px; font-weight: 600; color: var(--lgr-2); }
+.mx-grid-h > span[title] { cursor: help; }
+
+/* Today: the line every goal is measured against. No fill (the open line is
+   the list's only one): ruled off under it instead. */
+.mx-today { min-height: 56px; padding-block: 8px; box-shadow: inset 0 -1px 0 var(--line-2); }
+.mx-today .mx-fig { font-weight: 600; }
+/* The line every goal is measured against when debt is due now: today's mix
+   plus the cheapest loan that clears it. */
+.mx-ref { min-height: 48px; }
+.mx-ref .mx-goal-name > b { white-space: normal; font-weight: 600; line-height: 1.35; }
+
+/* The heading over a product's lines: the family's glyph and its name in the
+   family's deep ink over a hairline. No band, no fill; what the product is
+   exactly is in its title. */
+.mx-sect {
+  --sect-ink: var(--primary-deep);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 24px 12px 0;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line-2);
+  cursor: default;
+}
+.mx-sect[data-sect="consolidate"] { --sect-ink: var(--loan-deep); }
+.mx-sect[data-sect="together"] { --sect-ink: var(--ink); }
+.mx-sect b { font-size: 16px; font-weight: 700; letter-spacing: -0.01em; color: var(--sect-ink); }
+
+/* A goal and the same goal built inside the bounds are one group: 4px between
+   them, a hairline and 14px between groups. */
+.mx-ggroup { display: grid; gap: 4px; padding-block: 7px; }
+.mx-ggroup + .mx-ggroup { border-top: 1px solid var(--line); }
+.mx-ggroup[data-off] { padding-block: 4px; }
+
+.mx-goal {
+  min-height: 58px;
+  padding-block: 8px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition: background var(--t) var(--ease), color var(--t) var(--ease);
+}
+.mx-goal:hover:not(:disabled):not([aria-disabled="true"]):not([data-on]) { background: var(--card-3); }
+.mx-goal:focus-visible { outline: 2px solid var(--focus-ring-strong); outline-offset: 1px; }
+.mx-goal:disabled, .mx-goal[aria-disabled="true"] { min-height: 40px; padding-block: 6px; cursor: default; }
+
+.mx-radio {
+  display: block;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1.5px solid var(--edge);
+  background: #fff;
+  transition: border-color var(--t) var(--ease), background var(--t) var(--ease), box-shadow var(--t) var(--ease);
+}
+.mx-goal:disabled .mx-radio, .mx-goal[aria-disabled="true"] .mx-radio { border-color: var(--line-2); background: var(--card-3); }
+
+/* The goal's name, a short note when it has one, and its make-up under them. */
+.mx-goal-name {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  column-gap: 8px;
+  row-gap: 7px;
+  min-width: 0;
+}
+.mx-goal-name > b { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 650; letter-spacing: -0.005em; white-space: nowrap; }
+.mx-goal-name > b > em {
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: var(--primary);
+  color: #fff;
+  font-style: normal;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+/* הכי חוסך: the offer that saves the most when it is not the recommendation. A
+   claim of a different kind from מומלץ, so not its solid violet. */
+.mx-goal-name > b > em.mx-most { background: var(--pos-tint); color: var(--pos); box-shadow: inset 0 0 0 1px var(--pos-line); }
+.mx-goal-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 500; color: var(--lgr-2); }
+.mx-goal-name > .mx-bar { grid-column: 1 / -1; width: min(100%, 208px); }
+.mx-goal:disabled .mx-goal-name > b, .mx-goal[aria-disabled="true"] .mx-goal-name > b { color: var(--lgr-3); font-weight: 600; }
+
+.mx-cell { display: grid; gap: 2px; justify-items: start; }
+.mx-fig { font-family: var(--num); font-size: 16px; font-weight: 650; letter-spacing: -0.012em; font-variant-numeric: tabular-nums lining-nums; white-space: nowrap; }
+.mx-delta { font-size: 12px; font-weight: 550; white-space: nowrap; }
+.mx-delta[data-tone="good"] { color: var(--pos); }
+.mx-delta[data-tone="bad"] { color: var(--neg); }
+.mx-delta[data-tone="flat"] { color: var(--lgr-3); font-weight: 500; }
+/* A line that cannot be built: a status word where its figures would be. The
+   engine's own goals keep their sentence in the title (aria-disabled, so the
+   hover reaches it); a bounded line's reason is new and actionable, so it is
+   on screen in full, wrapped, never cut (or once under the ruler when every
+   such line shares it). Half a sentence is worse than none. */
+.mx-none { grid-column: 3 / -1; display: grid; gap: 2px; justify-items: start; min-width: 0; font-size: 12px; font-weight: 500; color: var(--lgr-2); }
+.mx-goal-name + .mx-none[title] { cursor: help; }
+.mx-none-st { font-size: 12px; font-weight: 650; color: var(--lgr-2); }
+.mx-none-why { max-width: 72ch; line-height: 1.45; color: var(--lgr-2); text-wrap: pretty; }
+
+.mx-bar { display: flex; gap: 2px; height: 8px; min-width: 0; border-radius: 3px; overflow: hidden; direction: rtl; }
+.mx-bar > i { flex-basis: 0; min-width: 3px; border-radius: 1.5px; }
+
+/* THE OPEN LINE: a solid fill, the list's only one. Everything on it turns
+   white; the sign (+ −, פחות / עוד) carries a change's direction there. */
+.mx-goal[data-on] { background: var(--primary); color: #fff; }
+.mx-goal[data-on]:hover { background: var(--primary-deep); }
+.mx-goal[data-on] .mx-radio { border-color: #fff; background: var(--primary); box-shadow: inset 0 0 0 3.5px #fff; }
+.mx-goal[data-on] .mx-goal-name > b,
+.mx-goal[data-on] .mx-fig,
+.mx-goal[data-on] .mx-delta,
+.mx-goal[data-on] .mx-none { color: #fff; }
+.mx-goal[data-on] .mx-goal-meta { color: rgba(255, 255, 255, 0.84); }
+.mx-goal[data-on] .mx-goal-name > b > em { background: #fff; color: var(--primary-deep); }
+.mx-goal[data-on] .mx-goal-name > b > em.mx-most { box-shadow: none; color: var(--pos); }
+.mx-goal[data-on] .mx-bar { background: #fff; box-shadow: 0 0 0 2px #fff; }
+
+/* A goal built inside the bounds: one step in, one step quieter, joined to its
+   goal by a hairline elbow. Its changes are against that goal, so they wear a
+   different shape: a small pill with an arrow up to it. */
+.mx-bgoal { position: relative; min-height: 44px; padding-block: 6px; }
+/* The elbow hangs from just under the goal's radio (a 58px line: its radio
+   ends 20px above the line's foot, and 4px separate the two lines). It is
+   painted under the lines' own fills, so it never crosses an open line. */
+.mx-bgoal::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset-inline-start: 20.25px;
+  top: -21px;
+  width: 20px;
+  height: calc(50% + 21px);
+  border-inline-start: 1.5px solid var(--edge);
+  border-bottom: 1.5px solid var(--edge);
+  border-end-start-radius: 8px;
+  pointer-events: none;
+}
+.mx-ggroup { isolation: isolate; }
+/* On the open bounded line the elbow's part inside the fill is drawn again, in
+   white, above it; the part above the line stays in the hairline grey. */
+.mx-bgoal[data-on]::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset-inline-start: 20.25px;
+  top: 0;
+  width: 20px;
+  height: 50%;
+  border-inline-start: 1.5px solid rgba(255, 255, 255, 0.8);
+  border-bottom: 1.5px solid rgba(255, 255, 255, 0.8);
+  border-end-start-radius: 8px;
+  pointer-events: none;
+}
+.mx-bgoal .mx-goal-name { grid-template-columns: 14px max-content minmax(0, 1fr); }
+.mx-bgoal .mx-goal-name > .mx-bar { grid-column: 2 / -1; width: min(100%, 186px); height: 6px; }
+.mx-bgoal .mx-radio { width: 14px; height: 14px; }
+.mx-bgoal[data-on] .mx-radio { box-shadow: inset 0 0 0 3px #fff; }
+.mx-bgoal .mx-goal-name > b { font-size: 14px; font-weight: 600; color: var(--lgr-2); }
+.mx-bgoal .mx-fig { font-size: 14px; font-weight: 600; color: var(--lgr-2); }
+.mx-bgoal[data-status="no-gain"] .mx-goal-meta { color: var(--warn); font-weight: 600; }
+.mx-bgoal[data-on][data-status="no-gain"] .mx-goal-meta { color: #fff; }
+.mx-bgoal[data-same] { min-height: 36px; padding-block: 4px; }
+.mx-bgoal[data-same] .mx-none { color: var(--lgr-2); }
+.mx-bgoal:disabled { min-height: 36px; padding-block: 6px; }
+.mx-bgoal[data-busy] { opacity: 0.5; }
+.mx-bgoal-wait { cursor: default; }
+.mx-bd-sk { height: 10px; border-radius: 4px; background: var(--card-3); animation: mx-bd-pulse 1.4s var(--ease) infinite; }
+.mx-delta-up {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 18px;
+  padding: 0 6px 0 5px;
+  border-radius: 5px;
+  background: var(--card-3);
+}
+.mx-delta-up > svg { flex: none; }
+.mx-goal[data-on] .mx-delta-up { background: rgba(255, 255, 255, 0.18); }
+
+/* Mixes are offered and none is recommended: one line under the list. */
+.mx-unadvised { margin: 12px 0 0; padding: 0 12px; padding-inline-start: 46px; font-size: 14px; line-height: 1.45; color: var(--lgr-2); text-wrap: pretty; }
+
+/* What would open a saving: one sentence and the buttons that recompute at it. */
+.mx-unlock {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  margin: 12px 12px 4px;
+  padding: 12px 14px;
+  border-radius: var(--r-sm);
+  background: var(--card-2);
+  border: 1px solid var(--line);
+}
+.mx-detail .mx-unlock { margin-inline: 0; margin-top: 20px; }
+.mx-unlock p { margin: 0; font-size: 14px; line-height: 1.6; color: var(--lgr-2); text-wrap: pretty; }
+.mx-unlock b { font-weight: 650; color: var(--ink); }
+
+/* ------------------------------------------- under the list: secondary */
+.mx-ladder, .mx-findings { padding: 20px 24px 24px; border-top: 1px solid var(--line); }
+.mx-ladder > h3, .mx-findings > h3 { margin-bottom: 8px; }
+.mx-ladder > h3[title] { cursor: help; }
+.mx-ladder > .mx-quiet { max-width: 64ch; text-wrap: pretty; }
+.mx-ladder[aria-busy] > .mx-quiet { color: var(--lgr-3); }
+.mx-ladder-t td { vertical-align: middle; }
+.mx-ladder-t td:first-child { white-space: nowrap; }
+.mx-ladder-t td:last-child { width: 1%; padding-top: 4px; padding-bottom: 4px; }
+.mx-ladder-t tr[data-base] td { color: var(--lgr-2); font-weight: 500; }
+.mx-ladder-extra { margin-inline-start: 8px; font-size: 12px; font-weight: 600; color: var(--pos); }
+.mx-ladder-t tr[data-base] .mx-ladder-extra { color: var(--lgr-3); font-weight: 500; }
+.mx-ladder-none { color: var(--lgr-3); font-weight: 500; }
+
+.mx-findings > .mx-more { margin-top: 4px; }
+.mx-findings ul { list-style: none; margin: 0; padding: 0; }
+.mx-findings li {
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.mx-findings li:first-child { border-top: 0; }
+.mx-sev {
+  justify-self: start;
+  padding: 1px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  background: var(--card-3);
+  color: var(--lgr-2);
+}
+li[data-sev="high"] > .mx-sev { background: var(--neg); color: #fff; }
+li[data-sev="medium"] > .mx-sev { background: var(--warn-tint); color: var(--warn); box-shadow: inset 0 0 0 1px var(--warn-line); }
+.mx-finding { display: grid; gap: 2px; min-width: 0; font-size: 14px; }
+.mx-finding > b { font-weight: 650; }
+.mx-finding > span { color: var(--lgr-2); line-height: 1.5; text-wrap: pretty; }
+.mx-finding-cost { font-size: 14px; font-weight: 600; color: var(--neg); white-space: nowrap; }
+
+/* THE PRICING ASSUMPTION, when it is not the plain one. Everything under it
+   was priced on this sentence, so it is said before the comparison, in ink. */
+.mx-tier {
+  margin: 14px 24px 0;
+  padding: 9px 12px;
+  border-radius: var(--r-sm);
+  background: var(--warn-tint);
+  box-shadow: inset 0 0 0 1px var(--warn-line);
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--ink);
+  text-wrap: pretty;
+}
+.mx-tier > b { font-weight: 650; }
+
+/* ------------------------------------------------------------ the detail */
+.mx-detail { padding: 24px 28px 40px; transition: opacity 160ms var(--ease); }
+.mx-col { min-width: 0; max-width: 720px; }
+
+/* THE LEAD. Name and what it is on one line, the goal in one line under it,
+   three figures against today, the make-up. Ruled off from what follows. */
+.mx-lead { display: grid; gap: 12px; padding-bottom: 20px; border-bottom: 1px solid var(--line); }
+.mx-detail-h {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+}
+.mx-lead-tags { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; letter-spacing: 0; }
+.mx-lead-tags .mx-tag { margin: 0; font-size: 12px; padding: 2px 8px; }
+.mx-lead-desc { margin: -4px 0 0; max-width: 64ch; font-size: 14px; line-height: 1.5; color: var(--lgr-2); text-wrap: pretty; }
+.mx-lead-figs { display: flex; flex-wrap: wrap; row-gap: 12px; margin: 4px 0 0; cursor: default; }
+.mx-lead-figs > div { display: grid; gap: 2px; padding-inline-end: 24px; }
+.mx-lead-figs > div + div { padding-inline-start: 24px; border-inline-start: 1px solid var(--line); }
+.mx-lead-figs dt { font-size: 12px; font-weight: 600; color: var(--lgr-2); }
+.mx-lead-figs dd { display: flex; align-items: baseline; gap: 10px; margin: 0; }
+.mx-lead-v { font-family: var(--num); font-size: 20px; font-weight: 650; letter-spacing: -0.015em; font-variant-numeric: tabular-nums lining-nums; white-space: nowrap; }
+.mx-lead-figs .mx-delta { font-size: 12px; font-weight: 600; }
+.mx-lead-mix { display: grid; gap: 8px; margin-top: 4px; }
+.mx-lead-mix > .mx-bar { height: 8px; }
+.mx-legend { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0; padding: 0; list-style: none; font-size: 12px; font-weight: 600; color: var(--lgr-2); }
+.mx-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.mx-legend i { width: 8px; height: 8px; border-radius: 2px; flex: none; }
+.mx-legend b { font-weight: 650; color: var(--ink); }
+
+/* PRIMARY SECTIONS: more room above a heading than under it. */
+.mx-sec { margin-top: 28px; }
+.mx-sec > h3 { margin-bottom: 8px; }
+.mx-lead + .mx-sec, .mx-lead + .mx-bd-nogain { margin-top: 24px; }
+
+/* SECONDARY: each behind its own heading row, ruled like a list. */
+.mx-accs { margin-top: 32px; border-top: 1px solid var(--line); }
+.mx-acc { border-bottom: 1px solid var(--line); }
+.mx-acc-h { margin: 0; font-size: 14px; }
+.mx-acc-h > button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 650;
+  text-align: start;
+  cursor: pointer;
+  transition: background var(--t) var(--ease);
+}
+.mx-acc-h > button:hover { background: var(--card-2); }
+.mx-acc-h > button:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--focus-ring-strong); }
+.mx-acc-h > button > svg { flex: none; color: var(--lgr-3); rotate: 90deg; transition: rotate 180ms cubic-bezier(0.16, 1, 0.3, 1); }
+.mx-acc-h > button[aria-expanded="true"] > svg { rotate: 0deg; }
+/* The rest of a section's list (למה התמהיל הזה), folded: the same row, lighter, inside the section. */
+.mx-acc-in { max-width: 68ch; margin-top: 4px; border-top: 1px solid var(--line); border-bottom: 0; }
+.mx-acc-in > .mx-acc-h > button { min-height: 38px; font-weight: 600; color: var(--lgr-2); }
+.mx-acc-in > .mx-acc-h > button:hover { color: var(--ink); }
+.mx-acc-in > .mx-acc-body { padding: 0 0 4px; }
+.mx-acc-n {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--warn-tint);
+  box-shadow: inset 0 0 0 1px var(--warn-line);
+  color: var(--warn);
+  font-family: var(--num);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.mx-acc-n[data-tone="quiet"] { background: var(--card-3); box-shadow: inset 0 0 0 1px var(--line); color: var(--lgr-2); }
+.mx-acc-st { font-size: 12px; font-weight: 700; color: var(--pos); }
+.mx-acc-st[data-ok="false"] { color: var(--neg); }
+.mx-acc-body { padding: 2px 6px 20px 6px; }
+.mx-acc-body > .mx-quiet:first-child { margin-top: 0; }
+
+/* tables */
+.mx-table { width: 100%; max-width: 640px; margin-top: 4px; border-collapse: collapse; font-size: 14px; }
+.mx-table th {
+  padding: 6px 0 6px 12px;
+  border-bottom: 1px solid var(--line-2);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--lgr-2);
+  text-align: start;
+  white-space: nowrap;
+}
+.mx-table td { padding: 8px 0 8px 12px; border-bottom: 1px solid var(--line); vertical-align: baseline; }
+.mx-table th:not(:first-child), .mx-table td:not(:first-child) { text-align: end; padding-left: 0; padding-right: 12px; }
+.mx-table td:first-child { font-weight: 600; }
+.mx-table td sup { margin-inline-start: 4px; font-size: 11px; font-weight: 600; color: var(--lgr-3); vertical-align: baseline; }
+.mx-table tfoot td { border-bottom: 0; border-top: 1.5px solid var(--ink); font-weight: 700; }
+.mx-table tbody tr:last-child td { border-bottom: 0; }
+.mx-table td[data-tone="good"] { color: var(--pos); font-weight: 600; }
+.mx-table td[data-tone="bad"] { color: var(--neg); font-weight: 600; }
+.mx-table td.mx-was { color: var(--lgr-3); }
+.mx-more {
+  padding: 2px 8px;
+  margin-inline-start: -8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--primary-deep);
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+.mx-more:hover { background: var(--primary-tint); }
+.mx-more:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--focus-ring-strong); }
+.mx-more-in { margin: 0; padding: 0 6px; font-size: 12px; }
+
+.mx-track { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; }
+.mx-track > i { width: 9px; height: 9px; border-radius: 3px; flex: none; }
+.mx-tag {
+  margin-inline-start: 8px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--loan-tint);
+  box-shadow: inset 0 0 0 1px var(--loan-line);
+  color: var(--loan-deep);
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+.mx-tag[data-tone="bank"] { background: var(--primary-tint); box-shadow: inset 0 0 0 1px var(--primary-line); color: var(--primary-deep); }
+.mx-tag[data-tone="neg"] { background: var(--neg-tint); box-shadow: inset 0 0 0 1px var(--neg-line); color: var(--neg); }
+.mx-fam { display: inline-block; width: 8px; height: 8px; margin-inline-end: 8px; border-radius: 50%; background: var(--mortgage); }
+.mx-fam[data-f="loan"] { background: var(--loan); }
+
+/* Small debts of one lender and track, folded by the engine into one line. In
+   the closing table the line is a button that lists them under it. */
+.mx-fold {
+  display: inline-flex;
+  align-items: baseline;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.mx-fold:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--focus-ring-strong); }
+.mx-fold > svg { align-self: center; margin-inline-start: 6px; color: var(--lgr-3); transition: rotate 180ms cubic-bezier(0.16, 1, 0.3, 1); rotate: 90deg; }
+.mx-fold[aria-expanded="true"] > svg { rotate: 0deg; }
+.mx-fold-n { margin-inline-start: 8px; font-size: 12px; font-weight: 500; color: var(--lgr-2); white-space: nowrap; }
+.mx-table tr.mx-sub td { padding-top: 4px; padding-bottom: 4px; font-size: 12px; color: var(--lgr-2); }
+.mx-table tr.mx-sub td:first-child { padding-inline-start: 16px; font-weight: 500; }
+
+.mx-kept { max-width: 640px; margin-top: 12px; border: 1px solid var(--line); border-radius: var(--r-sm); }
+.mx-kept-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.mx-kept-h:hover { background: var(--card-2); }
+.mx-kept-h:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--focus-ring-strong); }
+.mx-kept-h > b { font-weight: 600; }
+.mx-kept-h > .mx-num { margin-inline-start: auto; font-weight: 600; }
+.mx-kept-h > svg { color: var(--lgr-3); transition: rotate 180ms cubic-bezier(0.16, 1, 0.3, 1); rotate: 90deg; }
+.mx-kept-h[aria-expanded="true"] > svg { rotate: 0deg; }
+.mx-kept ul { list-style: none; margin: 0; padding: 0 12px 4px; }
+.mx-kept li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 96px;
+  column-gap: 12px;
+  align-items: baseline;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+.mx-kept li > span:first-child { font-weight: 600; }
+.mx-kept li > .mx-num { text-align: end; }
+.mx-kept li > p { grid-column: 1 / -1; margin: 2px 0 0; padding-inline-start: 16px; font-size: 12px; line-height: 1.5; color: var(--lgr-2); }
+.mx-kept-open > ul > li:first-child { border-top: 0; }
+
+.mx-costs { max-width: 640px; margin: 12px 0 0; padding: 4px 12px; border-radius: var(--r-sm); background: var(--card-2); }
+.mx-costs > div { display: flex; justify-content: space-between; gap: 16px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.mx-costs > div:first-child { border-top: 0; }
+.mx-costs dt { color: var(--lgr-2); }
+.mx-costs dd { margin: 0; font-weight: 600; white-space: nowrap; }
+.mx-quiet { margin: 6px 0 0; font-size: 14px; color: var(--lgr-2); }
+
+.mx-reasons, .mx-caveats { list-style: none; margin: 0; padding: 0; }
+.mx-reasons li, .mx-caveats li {
+  position: relative;
+  max-width: 68ch;
+  padding: 5px 16px 5px 0;
+  font-size: 14px;
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+.mx-reasons li::before, .mx-caveats li::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 2px;
+  top: 13px;
+  width: 6px;
+  height: 6px;
+  border-radius: 2px;
+  background: var(--primary);
+}
+.mx-caveats li::before { background: var(--loan); }
+
+.mx-checks { list-style: none; max-width: 640px; margin: 0; padding: 0; }
+.mx-checks li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 52px;
+  column-gap: 12px;
+  align-items: baseline;
+  padding: 7px 0;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+.mx-checks li:first-child { border-top: 0; }
+.mx-checks b { font-family: var(--num); font-weight: 600; font-variant-numeric: tabular-nums; }
+.mx-checks em { font-style: normal; font-size: 12px; font-weight: 700; text-align: end; color: var(--pos); }
+.mx-checks li[data-ok="false"] em { color: var(--neg); }
+.mx-checks li[data-ok="false"] b { color: var(--neg); }
+
+/* The worth of a rate cut on the open mix. */
+.mx-cut-t td[data-tone="good"] { font-weight: 600; }
+.mx-cut-btn { margin-top: 12px; }
+
+/* The detail of a bounded line: the engine's sentence when nothing inside the
+   bounds beats today (its first sentence on screen, the rest one press away),
+   then the two mixes side by side, the bounded figure and the difference in ink. */
+.mx-bd-nogain {
+  margin: 0;
+  padding: 9px 12px;
+  border-radius: var(--r-sm);
+  background: var(--warn-tint);
+  box-shadow: inset 0 0 0 1px var(--warn-line);
+  font-size: 14px;
+  line-height: 1.5;
+  max-width: 76ch;
+  text-wrap: pretty;
+}
+.mx-bd-nogain + .mx-vs { margin-top: 20px; }
+.mx-lead + .mx-vs { margin-top: 24px; }
+.mx-vs-t { max-width: 560px; }
+.mx-vs-t td:first-child { white-space: nowrap; }
+.mx-vs-t th:nth-child(3), .mx-vs-t th:nth-child(4) { color: var(--ink); }
+.mx-vs-t td.mx-vs-raw { color: var(--lgr-2); font-weight: 500; }
+.mx-vs-t td.mx-vs-b { color: var(--ink); font-weight: 650; }
+.mx-vs-t td.mx-vs-d .mx-delta { font-size: 14px; font-weight: 650; }
+.mx-vs-t tr.mx-vs-first td { border-top: 1.5px solid var(--line-2); }
+.mx-vs-bound { margin-inline-start: 10px; font-size: 12px; font-weight: 600; color: var(--lgr-2); }
+
+/* ------------------------------------------------------- blocks, override */
+/* THE FILE CANNOT BE BUILT AS IT STANDS. Facts first (what the document
+   shows), then the single way forward, ruled off like every other band. */
+.mx-stop { padding: 20px 24px 22px; }
+.mx-blocks { list-style: none; margin: 12px 0 0; padding: 0; }
+.mx-blocks li {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  column-gap: 10px;
+  align-items: start;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.mx-blocks li:first-child { border-top: 0; padding-top: 2px; }
+.mx-blocks li > svg { margin-top: 3px; color: var(--loan); }
+.mx-blocks li > span { display: grid; gap: 2px; }
+.mx-blocks li b { font-size: 14px; font-weight: 650; }
+.mx-blocks li span > span { font-size: 14px; line-height: 1.5; color: var(--lgr-2); max-width: 78ch; text-wrap: pretty; }
+.mx-stop-note { margin: 10px 0 0; font-size: 14px; line-height: 1.5; max-width: 76ch; text-wrap: pretty; }
+.mx-stop-act {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line-2);
+}
+.mx-stop-act > p { flex: 1; margin: 0; font-size: 14px; line-height: 1.5; color: var(--ink); max-width: 52ch; text-wrap: pretty; }
+
+/* BUILT PAST A BLOCK, or blocked in part. One band above the comparison, in
+   the warning hue's tint, never a stripe. */
+.mx-over {
+  margin: 14px 24px 0;
+  padding: 10px 12px 10px 8px;
+  border-radius: var(--r-sm);
+  background: var(--neg-tint);
+  box-shadow: inset 0 0 0 1px var(--neg-line);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.mx-over[data-open] { background: var(--warn-tint); box-shadow: inset 0 0 0 1px var(--warn-line); }
+.mx-over > header { display: flex; align-items: baseline; gap: 12px; }
+.mx-over > header > b { flex: 1; font-weight: 650; }
+.mx-over > header > .mx-more { margin: 0; white-space: nowrap; }
+.mx-over > ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; }
+.mx-over > ul b { font-weight: 650; }
+.mx-over + .mx-tier { margin-top: 8px; }
+.mx-over + .mx-bounds, .mx-tier + .mx-bounds { margin-top: 2px; }
+
+/* ------------------------------------------------------------------ states */
+.mx-empty {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0;
+  padding: 28px 24px 32px;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.5;
+  max-width: 76ch;
+  text-wrap: pretty;
+}
+.mx-empty > svg { margin-top: 2px; color: var(--loan); flex: none; }
+
+.mx-skel { display: grid; gap: 6px; padding: 18px 20px 24px; }
+.mx-skel > span {
+  height: 54px;
+  border-radius: var(--r-sm);
+  background: linear-gradient(100deg, var(--card-3) 30%, var(--card-2) 50%, var(--card-3) 70%) 0 0 / 240% 100%;
+  animation: mx-shimmer 1.1s linear infinite;
+}
+.mx-skel > span:first-child { height: 40px; }
+@keyframes mx-shimmer {
+  to { background-position: -240% 0; }
+}
+
+/* ------------------------------------------------------------------- foot */
+.mx-foot {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--line);
+  background: var(--card-2);
+}
+.mx-foot-acts { display: inline-flex; gap: 8px; margin-inline-start: auto; }
+.mx-rates { font-size: 12px; color: var(--lgr-2); }
+.mx-rates > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  margin-inline-start: -8px;
+  border-radius: 8px;
+  cursor: pointer;
+  list-style: none;
+  font-weight: 500;
+}
+.mx-rates > summary::-webkit-details-marker { display: none; }
+.mx-rates > summary:hover { background: var(--card-3); color: var(--ink); }
+.mx-rates > summary:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--focus-ring-strong); }
+.mx-rates > summary > svg { rotate: 180deg; transition: rotate 180ms cubic-bezier(0.16, 1, 0.3, 1); }
+.mx-rates[open] > summary > svg { rotate: 0deg; }
+.mx-rates-pop {
+  position: absolute;
+  inset-inline-start: 20px;
+  bottom: calc(100% - 4px);
+  width: 400px;
+  padding: 10px 14px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: var(--shadow-lift);
+}
+.mx-rates-pop .mx-table { margin-top: 0; }
+.mx-rates-pop p { margin: 8px 0 0; font-size: 12px; line-height: 1.5; color: var(--lgr-2); }
+
+/* ------------------------------------------------- which product (2026-12-05) */
+/* מחזור in the mortgage violet with the bank glyph, איחוד in the loan orange
+   with the coins glyph, the two together with both on a neutral pill. */
+.mx-prod-ico { display: inline-flex; align-items: center; gap: 2px; flex: none; }
+.mx-prod-ico svg[data-fam="mortgage"] { color: var(--primary); }
+.mx-prod-ico svg[data-fam="loan"] { color: var(--loan); }
+.mx-prod {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px 2px 8px;
+  border-radius: 999px;
+  background: var(--primary-tint);
+  box-shadow: inset 0 0 0 1px var(--primary-line);
+  color: var(--primary-deep);
+  font-style: normal;
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+.mx-prod[data-sect="consolidate"] { background: var(--loan-tint); box-shadow: inset 0 0 0 1px var(--loan-line); color: var(--loan-deep); }
+.mx-prod[data-sect="together"] { background: var(--card-3); box-shadow: inset 0 0 0 1px var(--line-2); color: var(--ink); }
+
+/* The new money by purpose (מחזור לדיור / מחזור לשיפוץ), above its total: a
+   solid mark in the purpose's colour, a faint wash under the name, a share bar
+   across the term and rate cells the lines leave empty. */
+.mx-purpose { --pp: var(--pp-other); }
+.mx-purpose[data-pp="housing"] { --pp: var(--pp-housing); }
+.mx-purpose[data-pp="renovation"] { --pp: var(--pp-renovation); }
+.mx-purpose[data-pp="any"] { --pp: var(--pp-any); }
+.mx-table tfoot tr.mx-purpose td { border-top: 1px solid var(--line); padding-block: 7px; font-weight: 600; color: var(--ink); }
+.mx-table tfoot tr.mx-purpose:first-child td { border-top: 1.5px solid var(--ink); }
+.mx-table tfoot tr.mx-purpose td:first-child { background: color-mix(in oklab, var(--pp) 6%, #fff); padding-inline-start: 10px; }
+.mx-table tfoot tr.mx-purpose + tr:not(.mx-purpose) td { border-top: 1.5px solid var(--ink); }
+.mx-pp { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 650; color: color-mix(in oklab, var(--pp) 72%, #15171c); }
+.mx-pp-mark { flex: none; width: 10px; height: 10px; border-radius: 3px; background: var(--pp); }
+.mx-pp-rail { position: relative; display: block; height: 6px; border-radius: 3px; background: #eef0f4; overflow: hidden; }
+.mx-pp-rail > i {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: var(--pp-from);
+  width: var(--pp-w);
+  border-radius: 3px;
+  background: var(--pp);
+}
+
+/* Narrower than two panes can hold: one column, the whole body scrolls. */
+@media (max-width: 1380px) {
+  .mx-body { display: block; overflow-y: auto; }
+  .mx-split { display: block; }
+  .mx-side { border-inline-end: 0; border-bottom: 1px solid var(--line); }
+  .mx-side, .mx-detail { overflow: visible; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mx-skel > span, .mx-bd-state[data-busy], .mx-bd-sk { animation: none; }
+  .mx-kept-h > svg, .mx-fold > svg, .mx-acc-h > button > svg, .mx-rates > summary > svg, .mx-switch > span > i { transition: none; }
+}

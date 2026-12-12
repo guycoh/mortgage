@@ -148,6 +148,8 @@ const AutoMix = dynamic(() => import("@/app/aa105test/components/AutoMix"), { ss
 // /aa107test keeps the builder as it was before the איחוד rebuild (2026-12-10), a
 // frozen sheet + engine copy for comparison; /aa110test runs the live one above.
 const AutoMixV107 = dynamic(() => import("@/app/aa107test/components/AutoMix"), { ssr: false });
+// /aa111test has its own copy of the sheet: גבולות תמהיל and its own visual hierarchy (2026-12-12).
+const AutoMixV111 = dynamic(() => import("@/app/aa111test/components/AutoMix"), { ssr: false });
 
 type Mix = {
   id: string;
@@ -362,10 +364,10 @@ export default function Simulator({
   /** The route this board lives under — where the lead picker navigates. */
   base?: string;
   /** Offer תמהיל אופטימלי — the goal-driven mix builder. true = the live sheet
-   *  (app/aa105test/components/AutoMix, /aa110test); "bounds" = the same sheet
-   *  with גבולות תמהיל, the advisor's hard boundaries per track (/aa111test);
-   *  "v107" = the frozen copy /aa107test keeps for comparison
-   *  (app/aa107test/components/AutoMix). */
+   *  (app/aa105test/components/AutoMix, /aa110test); "bounds" = /aa111test's own
+   *  copy with גבולות תמהיל, the advisor's hard boundaries per track
+   *  (app/aa111test/components/AutoMix); "v107" = the frozen copy /aa107test
+   *  keeps for comparison (app/aa107test/components/AutoMix). */
   autoMix?: boolean | "v107" | "bounds";
 }) {
   const v105 = variant === "v105";
@@ -2337,7 +2339,7 @@ export default function Simulator({
           onApply: applyAutoMix,
           onClose: () => setAutoOpen(false),
         };
-        return autoMix === "v107" ? <AutoMixV107 {...props} /> : <AutoMix {...props} boundsUi={autoMix === "bounds"} />;
+        return autoMix === "v107" ? <AutoMixV107 {...props} /> : autoMix === "bounds" ? <AutoMixV111 {...props} /> : <AutoMix {...props} />;
       })()}
 
       {sharePair &&

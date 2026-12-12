@@ -6782,8 +6782,10 @@ function boundsWhy(ctx: Ctx, bounds: NonNullable<Spec["bounds"]>, goal: GoalId):
     const apOnly = segs.size === 1 && segs.has("allPurpose");
     return `${missing.map((t) => TRACK_SHORT[t]).join(" ו")} לא ${missing.length > 1 ? "מוצעים" : "מוצע"} בכסף החדש של המשכנתא הזו${apOnly ? `: היא כולה כסף לכל מטרה, שניתן כאן ב${TRACKS.filter((t) => offered.has(t)).map((t) => TRACK_SHORT[t]).join(" וב")} בלבד` : ""}. יש להוריד את הגבול על ${missing.map((t) => TRACK_SHORT[t]).join(" ועל ")}.`;
   }
+  // On the integer model: the ₪50,000 tranche floor and the one-file binaries exist only there (L08: the LP
+  // relaxation found room the whole tranches do not have).
   const lowest = (b: NonNullable<Spec["bounds"]> | null, budget: number | null) =>
-    solveOnce(ctx.debts, ctx.cols, specFor(ctx, { wMonthly: 1, wCost: 1e-3, lambda: 0, ...looseOf(goal), budget, bounds: b, hold: undefined }), true).ok;
+    solveOnce(ctx.debts, ctx.cols, specFor(ctx, { wMonthly: 1, wCost: 1e-3, lambda: 0, ...looseOf(goal), budget, bounds: b, hold: undefined }), false).ok;
   if (!lowest(bounds, null)) {
     const blocking = boundTracks(bounds).filter((t) => {
       const rest = { ...bounds };
@@ -6791,7 +6793,13 @@ function boundsWhy(ctx: Ctx, bounds: NonNullable<Spec["bounds"]>, goal: GoalId):
       return lowest(Object.keys(rest).length ? rest : null, null);
     });
     if (blocking.length === 1) return `אין תמהיל שעומד בגבול "${boundWords(blocking[0], bounds[blocking[0]]!)}" יחד עם חלק המשכנתא שלא זז ועם כללי בנק ישראל. בלעדיו יש.`;
-    return null;
+    // A small mortgage: every new track is at least MIN_TRANCHE unless it is the segment's only one (L08: ₪62,534,
+    // prime 20% and מ"צ 30% leave room for one new tranche, which cannot also keep 329's fixed share).
+    const mortgage = sum(ctx.debts.filter((d) => d.group === "mortgage").map((d) => d.balance)) + (ctx.base.secured?.balance ?? 0);
+    const asked = boundTracks(bounds).filter((t) => boundMin(bounds, t) > 0).length;
+    if (asked >= 1 && mortgage < MIN_TRANCHE * (asked + 1))
+      return `במשכנתא של ${nis(mortgage)} כל מסלול חדש הוא לפחות ${nis(MIN_TRANCHE)} (חוץ ממסלול יחיד), ואין בה מקום לכל הגבולות יחד עם כללי בנק ישראל.`;
+    return "אין תמהיל שעומד בכל הגבולות יחד עם חלק המשכנתא שלא זז ועם כללי בנק ישראל, וגם לא בלי אחד מהם לבדו.";
   }
   if (goal === "payment") return null;
   // (קיצור שנים and יציבות מרבית take no balloon, rules.ts BALLOON: their lowest payment is without one.)
