@@ -7483,6 +7483,25 @@ function separate(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): void {
     if (!ok.length) {
       // מאוזן keeps its own line when nothing is offered, with the bank's reason (no-gain or unavailable, and why).
       if (goal === "consolidate" && mainCons) lines.push(bankTier ? mainCons : relabel(mainCons, "consolidate"));
+      // The lowest payment and the saving keep their line too, with the reason, as מאוזן and every מחזור goal do (a line
+      // silently gone read as no lender was asked): a refusal by the cost share first (the book's file fees on a small
+      // איחוד: BTB 5%, קרדיטו 3.5% and ₪3,000), else the client's own lender kind's. Its figures and delta are read on
+      // this household (a candidate may come from a build on another master).
+      else if (goal !== "consolidate") {
+        const mineKind = bankTier ? "bank" : "nonbank";
+        const why =
+          cands.find((c) => c.goal === goal && (c.p.note ?? "").startsWith("הכסף החדש")) ??
+          cands.find((c) => c.goal === goal && c.kind === mineKind && !c.onFree) ??
+          cands.find((c) => c.goal === goal);
+        if (why) {
+          const m = why.p.metrics;
+          const t = ctx.today.metrics;
+          lines.push({
+            ...relabel(withMine(why.p), LINE[goal]),
+            delta: { monthly: m.monthly - t.monthly, months: m.months - t.months, totalPaid: m.totalPaid - t.totalPaid, totalCost: m.totalCost - t.totalCost, totalInterest: m.totalInterest - t.totalInterest, pv: m.pv - t.pv },
+          });
+        }
+      }
       continue;
     }
     let best = ok.find((c) => c.kind === "bank" && !c.onFree) ?? ok[0];
