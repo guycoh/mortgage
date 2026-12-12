@@ -4,7 +4,9 @@
 // sheet plus גבולות תמהיל (MixBounds.tsx), with its own visual hierarchy and no
 // opening search animation. Class prefix .mx-* (sheet.css), so nothing here can
 // touch /aa110test's sheet (app/aa105test/components/AutoMix, .mx-*). The engine
-// is shared: app/aa105test/lib/automix.
+// is /aa111test's own since 2026-12-12 (app/aa111test/lib/automix, forked from
+// app/aa105test/lib/automix for the גופי מימון book: lender-book.ts, the מי מלווה
+// pane in Lenders.tsx), so the live board and /aa110test are untouched by it.
 //
 // One question, asked of the document on the board: what is the best mix this
 // client can actually get today? The answer depends on what "best" means, so
@@ -36,9 +38,10 @@ import { lenderOf } from "@/app/aa102test/lib/lenders";
 import { BANK_RULES } from "@/lib/anchors/registry";
 import type { AnchorResponse, AnchorResultRow } from "@/lib/anchors/types";
 import type { SolveReply, SolveRequest } from "./automix.worker";
-import { DEFAULT_PROFILE, type AutoMixInput, type AutoMixResult, type ClientProfile, type DebtMove, type GoalId, type Headroom, type MixMetrics, type PricingTier, type NewTranche, type Proposal, type TrackShare } from "@/app/aa105test/lib/automix/types";
-import { boundsBroken, propertyShares, type MixBounds } from "@/app/aa105test/lib/automix/bounds";
+import { DEFAULT_PROFILE, type AutoMixInput, type AutoMixResult, type ClientProfile, type DebtMove, type GoalId, type Headroom, type MixMetrics, type PricingTier, type NewTranche, type Proposal, type TrackShare } from "@/app/aa111test/lib/automix/types";
+import { boundsBroken, propertyShares, type MixBounds } from "@/app/aa111test/lib/automix/bounds";
 import { BoundsComposer, BoundsList, BoundsVs, conflictOf, toEngine, type PctBounds } from "./MixBounds";
+import { LenderCard, LendersPane, WhoLends } from "./Lenders";
 import "./sheet.css";
 
 type Props = {
@@ -608,7 +611,7 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
       setBusy(false);
     };
     const onMain = () =>
-      import("@/app/aa105test/lib/automix")
+      import("@/app/aa111test/lib/automix")
         .then((m) => settle({ id, result: m.buildAutoMix(input) }))
         .catch((e) => settle({ id, error: e instanceof Error ? e.message : "החישוב נכשל" }));
     const t = window.setTimeout(
@@ -689,6 +692,8 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
    */
   const [compareOpen, setCompareOpen] = useState(false);
   const comparedFor = useRef("");
+  /** מי מלווה (Lenders.tsx): the lender view in the detail pane; the band's גופי מימון button opens it, opening a line leaves it. */
+  const [lendersOpen, setLendersOpen] = useState(false);
   // THE BOUNDED BUILD, in a worker of its own, on the very input the answer on screen was solved from: every
   // מחזור goal again, inside the bounds. A new answer or new bounds end the old question (the worker is dropped).
   useEffect(() => {
@@ -719,7 +724,7 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
       setBresBusy(false);
     };
     const onMain = () =>
-      import("@/app/aa105test/lib/automix")
+      import("@/app/aa111test/lib/automix")
         .then((m) => done(m.buildAutoMix(request.input)))
         .catch((e) => done(null, e instanceof Error ? e.message : "failed"));
     let w: Worker | null = null;
@@ -954,11 +959,13 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
     return { raw, rawOk, same, d };
   };
   /** The detail pane holds ללא גבולות מול בגבולות, not a mix: no line in the list is open. */
-  const comparing = compareOpen && !!boundsKey && (!!bres || bresBusy);
+  const comparing = compareOpen && !lendersOpen && !!boundsKey && (!!bres || bresBusy);
+  const lending = lendersOpen && !!result?.ok && !!result.bankFit;
   const openLineAt = (g: GoalId, bounded: boolean) => {
     setPicked(g);
     setPickedBounded(bounded);
     setCompareOpen(false);
+    setLendersOpen(false);
     setKeptOpen(false);
     setAllOpen(false);
     setOpenLine(null);
@@ -1462,6 +1469,17 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
                   <b>הכסף החדש מתומחר כ{TIER_LABEL[result.pricing.tier]}.</b> <Rich text={result.pricing.tierWhy} />
                 </p>
               )}
+              {result.bankFit && (
+                <WhoLends
+                  fit={result.bankFit}
+                  senior={result.senior}
+                  open={lending}
+                  onOpen={() => {
+                    setCompareOpen(false);
+                    setLendersOpen((v) => !v);
+                  }}
+                />
+              )}
 
               <BoundsComposer
                 value={bounds}
@@ -1471,7 +1489,17 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
                 conflict={boundsConflict}
                 note={sharedNote && !comparing ? <Rich text={sharedNote} /> : null}
                 aside={consolidateSwitch}
-                compare={bres ? { open: comparing, onOpen: () => setCompareOpen(true) } : null}
+                compare={
+                  bres
+                    ? {
+                        open: comparing,
+                        onOpen: () => {
+                          setLendersOpen(false);
+                          setCompareOpen(true);
+                        },
+                      }
+                    : null
+                }
               />
 
               {/* THE COMPARISON. Today on top, one line per goal, same columns.
@@ -1530,7 +1558,7 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
                 )}
                 <div role="radiogroup" aria-label="מטרת התמהיל">
                   {offered.map((p, i) => {
-                    const on = current?.goal === p.goal && !boundedCurrent && !comparing;
+                    const on = current?.goal === p.goal && !boundedCurrent && !comparing && !lending;
                     const ok = p.status === "ok";
                     const also = twins(p);
                     // מחזור and איחוד are two products (Proposal.section): each opens under its own heading.
@@ -1566,6 +1594,11 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
                               <b>
                                 {p.label}
                                 {result.recommended === p.goal && ok && <em>מומלץ</em>}
+                                {ok && sect === "refi" && p.structure && p.structure !== "bank" && (
+                                  <em className="mx-nb" title={p.bankRefused ? `הבנק: ${p.bankRefused}` : p.lender?.name}>
+                                    חוץ בנקאי
+                                  </em>
+                                )}
                                 {result.mostSaving === p.goal && ok && (
                                   <em className="mx-most" title="החוסך הגדול ביותר מבין התמהילים שאינם עולים יותר מהיום">
                                     הכי חוסך
@@ -1706,8 +1739,9 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
               )}
               </div>
 
+              {lending && <LendersPane fit={result!.bankFit!} senior={result!.senior} />}
               {comparing && compareView()}
-              {current && !comparing && (
+              {current && !comparing && !lending && (
                 <section className="mx-detail" data-busy={busy || (!!boundedCurrent && bresBusy) || undefined} aria-label={`פירוט: ${current.label}`} key={`${current.goal}${boundedCurrent ? "~b" : ""}`}>
                   <div className="mx-col">
                     {/* THE LEAD: what the open mix is, before any table. Its name and
@@ -1904,6 +1938,10 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
                         </dl>
                       )}
                     </section>
+
+                    {current.lender && current.structure && current.structure !== "bank" && (
+                      <LenderCard lender={current.lender} lien={current.structure} refused={current.bankRefused} />
+                    )}
 
                     <section className="mx-sec">
                       <h3>מה משתנה</h3>

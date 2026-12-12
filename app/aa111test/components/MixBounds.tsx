@@ -14,8 +14,8 @@ import { Fragment } from "react";
 import { Columns, X } from "@phosphor-icons/react";
 import { TRACK_HEX, type ImportedLoan } from "@/app/aa102test/lib/credit";
 import { TRACKS, TRACK_PATH, TRACK_SHORT, type TrackKey } from "@/app/aa107test/lib/market";
-import { boundsConflict, normalBounds, propertyShares, type MixBounds } from "@/app/aa105test/lib/automix/bounds";
-import type { MixMetrics, Proposal } from "@/app/aa105test/lib/automix/types";
+import { boundsConflict, normalBounds, propertyShares, type MixBounds } from "@/app/aa111test/lib/automix/bounds";
+import type { MixMetrics, Proposal } from "@/app/aa111test/lib/automix/types";
 
 /** The bounds as the composer holds them: whole percents, null = no limit on that side. */
 export type PctBounds = Partial<Record<TrackKey, { min: number | null; max: number | null }>>;

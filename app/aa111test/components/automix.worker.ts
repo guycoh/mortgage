@@ -1,4 +1,4 @@
-// תמהיל אופטימלי — the solver, off the main thread (/aa111test's sheet; the same engine as app/aa105test).
+// תמהיל אופטימלי — the solver, off the main thread (/aa111test's sheet and its own engine, app/aa111test/lib/automix).
 //
 // A 27-row report takes about a second to solve for every goal (several MILPs
 // per goal, two bank structures on some files). On the main thread that is a
@@ -14,8 +14,8 @@
 // headroomOf: the budget ladder, a build per rung, and the rate cuts). It runs
 // after the goals are on screen, so it never delays them.
 
-import { buildAutoMix, headroomOf } from "@/app/aa105test/lib/automix";
-import type { AutoMixInput, AutoMixResult, Headroom } from "@/app/aa105test/lib/automix/types";
+import { buildAutoMix, headroomOf } from "@/app/aa111test/lib/automix";
+import type { AutoMixInput, AutoMixResult, Headroom } from "@/app/aa111test/lib/automix/types";
 
 export type SolveRequest = { id: number; input: AutoMixInput; headroomFor?: AutoMixResult };
 export type SolveReply = { id: number; result?: AutoMixResult; headroom?: Headroom | null; error?: string };
