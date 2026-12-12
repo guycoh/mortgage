@@ -315,7 +315,7 @@ function ProdTag({ sect }: { sect: Sect }) {
 }
 
 /** Which mix opens when the engine recommends none: the order its own recommendation walks, the lowest payment last. */
-const OPEN_ORDER: GoalId[] = ["balanced", "savings", "stable", "years", "together", "togetherSavings", "consolidate", "consolidateSavings", "consolidateNonbank", "payment", "togetherPayment", "consolidatePayment"];
+const OPEN_ORDER: GoalId[] = ["balanced", "savings", "stable", "years", "together", "togetherSavings", "consolidate", "consolidateSavings", "consolidateNonbank", "payment", "togetherPayment", "consolidatePayment", "refiNonbank"];
 
 /**
  * WHAT THE BARS MEASURE: the mortgage after the move, by track, the base the

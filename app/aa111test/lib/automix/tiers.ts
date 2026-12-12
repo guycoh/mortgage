@@ -278,6 +278,8 @@ export type LenderAsk = {
   fullYears: number;
   /** The property's value (minimum-value rules). null = unknown. */
   value: number | null;
+  /** A restricted account (TierInfo.restricted): no lender of the book is marked as taking one. */
+  restricted?: boolean;
   /** The client's payment-to-income today (housing payments / income), when income is known: ranks lenders with a looser PTI cap first when it is high. */
   ptiToday?: number | null;
   /** The prime rate the prime quotes sit on (the ranking's blended price). */
@@ -338,6 +340,7 @@ export function lenderFit(o: LenderAsk): LenderFit[] {
     const allIn = mixRate + (100 * fee) / FEE_YEARS;
     const why = ((): string | null => {
       if (o.grade === "D") return "הליך חדלות פירעון: אשראי חדש רק באישור הנאמן או בית המשפט";
+      if (o.restricted) return "לא מלווה ללקוח מוגבל (חוק שיקים ללא כיסוי): אף מלווה בספר אינו מסומן ללקוחות מוגבלים";
       if (!acceptsGrade(t, o.grade)) return "מלווה רק לקוחות עם חיווי תקין";
       if (t.onlyTracks?.length && t.onlyTracks.length < 2) return "מסלול אחד בלבד (עוגן פריים), והתמהיל בנוי על שני מסלולים לפחות: עד שני שלישים במסלול אחד";
       if (isSenior(t)) {
@@ -521,9 +524,28 @@ export type TierInfo = {
    * override's caveat ("a bank would normally refuse").
    */
   grade: Grade;
+  /**
+   * /aa111test: what in the report a bank's underwriter will weigh against the file without it deciding the tier
+   * (returned checks or debits, past arrears, many inquiries, at medium severity): named in the reason, and a
+   * non-bank line is built beside the bank's (index.ts refiNonbankOf).
+   */
+  signals?: string[];
+  /** The client's account is restricted (חוק שיקים ללא כיסוי): no lender of the book writes it. */
+  restricted?: boolean;
 };
 
 export type Grade = "A" | "B" | "C" | "D";
+
+/**
+ * The tier, and on a bank tier the report's softer signals said in its reason (TierInfo.signals): a bank lends, and
+ * the advisor sees what it will ask about, with a non-bank line beside the bank's.
+ */
+export function resolveTier(rows: ImportedLoan[], analysis: Analysis | null | undefined, profile: ClientProfile, opts: TierOptions = {}): TierInfo {
+  const t = resolveTierCore(rows, analysis, profile, opts);
+  if (t.tier === "nonbank" || !t.signals?.length) return t;
+  const words = ` בדוח גם ${t.signals.join(", ")}: בנק עלול להקשיח או לסרב, ולכן מוצג גם מחזור אצל מלווה חוץ בנקאי.`;
+  return { ...t, why: `${t.why}${words}`, short: `${t.short}${words}` };
+}
 
 /** What in the client's condition the tier reads beyond the analysis flags (from condition.ts). */
 export type TierOptions = {
@@ -666,7 +688,7 @@ export function loanEvents(rows: ImportedLoan[], evidence: TierEvidence[]): Loan
 
 const wmean = (es: LoanEvent[]) => es.reduce((a, e) => a + e.excess * Math.max(1, e.orig), 0) / es.reduce((a, e) => a + Math.max(1, e.orig), 0);
 
-export function resolveTier(rows: ImportedLoan[], analysis: Analysis | null | undefined, profile: ClientProfile, opts: TierOptions = {}): TierInfo {
+function resolveTierCore(rows: ImportedLoan[], analysis: Analysis | null | undefined, profile: ClientProfile, opts: TierOptions = {}): TierInfo {
   const evidence = pricingRecord(rows);
   const events = loanEvents(rows, evidence);
   const owed = rows.filter((r) => !r.is_guarantor).reduce((a, r) => a + Math.max(0, Number(r.amount) || 0), 0);
@@ -696,7 +718,36 @@ export function resolveTier(rows: ImportedLoan[], analysis: Analysis | null | un
   // a refusal on its own; both cost the client the clean grade.
   const nonpayBureau = (analysis?.flags ?? []).some((f) => f.id === "nonpayment" && (f as { severity?: string }).severity === "critical");
   const closedFiles = flags.has("execution-closed");
-  const grade: Grade = insolvency ? "D" : arrearsNow || enforced ? "C" : nonbankMortgage || opts.pastDue || nonpayBureau || closedFiles ? "B" : "A";
+  // /aa111test (owner, 2026-12-12, from the "דרגה ראשונה/שניה ואיחוד הלוואות" session): the report's own signals a
+  // bank reads, which this tier did not. A restricted account, a debt with no payment at all, or one the report marks
+  // as in enforcement → a non-bank lender, grade C (as arrears and open enforcement already are). Returned checks or
+  // debits and past arrears keep the bank, named as signals, with a non-bank line beside it (index.ts
+  // refiNonbankOf): at HIGH severity (3 or more; a 90-day bucket) the grade is B, so only lenders that review red
+  // indicators are offered. Not a non-bank tier: bureau-reported non-payment, a CRITICAL flag, keeps the bank at a
+  // premium (below), and a milder signal moving a file off the bank entirely would contradict it (r04, r06: three or
+  // more dishonored debits; their bank lines stand).
+  type Flag = { id: string; severity?: string; title?: string };
+  const flagOf = (id: string) => (analysis?.flags ?? []).find((f) => f.id === id) as Flag | undefined;
+  const statusFlag = flagOf("client-status");
+  const restricted = !!statusFlag && /מוגבל/.test(statusFlag.title ?? "");
+  const stayed = !!statusFlag && !restricted && /מעוכב/.test(statusFlag.title ?? "");
+  const otherStatus = !!statusFlag && !restricted && !stayed;
+  const hardRemarks = ["remark-nopay", "remark-enforced"].map(flagOf).filter((f): f is Flag => !!f);
+  const highConduct = ["checks", "debits", "arrears-history"].map(flagOf).filter((f): f is Flag => !!f && f.severity === "high");
+  const softConduct = ["checks", "debits", "arrears-history", "shopping"].map(flagOf).filter((f): f is Flag => !!f && f.severity !== "high");
+  const signals = [
+    ...highConduct.map((f) => `${f.title ?? f.id} (חמור)`),
+    ...(stayed ? [statusFlag!.title ?? "הגבלה מעוכבת"] : []),
+    ...softConduct.map((f) => f.title ?? f.id),
+    ...(otherStatus ? [statusFlag!.title ?? "סטטוס לקוח שאינו רגיל"] : []),
+  ];
+  const grade: Grade = insolvency
+    ? "D"
+    : arrearsNow || enforced || restricted || hardRemarks.length
+      ? "C"
+      : nonbankMortgage || opts.pastDue || nonpayBureau || closedFiles || stayed || highConduct.length
+        ? "B"
+        : "A";
   const base = (tier: PricingTier, why: string, blocked: string | null = null, short = why): TierInfo => ({
     grade,
     tier,
@@ -711,6 +762,8 @@ export function resolveTier(rows: ImportedLoan[], analysis: Analysis | null | un
     record,
     smaller,
     events,
+    ...(signals.length ? { signals } : {}),
+    ...(restricted ? { restricted: true } : {}),
   });
 
   const blocked =
@@ -727,6 +780,15 @@ export function resolveTier(rows: ImportedLoan[], analysis: Analysis | null | un
       `בדוח יש ${what}. בנקים כמעט אינם ממחזרים אשראי בפיגור (בספטמבר 2026 רק 4 מתוך 5,464 מחזורים פנימיים היו של חובות בעייתיים, לפי בנק ישראל), ולכן התמחור הוא של גוף חוץ־בנקאי.`,
       blocked,
       `בדוח יש ${what}, ובנקים כמעט אינם ממחזרים אשראי בפיגור.`
+    );
+  }
+  if (restricted || hardRemarks.length) {
+    const what = [restricted && (statusFlag!.title ?? "חשבון מוגבל"), ...hardRemarks.map((f) => f.title ?? f.id)].filter(Boolean).join(", ");
+    return base(
+      "nonbank",
+      `בדוח יש ${what}. בנק לא ממחזר אשראי ללקוח כזה, ולכן התמחור הוא של גוף חוץ־בנקאי.${restricted ? " אף מלווה בספר גופי המימון אינו מסומן כמלווה ללקוחות מוגבלים." : ""}`,
+      blocked,
+      `בדוח יש ${what}, ובנק לא ממחזר אשראי ללקוח כזה.`
     );
   }
   if (nonbankMortgage) return base("nonbank", "המשכנתא הקיימת היא מגוף חוץ־בנקאי, סימן שבנק לא אישר אותה.");

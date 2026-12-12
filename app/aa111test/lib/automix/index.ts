@@ -270,7 +270,7 @@ export const AGE_AT_END = 80;
  *   choose among equally robust mixes (and to keep the LP non-degenerate: an
  *   objective of the worst case alone made yalps cycle).
  */
-const LAMBDA: Record<GoalId, number> = { payment: 0, years: 0.35, savings: 0.25, balanced: 0.5, stable: 0.95, consolidate: 0.25, consolidatePayment: 0, consolidateSavings: 0.25, consolidateNonbank: 0.25, together: 0.5, togetherPayment: 0, togetherSavings: 0.25 };
+const LAMBDA: Record<GoalId, number> = { payment: 0, years: 0.35, savings: 0.25, balanced: 0.5, stable: 0.95, consolidate: 0.25, consolidatePayment: 0, consolidateSavings: 0.25, consolidateNonbank: 0.25, refiNonbank: 0.5, together: 0.5, togetherPayment: 0, togetherSavings: 0.25 };
 /** A goal's λ: LAMBDA, unless a back-test's `tuning` sets it (types.ts Tuning). */
 const lambdaOf = (ctx: Ctx, goal: GoalId) => ctx.input.tuning?.lambda?.[goal] ?? LAMBDA[goal];
 
@@ -290,6 +290,7 @@ const LABEL: Record<GoalId, string> = {
   consolidatePayment: "איחוד, החזר חודשי נמוך",
   consolidateSavings: "איחוד, חיסכון מקסימלי",
   consolidateNonbank: "איחוד הלוואות חוץ בנקאי",
+  refiNonbank: "מחזור חוץ בנקאי",
   together: "מחזור ואיחוד מאוזן",
   togetherPayment: "מחזור ואיחוד, החזר חודשי נמוך",
   togetherSavings: "מחזור ואיחוד, חיסכון מקסימלי",
@@ -304,6 +305,7 @@ const TAGLINE: Record<GoalId, string> = {
   consolidatePayment: "ההחזר הנמוך ביותר שמשתלם: כל שקל הקלה בחודש עולה לכל היותר ₪360 בסך התשלומים",
   consolidateSavings: "אותו החזר לכל היותר, וההלוואות היקרות מתחלפות בכסף זול כנגד הנכס",
   consolidateNonbank: "ההלוואות הצרכניות מאוחדות אצל מלווה חוץ בנקאי, כנגד נכס בבעלות הלקוח, והמשכנתא נשארת בבנק",
+  refiNonbank: "המחזור אצל מלווה חוץ בנקאי שמקבל את הלקוח, אם הבנק יסרב בגלל מה שבדוח",
   together: "המחזור המומלץ והאיחוד המשתלם ביותר, יחד",
   togetherPayment: "המשכנתא וההלוואות יחד, בהחזר החודשי הנמוך ביותר שמשתלם",
   togetherSavings: "המשכנתא וההלוואות יחד, באותו החזר לכל היותר: ההקלה מהאיחוד מקצרת את המשכנתא וחוסכת ריבית",
@@ -319,6 +321,7 @@ const SECTION: Record<GoalId, NonNullable<Proposal["section"]>> = {
   consolidatePayment: "consolidate",
   consolidateSavings: "consolidate",
   consolidateNonbank: "consolidate",
+  refiNonbank: "refi",
   together: "together",
   togetherPayment: "together",
   togetherSavings: "together",
@@ -6367,7 +6370,7 @@ function lenderAskOf(input: AutoMixInput, debts: Debt[], variant: Variant, tier:
   // The cost gate's room for the file fee: 5% of the money less the structure's own setup (prepare's setupHousing / setupAp).
   const setup = variant === "secondLien" ? SETUP_AP_ALONE - SETUP.file + SECOND_LIEN_CONSENT : SETUP_HOUSING - SETUP.file;
   const costRoom = override || !(amount > 0) ? null : REFI_COST_MAX - setup / amount;
-  return { grade: tier.grade, lien: variant === "secondLien" ? "second" : "first", ltv: pv > 0 ? onHome / pv : null, amount, age: ageNow, fullYears: full, value: pv > 0 ? pv : null, ptiToday: income ? housingToday / income : null, prime, costRoom };
+  return { grade: tier.grade, lien: variant === "secondLien" ? "second" : "first", ltv: pv > 0 ? onHome / pv : null, amount, age: ageNow, fullYears: full, value: pv > 0 ? pv : null, ptiToday: income ? housingToday / income : null, prime, costRoom, ...(tier.restricted ? { restricted: true } : {}) };
 }
 
 /** The lender's price for this client in one sentence, for pricing.tierWhy: each track it quotes, and where each figure comes from. */
@@ -6974,6 +6977,7 @@ function buildIn(input: AutoMixInput): AutoMixResult {
   // WHO LENDS (/aa111test, owner 2026-12-12: "whether he will be accepted on בנקאי or it should be offered on חוץ
   // בנקאי"): a מחזור goal the bank refuses is solved at the lenders of the book that take this client.
   const fallback = !input.goals && input.scope !== "all" && !bounds ? nonbankFallback(input, ctx, proposals) : [];
+  if (!input.goals && input.scope !== "all" && !bounds) refiNonbankOf(input, ctx, proposals, fallback);
   const recommended = recommendationOf(ctx, proposals);
   const mostSaving = mostSavingOf(ctx, proposals, recommended);
   // (What opens a saving, and the reverse mortgage, answer the build without bounds; a bounded build is compared with it.)
@@ -7225,7 +7229,7 @@ function mostSavingOf(ctx: Ctx, proposals: Proposal[], recommended: GoalId | nul
   const cap = typed && typed > 0 ? typed + 0.5 : Infinity;
   const extra = (p: Proposal) => (p.stress[0] ? p.stress[0].totalPaid - p.stress[0].todayTotalPaid : 0);
   // (The lowest-payment lines of every product buy relief, not saving.)
-  const ok = proposals.filter((p) => p.status === "ok" && !p.sameAs && p.goal !== "payment" && p.goal !== "consolidatePayment" && p.goal !== "togetherPayment" && extra(p) <= neutral && p.metrics.monthly <= cap);
+  const ok = proposals.filter((p) => p.status === "ok" && !p.sameAs && p.goal !== "payment" && p.goal !== "consolidatePayment" && p.goal !== "togetherPayment" && p.goal !== "refiNonbank" && extra(p) <= neutral && p.metrics.monthly <= cap);
   const best = ok.reduce<Proposal | null>((b, p) => (!b || extra(p) < extra(b) ? p : b), null);
   if (!best || best.goal === recommended) return null;
   const rec = ok.find((p) => p.goal === recommended);
@@ -8060,6 +8064,31 @@ function nonbankFallback(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): 
   return out;
 }
 
+/**
+ * מחזור חוץ בנקאי BESIDE THE BANK (owner, 2026-12-12, via the "דרגה ראשונה/שניה" session): a client a bank lends to,
+ * whose report carries signals a bank may refuse on (TierInfo.signals), keeps every bank line and gets one more: the
+ * best מחזור at the lenders of the book that take them (מאוזן; else the lowest payment), so the advisor holds the
+ * answer for the day the bank says no. Only an offer at a named lender; never where a goal already went non-bank
+ * (nonbankFallback), never where the advisor fixed the lender kind.
+ */
+function refiNonbankOf(input: AutoMixInput, ctx: Ctx, proposals: Proposal[], fallback: GoalId[]): void {
+  const tier = ctx.pricing.tier;
+  if (input.profile.tier !== "auto" || tier.tier === "nonbank" || !tier.signals?.length || fallback.length) return;
+  const r = buildAutoMix({ ...input, goals: ["balanced", "payment"], profile: { ...input.profile, tier: "nonbank" } });
+  if (!r.ok) return;
+  const pick = (["balanced", "payment"] as GoalId[]).map((g) => r.proposals.find((p) => p.goal === g)).find((p) => p?.status === "ok" && p.lender);
+  if (!pick) return;
+  const where = `אצל ${pick.lender!.name}, ${pick.structure === "secondLien" ? "בשעבוד שני מאחורי המשכנתא" : "בשעבוד ראשון במקום המשכנתא בבנק"}`;
+  const lead = `בדוח ${tier.signals.join(", ")}, ובנק עלול להקשיח או לסרב. אם יסרב: ${LABEL[pick.goal]} ${where}, לפי כללי המלווה בספר גופי המימון. המחיר הערכה, ויש לקבל הצעה בפועל לפני ההגשה.`;
+  const line: Proposal = { ...pick, goal: "refiNonbank", label: LABEL.refiNonbank, tagline: `${where}. ${TAGLINE.refiNonbank}`, section: "refi", sameAs: undefined, basis: pick.goal, reasons: withLead(pick.reasons, lead) };
+  // After the bank's מחזור lines, before the איחוד section.
+  let at = -1;
+  proposals.forEach((p, i) => {
+    if ((p.section ?? "refi") === "refi") at = i;
+  });
+  proposals.splice(at + 1, 0, line);
+}
+
 const GRADE_WORDS: Record<"A" | "B" | "C" | "D", string> = {
   A: "לקוח תקין",
   B: "משכנתא חוץ בנקאית, חוב שמועד פירעונו חלף, אי עמידה בפירעון שמדווחת ללשכה או תיק הוצאה לפועל שנסגר",
@@ -8095,6 +8124,7 @@ function bankFitOf(input: AutoMixInput, ctx: Ctx, proposals: Proposal[], fallbac
   else if (pti !== null && pti > PTI_RISK) signals.push(`יחס ההחזר היום ${pct(pti)}: מעל 40% הבנק מחזיק הון כפול על ההלוואה (משקל סיכון 100%), ובפועל מקשיח.`);
   if (ctx.propertyValue && mortgageBal / ctx.propertyValue > LTV_MAX[profile.propertyType]) reasons.push(`שיעור המימון ${pct(mortgageBal / ctx.propertyValue)}, מעל ${pct(LTV_MAX[profile.propertyType])}: הבנק לא יכול להגדילו (הוראה 329 סעיף 9).`);
   if (profile.age && AGE_AT_END - profile.age < TERM_MAX_YEARS && !ctx.blocked) signals.push(`גיל ${profile.age}: בבנק ההלוואה מסתיימת עד גיל ${AGE_AT_END}, כלומר עד ${Math.floor(AGE_AT_END - profile.age)} שנים.`);
+  for (const x of tier.signals ?? []) signals.push(`בדוח: ${x}. בנק עלול לבקש הסבר או לסרב; לכן מוצג גם מחזור חוץ בנקאי.`);
   if (tier.tier !== "nonbank" && tier.grade !== "A") signals.push(`דרגת סיכון ${tier.grade === "B" ? "ב" : tier.grade === "C" ? "ג" : "ד"} (${GRADE_WORDS[tier.grade]}): בבנק יש לברר כל רשומה, ובחוץ בנקאי רק מלווים שבוחנים חיווי אדום.`);
   if (fallback.length) reasons.push(`ל${fallback.length === 1 ? "יעד מחזור אחד" : `-${fallback.length} יעדי מחזור`} אין הצעה בבנק, והם נבנו אצל מלווה חוץ בנקאי מספר גופי המימון.`);
   const verdict = tier.tier;

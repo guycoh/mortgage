@@ -63,6 +63,12 @@ export type GoalId =
    */
   | "consolidateNonbank"
   /**
+   * /aa111test: מחזור חוץ בנקאי — beside the bank's מחזור lines when the report carries signals a bank may refuse on
+   * (TierInfo.signals: returned checks or debits, past arrears, many inquiries): the best מחזור at a lender of the book
+   * that takes this client, should the bank refuse (index.ts refiNonbankOf).
+   */
+  | "refiNonbank"
+  /**
    * מחזור ואיחוד מאוזן — the recommended מחזור and the better איחוד together: one bank deal (the מחזור goal solved
    * with the loans in it), or the מחזור at the bank and the איחוד behind it at a non-bank lender.
    */
