@@ -1,5 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "ignoreCommand": "case \"$VERCEL_URL\" in morgi-*|mortgage-*) echo 'Skipped: only the morg project builds from this repo'; exit 0;; *) exit 1;; esac",
   "crons": [
     {
       "path": "/api/simulator/anchors/refresh",
