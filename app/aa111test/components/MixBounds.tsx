@@ -11,7 +11,7 @@
 // side in the detail.
 
 import { Fragment } from "react";
-import { X } from "@phosphor-icons/react";
+import { Columns, X } from "@phosphor-icons/react";
 import { TRACK_HEX, type ImportedLoan } from "@/app/aa102test/lib/credit";
 import { TRACKS, TRACK_PATH, TRACK_SHORT, type TrackKey } from "@/app/aa107test/lib/market";
 import { boundsConflict, normalBounds, propertyShares, type MixBounds } from "@/app/aa105test/lib/automix/bounds";
@@ -93,6 +93,7 @@ export function BoundsComposer({
   conflict,
   note,
   aside,
+  compare,
 }: {
   value: PctBounds;
   onChange: (v: PctBounds) => void;
@@ -103,6 +104,8 @@ export function BoundsComposer({
   note?: React.ReactNode;
   /** Another control of the list's toolbar (the sheet's איחוד הלוואות switch), at its far end. */
   aside?: React.ReactNode;
+  /** ללא גבולות מול בגבולות in the detail pane: offered once the bounded lines are built, pressed while it is open. */
+  compare?: { open: boolean; onOpen: () => void } | null;
 }) {
   const on = TRACKS.filter((t) => !!value[t]);
   const toggle = (t: TrackKey) => {
@@ -136,6 +139,12 @@ export function BoundsComposer({
           <span className="mx-bd-state" role="status" data-busy={busy || undefined} data-failed={(!busy && !!failed) || undefined}>
             {busy ? "בונה בגבולות…" : failed}
           </span>
+        )}
+        {live && !conflict && !busy && compare && (
+          <button type="button" className="mx-bd-cmp" aria-pressed={compare.open} onClick={compare.onOpen} title="ללא גבולות מול בגבולות: כל מטרה, זו מול זו">
+            <Columns size={14} weight="bold" aria-hidden />
+            השוואה
+          </button>
         )}
         {aside && <span className="mx-bd-aside">{aside}</span>}
       </header>
@@ -275,6 +284,31 @@ function boundText(b: { min: number | null; max: number | null }) {
   return b.min != null ? `לפחות ${b.min}% מהמשכנתא` : b.max != null ? `עד ${b.max}% מהמשכנתא` : "";
 }
 
+/** A bound in a few words: "לפחות 20%", "עד 40%", "20% עד 40%" (the engine's fractions). */
+function boundShort(b: { min?: number | null; max?: number | null }) {
+  const p = (x: number) => `${Math.round(x * 100)}%`;
+  if (b.min != null && b.max != null) return `${p(b.min)} עד ${p(b.max)}`;
+  return b.min != null ? `לפחות ${p(b.min)}` : b.max != null ? `עד ${p(b.max)}` : "";
+}
+
+/** The bounds a comparison was solved for, under its title: each track's hue, name and bound. */
+export function BoundsList({ value }: { value: MixBounds }) {
+  const on = TRACKS.filter((t) => value[t] && (value[t]!.min != null || value[t]!.max != null));
+  return (
+    <ul className="mx-cmp-bounds" aria-label="הגבולות">
+      {on.map((t) => (
+        <li key={t}>
+          <span className="mx-track">
+            <i style={{ background: hex(t) }} />
+            {TRACK_SHORT[t]}
+          </span>
+          <span className="mx-n">{boundShort(value[t]!)}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /**
  * The bounded mix beside the optimizer's own for the same goal: the sheet's three
  * figures and the forecast total, then every bounded track's share in each (on
@@ -293,7 +327,7 @@ export function BoundsVs({ raw, bounded, value, costOf, paidOf }: { raw: Proposa
   );
   return (
     <section className="mx-sec mx-vs">
-      <h3>מול התמהיל ללא גבולות</h3>
+      <h3>ללא גבולות מול בגבולות</h3>
       <table className="mx-table mx-vs-t">
         <colgroup>
           <col />

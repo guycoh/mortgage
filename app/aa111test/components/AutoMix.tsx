@@ -38,7 +38,7 @@ import type { AnchorResponse, AnchorResultRow } from "@/lib/anchors/types";
 import type { SolveReply, SolveRequest } from "./automix.worker";
 import { DEFAULT_PROFILE, type AutoMixInput, type AutoMixResult, type ClientProfile, type DebtMove, type GoalId, type Headroom, type MixMetrics, type PricingTier, type NewTranche, type Proposal, type TrackShare } from "@/app/aa105test/lib/automix/types";
 import { boundsBroken, propertyShares, type MixBounds } from "@/app/aa105test/lib/automix/bounds";
-import { BoundsComposer, BoundsVs, conflictOf, toEngine, type PctBounds } from "./MixBounds";
+import { BoundsComposer, BoundsList, BoundsVs, conflictOf, toEngine, type PctBounds } from "./MixBounds";
 import "./sheet.css";
 
 type Props = {
@@ -160,7 +160,7 @@ function byPurpose(tranches: NewTranche[]): { label: string; fam: string; amount
  * negative delta reads as the gain (green) and a positive one as the price
  * (red); zero is said as a word rather than as a coloured "₪0".
  */
-function Delta({ v, kind, up = false }: { v: number; kind: "money" | "months"; up?: boolean }) {
+function Delta({ v, kind, up = false }: { v: number; kind: "money" | "months"; up?: boolean | "side" }) {
   const r = Math.round(v);
   const tone = r === 0 ? "flat" : r < 0 ? "good" : "bad";
   // `up`: a bounded line's change against the line above it, not against today.
@@ -168,7 +168,8 @@ function Delta({ v, kind, up = false }: { v: number; kind: "money" | "months"; u
   // read at a glance and never from a sentence.
   return (
     <span className={up ? "mx-delta mx-delta-up" : "mx-delta"} data-tone={tone}>
-      {up && <ArrowUp size={10} weight="bold" aria-hidden />}
+      {/* "side": the line it is measured against stands beside it (ללא גבולות מול בגבולות), not above: the pill, no arrow. */}
+      {up === true && <ArrowUp size={10} weight="bold" aria-hidden />}
       {r === 0 ? (
         "ללא שינוי"
       ) : kind === "money" ? (
@@ -681,6 +682,13 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
   const [bres, setBres] = useState<AutoMixResult | null>(null);
   const [bresBusy, setBresBusy] = useState(false);
   const [bresFailed, setBresFailed] = useState<string | null>(null);
+  /**
+   * ללא גבולות מול בגבולות: every goal's own answer beside its bounded one, in the detail pane. It opens by
+   * itself when new bounds are answered (that answer is what the advisor asked for), not when the same bounds
+   * are solved again for new client facts; the bounds band's button brings it back; opening a line leaves it.
+   */
+  const [compareOpen, setCompareOpen] = useState(false);
+  const comparedFor = useRef("");
   // THE BOUNDED BUILD, in a worker of its own, on the very input the answer on screen was solved from: every
   // מחזור goal again, inside the bounds. A new answer or new bounds end the old question (the worker is dropped).
   useEffect(() => {
@@ -689,6 +697,8 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
       setBresBusy(false);
       setBresFailed(null);
       setPickedBounded(false);
+      setCompareOpen(false);
+      comparedFor.current = "";
       return;
     }
     const input = solvedInput.current;
@@ -697,9 +707,14 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
     let alive = true;
     setBresBusy(true);
     setBresFailed(null);
+    const key = boundsKey;
     const done = (r: AutoMixResult | null, error?: string) => {
       if (!alive) return;
       setBres(r?.ok ? r : null);
+      if (r?.ok && comparedFor.current !== key) {
+        comparedFor.current = key;
+        setCompareOpen(true);
+      }
       setBresFailed(r && !r.ok ? r.reason ?? "אין תמהיל בגבולות האלה" : error ? "החישוב בגבולות נכשל" : null);
       setBresBusy(false);
     };
@@ -926,6 +941,30 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
   })();
 
   /**
+   * One bounded line beside the optimizer's own answer for the same goal, as the list's pair and the comparison
+   * both read it: is there an answer without bounds to set it against, is it that very answer (the bounds do not
+   * bind), and what the bounds change (against today where there is no answer without them).
+   */
+  const pairOf = ({ q, fit, can }: ReturnType<typeof linesFor>[number]) => {
+    const raw = (result?.proposals ?? []).find((x) => x.goal === q.goal) ?? null;
+    const rawOk = !!raw && raw.status !== "unavailable" && raw.rows.length > 0;
+    const same =
+      !!fit || (rawOk && can && Math.abs(raw!.metrics.monthly - q.metrics.monthly) < 0.5 && Math.abs(paidOf(raw!.metrics) - paidOf(q.metrics)) < 0.5 && raw!.metrics.months === q.metrics.months);
+    const d = rawOk ? { monthly: q.metrics.monthly - raw!.metrics.monthly, months: q.metrics.months - raw!.metrics.months, cost: costOf(q.metrics) - costOf(raw!.metrics) } : versus(q);
+    return { raw, rawOk, same, d };
+  };
+  /** The detail pane holds ללא גבולות מול בגבולות, not a mix: no line in the list is open. */
+  const comparing = compareOpen && !!boundsKey && (!!bres || bresBusy);
+  const openLineAt = (g: GoalId, bounded: boolean) => {
+    setPicked(g);
+    setPickedBounded(bounded);
+    setCompareOpen(false);
+    setKeptOpen(false);
+    setAllOpen(false);
+    setOpenLine(null);
+  };
+
+  /**
    * גבולות תמהיל. Under each מחזור line, the same goal built inside the bounds: its figures, and against the line
    * above, what the bounds cost or give. Against today only where the line above has no mix to compare with.
    */
@@ -943,13 +982,10 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
           <span className="mx-bd-sk" />
         </div>
       ) : null;
-    return linesFor(p).map(({ q, fit, also, can, note }) => {
-      const raw = (result?.proposals ?? []).find((x) => x.goal === q.goal) ?? null;
-      const rawOk = !!raw && raw.status !== "unavailable" && raw.rows.length > 0;
-      const on = !!boundedCurrent && boundedCurrent.goal === q.goal;
-      const same =
-        !!fit || (rawOk && can && Math.abs(raw!.metrics.monthly - q.metrics.monthly) < 0.5 && Math.abs(paidOf(raw!.metrics) - paidOf(q.metrics)) < 0.5 && raw!.metrics.months === q.metrics.months);
-      const d = rawOk ? { monthly: q.metrics.monthly - raw!.metrics.monthly, months: q.metrics.months - raw!.metrics.months, cost: costOf(q.metrics) - costOf(raw!.metrics) } : versus(q);
+    return linesFor(p).map((line) => {
+      const { q, also, can, note } = line;
+      const { rawOk, same, d } = pairOf(line);
+      const on = !!boundedCurrent && boundedCurrent.goal === q.goal && !comparing;
       // "Already within the bounds" is said once, on one quiet line: the figures would only repeat the line above.
       const sub = !can || same ? null : q.status === "no-gain" ? "לא משתלם מול היום" : also.length ? `זהה גם ל${also.join(" ול")}` : null;
       return (
@@ -968,13 +1004,7 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
           data-monthly={Math.round(q.metrics.monthly)}
           data-interest={Math.round(q.metrics.totalInterest)}
           title={!can || same ? undefined : rawOk ? "ההפרש מול התמהיל ללא גבולות שמעליו" : "ההפרש מול המצב היום"}
-          onClick={() => {
-            setPicked(q.goal);
-            setPickedBounded(true);
-            setKeptOpen(false);
-            setAllOpen(false);
-            setOpenLine(null);
-          }}
+          onClick={() => openLineAt(q.goal, true)}
         >
           <span aria-hidden />
           <span className="mx-goal-name">
@@ -1038,6 +1068,161 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
     if (r.source_type !== AUTOMIX_SOURCE || !a || typeof a.anchor !== "number" || Math.abs(Number(r.anchor) - a.anchor) > 0.005) return r;
     return { ...r, anchor_asof: a.effectiveAt, anchor_source: a.familyLabel, anchor_family: a.family, anchor_verified: a.verified, anchor_stale: a.stale, anchor_cadence: a.cadence };
   };
+  /**
+   * ללא גבולות מול בגבולות. Every מחזור goal on one line: the optimizer's own answer, then the same goal inside
+   * the bounds, the same three figures under the same heads, and under the bounded ones what the bounds change
+   * (the pill with the arrow, as in the list). Each side opens its mix. A goal the bounds unfold from another is
+   * a line of its own; a bounded side that is the answer without bounds, or cannot be built, says so in words.
+   */
+  const compareView = () => {
+    const refi = offered.filter((p) => (p.section ?? "refi") === "refi");
+    type Line = ReturnType<typeof linesFor>[number];
+    const rows: { key: GoalId; line: Line | null }[] = refi.flatMap((p) =>
+      bres ? linesFor(p).map((line): { key: GoalId; line: Line | null } => ({ key: line.q.goal, line })) : [{ key: p.goal, line: null }]
+    );
+    const nameOf = (g: GoalId) => (result?.proposals ?? []).find((x) => x.goal === g)?.label ?? g;
+    return (
+      <section className="mx-detail mx-cmp-pane" data-busy={bresBusy || undefined} aria-label="ללא גבולות מול בגבולות" key="compare">
+        <div className="mx-col">
+          <header className="mx-lead mx-cmp-lead">
+            <h2 className="mx-detail-h">
+              <span className="mx-lead-name">ללא גבולות מול בגבולות</span>
+            </h2>
+            {solvedBounds && <BoundsList value={solvedBounds} />}
+            {/* Every bounded line that cannot be built shares one reason: said here, once, while this is open (the band holds it otherwise). */}
+            {sharedNote && !bresBusy && (
+              <p className="mx-cmp-why">
+                <Rich text={sharedNote} />
+              </p>
+            )}
+          </header>
+          <div className="mx-cmp">
+            <div className="mx-cmp-hd">
+              <span />
+              <span className="mx-cmp-grp">
+                ללא גבולות
+              </span>
+              <span className="mx-cmp-grp" data-b>
+                בגבולות
+              </span>
+            </div>
+            <div className="mx-cmp-keys" aria-hidden>
+              <span>מטרה</span>
+              <span>החזר חודשי</span>
+              <span>תקופה</span>
+              <span>ריבית והצמדה</span>
+              <span data-b>החזר חודשי</span>
+              <span>תקופה</span>
+              <span>ריבית והצמדה</span>
+            </div>
+            {rows.map(({ key, line }) => {
+              const g = key;
+              const raw = (result?.proposals ?? []).find((x) => x.goal === g) ?? null;
+              const pair = line ? pairOf(line) : null;
+              const rawOk = !!raw && raw.status !== "unavailable" && raw.rows.length > 0;
+              const rawOpen = !!raw && raw.status === "ok";
+              const q = line?.q ?? null;
+              const wait = !line || bresBusy;
+              return (
+                <div className="mx-cmp-row" key={key} data-goal={g}>
+                  <span className="mx-cmp-name">
+                    <b>{nameOf(g)}</b>
+                    {result?.recommended === g && rawOpen && <em>מומלץ</em>}
+                  </span>
+                  <button
+                    type="button"
+                    className="mx-cmp-side"
+                    aria-disabled={!rawOpen || undefined}
+                    aria-label={`${nameOf(g)} ללא גבולות`}
+                    title={rawOpen ? "פתיחת התמהיל ללא גבולות" : raw?.status === "no-gain" ? "לא משתלם מול היום" : undefined}
+                    onClick={() => rawOpen && openLineAt(g, false)}
+                  >
+                    {rawOk ? (
+                      <>
+                        <Nis v={raw!.metrics.monthly} className="mx-cmp-fig" />
+                        <span className="mx-cmp-fig">{span(raw!.metrics.months)}</span>
+                        <Nis v={costOf(raw!.metrics)} className="mx-cmp-fig" />
+                        <span className="mx-cmp-foot">
+                          <MixBar shares={mixOf(raw!.rows, raw!.metrics)} />
+                          {raw!.status === "no-gain" && <span className="mx-cmp-st">לא משתלם מול היום</span>}
+                        </span>
+                      </>
+                    ) : (
+                      <span className="mx-cmp-none">
+                        <b>לא זמין</b>
+                      </span>
+                    )}
+                  </button>
+                  {wait ? (
+                    <span className="mx-cmp-side" data-b aria-busy>
+                      <span className="mx-bd-sk" />
+                      <span className="mx-bd-sk" />
+                      <span className="mx-bd-sk" />
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="mx-cmp-side"
+                      data-b
+                      aria-disabled={!line.can || undefined}
+                      aria-label={`${nameOf(g)} בגבולות`}
+                      data-monthly={line.can ? Math.round(q!.metrics.monthly) : undefined}
+                      data-interest={line.can ? Math.round(q!.metrics.totalInterest) : undefined}
+                      data-same={pair!.same || undefined}
+                      title={line.can ? "פתיחת התמהיל בגבולות" : undefined}
+                      onClick={() => line.can && openLineAt(g, true)}
+                    >
+                      {!line.can ? (
+                        <span className="mx-cmp-none">
+                          <b>לא זמין</b>
+                          {line.note !== sharedNote && (
+                            <span>
+                              <Rich text={line.note} />
+                            </span>
+                          )}
+                        </span>
+                      ) : pair!.same ? (
+                        <span className="mx-cmp-none mx-cmp-same">התמהיל ללא גבולות כבר עומד בהם</span>
+                      ) : (
+                        <>
+                          <span className="mx-cell">
+                            <Nis v={q!.metrics.monthly} className="mx-cmp-fig" />
+                            <Delta v={pair!.d.monthly} kind="money" up={pair!.rawOk && "side"} />
+                          </span>
+                          <span className="mx-cell">
+                            <span className="mx-cmp-fig">{span(q!.metrics.months)}</span>
+                            <Delta v={pair!.d.months} kind="months" up={pair!.rawOk && "side"} />
+                          </span>
+                          <span className="mx-cell">
+                            <Nis v={costOf(q!.metrics)} className="mx-cmp-fig" />
+                            <Delta v={pair!.d.cost} kind="money" up={pair!.rawOk && "side"} />
+                          </span>
+                          <span className="mx-cmp-foot">
+                            <MixBar shares={mixOf(q!.rows, q!.metrics)} />
+                            {q!.status === "no-gain" && <span className="mx-cmp-st">לא משתלם מול היום</span>}
+                          </span>
+                        </>
+                      )}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+    );
+  };
+  /** The bounded lines a comparison can file at once: built, and not the answer without bounds again. */
+  const boundedToFile: Proposal[] =
+    comparing && bres && !bresBusy
+      ? offered
+          .filter((p) => (p.section ?? "refi") === "refi")
+          .flatMap((p) => linesFor(p))
+          .filter((l) => l.can && l.q.status === "ok" && !pairOf(l).same)
+          .map((l) => ({ ...l.q, label: `${l.q.label} בגבולות` }))
+      : [];
+
   const create = (ps: Proposal[]) => onApply(ps.map((p) => ({ rows: p.rows.map(stamp), name: p.label, target: p.target })));
 
   // איחוד הלוואות opens or closes a whole product in the list, so it sits on the
@@ -1284,8 +1469,9 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
                 busy={bresBusy}
                 failed={bresFailed}
                 conflict={boundsConflict}
-                note={sharedNote ? <Rich text={sharedNote} /> : null}
+                note={sharedNote && !comparing ? <Rich text={sharedNote} /> : null}
                 aside={consolidateSwitch}
+                compare={bres ? { open: comparing, onOpen: () => setCompareOpen(true) } : null}
               />
 
               {/* THE COMPARISON. Today on top, one line per goal, same columns.
@@ -1344,7 +1530,7 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
                 )}
                 <div role="radiogroup" aria-label="מטרת התמהיל">
                   {offered.map((p, i) => {
-                    const on = current?.goal === p.goal && !boundedCurrent;
+                    const on = current?.goal === p.goal && !boundedCurrent && !comparing;
                     const ok = p.status === "ok";
                     const also = twins(p);
                     // מחזור and איחוד are two products (Proposal.section): each opens under its own heading.
@@ -1373,14 +1559,7 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
                             data-monthly={Math.round(p.metrics.monthly)}
                             data-interest={Math.round(p.metrics.totalInterest)}
                             title={ok ? p.tagline : note}
-                            onClick={() => {
-                              if (!ok) return;
-                              setPicked(p.goal);
-                              setPickedBounded(false);
-                              setKeptOpen(false);
-                              setAllOpen(false);
-                              setOpenLine(null);
-                            }}
+                            onClick={() => ok && openLineAt(p.goal, false)}
                           >
                             <span className="mx-radio" aria-hidden />
                             <span className="mx-goal-name">
@@ -1527,7 +1706,8 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
               )}
               </div>
 
-              {current && (
+              {comparing && compareView()}
+              {current && !comparing && (
                 <section className="mx-detail" data-busy={busy || (!!boundedCurrent && bresBusy) || undefined} aria-label={`פירוט: ${current.label}`} key={`${current.goal}${boundedCurrent ? "~b" : ""}`}>
                   <div className="mx-col">
                     {/* THE LEAD: what the open mix is, before any table. Its name and
@@ -2008,7 +2188,7 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
                   </div>
                 </section>
               )}
-              {!current && (
+              {!current && !comparing && (
                 <section className="mx-detail" data-busy={busy || undefined} aria-label="אין מחזור שמשתלם היום">
                   <div className="mx-col">
                     <header className="mx-lead">
@@ -2099,7 +2279,13 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
                 יצירת כל {usable.length} התמהילים
               </Btn>
             )}
-            {!stopped && (
+            {!stopped && comparing && boundedToFile.length > 0 && (
+              <Btn className="lgr-btn lgr-btn-primary" onClick={() => create(boundedToFile)} disabled={busy}>
+                <Plus size={14} weight="bold" />
+                {boundedToFile.length === 1 ? `יצירת התמהיל: ${boundedToFile[0].label}` : `יצירת ${boundedToFile.length} התמהילים בגבולות`}
+              </Btn>
+            )}
+            {!stopped && !comparing && (
               <Btn className="lgr-btn lgr-btn-primary" onClick={() => current && create([current])} disabled={busy || !current}>
                 <Plus size={14} weight="bold" />
                 {current ? `יצירת התמהיל: ${current.label}` : "יצירת התמהיל"}

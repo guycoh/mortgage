@@ -494,6 +494,28 @@
 .mx-delta-up > svg { flex: none; }
 .mx-goal[data-on] .mx-delta-up { background: rgba(255, 255, 255, 0.18); }
 
+/* ללא גבולות מול בגבולות, in the bounds band: the way back to the comparison
+   once a line was opened. Pressed (the comparison is open) it is filled. */
+.mx-bd-cmp {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--primary-deep);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: background var(--t) var(--ease), border-color var(--t) var(--ease), color var(--t) var(--ease);
+}
+.mx-bd-cmp:hover { border-color: var(--edge); background: var(--primary-tint); }
+.mx-bd-cmp[aria-pressed="true"] { border-color: var(--primary); background: var(--primary); color: #fff; }
+.mx-bd-cmp:focus-visible { outline: none; box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--focus-ring-strong); }
+
 /* Mixes are offered and none is recommended: one line under the list. */
 .mx-unadvised { margin: 12px 0 0; padding: 0 12px; padding-inline-start: 46px; font-size: 14px; line-height: 1.45; color: var(--lgr-2); text-wrap: pretty; }
 
@@ -571,6 +593,65 @@ li[data-sev="medium"] > .mx-sev { background: var(--warn-tint); color: var(--war
 /* ------------------------------------------------------------ the detail */
 .mx-detail { padding: 24px 28px 40px; transition: opacity 160ms var(--ease); }
 .mx-col { min-width: 0; max-width: 720px; }
+
+/* ------------------------------------------- ללא גבולות מול בגבולות */
+/* What the bounds were set to ask, answered in one table: a goal per line, its
+   answer without bounds, then inside them, under the same three heads. The
+   bounded side leads (it is what was asked): heavier figures, and under them
+   the change the bounds make, in the list's pill with the arrow. The side
+   without bounds is the measure, the same size, lighter. A hairline parts the
+   two sides; each side is a button that opens its mix, its hover the list's
+   neutral wash. Columns run through every line (subgrid), so a figure is read
+   down its column as well as across its line. */
+.mx-cmp-lead { gap: 10px; padding-bottom: 16px; }
+.mx-cmp-bounds { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 0; padding: 0; list-style: none; font-size: 14px; }
+.mx-cmp-bounds > li { display: inline-flex; align-items: center; gap: 8px; }
+.mx-cmp-bounds .mx-n { font-weight: 650; }
+.mx-cmp-why { margin: 0; max-width: 72ch; font-size: 14px; line-height: 1.5; font-weight: 500; color: var(--warn); text-wrap: pretty; }
+.mx-cmp { display: grid; grid-template-columns: minmax(80px, 0.8fr) repeat(6, minmax(0, 1fr)); margin-top: 18px; }
+.mx-cmp-hd, .mx-cmp-keys, .mx-cmp-row { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; }
+.mx-cmp-grp { grid-column: span 3; padding: 0 8px 6px; font-size: 14px; font-weight: 700; }
+.mx-cmp-keys { border-bottom: 1px solid var(--line-2); font-size: 12px; font-weight: 600; color: var(--lgr-2); }
+.mx-cmp-keys > span { padding: 0 8px 8px; white-space: nowrap; }
+.mx-cmp-keys > span:first-child { padding-inline-start: 0; }
+.mx-cmp [data-b] { border-inline-start: 1px solid var(--line-2); }
+.mx-cmp-row { border-bottom: 1px solid var(--line); }
+.mx-cmp-name { display: flex; flex-wrap: wrap; align-content: start; align-items: center; gap: 4px 6px; padding: 12px 0; padding-inline-end: 8px; }
+.mx-cmp-name > b { font-size: 14px; font-weight: 650; letter-spacing: -0.005em; }
+.mx-cmp-name > em { padding: 1px 7px; border-radius: 6px; background: var(--primary); color: #fff; font-style: normal; font-size: 12px; font-weight: 700; }
+.mx-cmp-side {
+  grid-column: span 3;
+  display: grid;
+  grid-template-columns: subgrid;
+  align-content: start;
+  row-gap: 8px;
+  margin: 0;
+  padding: 12px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition: background var(--t) var(--ease);
+}
+.mx-cmp-side[data-b] { border-inline-start: 1px solid var(--line-2); }
+.mx-cmp-side > * { min-width: 0; padding-inline: 8px; }
+.mx-cmp-side:hover:not([aria-disabled="true"]):not([aria-busy]) { background: var(--card-3); }
+.mx-cmp-side:focus-visible { outline: 2px solid var(--focus-ring-strong); outline-offset: -2px; }
+.mx-cmp-side[aria-disabled="true"], .mx-cmp-side[aria-busy] { cursor: default; }
+.mx-cmp-fig { font-family: var(--num); font-size: 14px; font-weight: 500; letter-spacing: -0.005em; font-variant-numeric: tabular-nums lining-nums; white-space: nowrap; }
+.mx-cmp-side[data-b] .mx-cmp-fig { font-weight: 700; }
+.mx-cmp-side[data-b] .mx-cell { gap: 4px; }
+.mx-cmp-foot { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; }
+.mx-cmp-foot > .mx-bar { flex: 0 1 200px; height: 6px; }
+.mx-cmp-st { font-size: 12px; font-weight: 600; color: var(--warn); white-space: nowrap; }
+.mx-cmp-none { grid-column: 1 / -1; display: grid; gap: 2px; align-self: center; justify-items: start; font-size: 12px; font-weight: 500; line-height: 1.45; color: var(--lgr-2); text-wrap: pretty; }
+.mx-cmp-none > b { font-weight: 650; }
+.mx-cmp-same { font-size: 14px; }
+.mx-cmp-side > .mx-bd-sk { margin: 4px 8px; padding: 0; }
+.mx-cmp-pane[data-busy] .mx-cmp-side[data-b] { opacity: 0.6; }
 
 /* THE LEAD. Name and what it is on one line, the goal in one line under it,
    three figures against today, the make-up. Ruled off from what follows. */
