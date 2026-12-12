@@ -1,7 +1,7 @@
 // The lender book's proof (app/aa111test/lib/automix/lender-book.ts): every figure is re-read from the cell it
 // cites, and the run fails on one the cell does not hold. The Excels are the owner's and stay outside the repo:
 //
-//   npx tsx --tsconfig tsconfig.json scripts/aa111-lender-book-check.mts "<השוואה בין גופים חוץ בנקאיים.xlsx>" "<משכנתא לגיל השלישי.xlsx>"
+//   npx tsx --tsconfig tsconfig.json scripts/aa111-lender-book-check.mts "<השוואה בין גופים חוץ בנקאיים.xlsx>" "<משכנתא לגיל השלישי.xlsx>" "<freesbe מסלולים.pdf>"
 //
 // Sources: "nb!H31" = the non-bank sheet, "sr!H9" = the senior sheet's insurers tab, "srb!D8" = its banks tab,
 // "tbl:<lender>|<lien>|<track>|<schedule>" = a row of sources/office-table.json. "~words" asserts words, not numbers.
@@ -12,11 +12,20 @@ import fs from "node:fs";
 import path from "node:path";
 import { BOOK, ltvAtAge, typicalOf, type Product } from "../app/aa111test/lib/automix/lender-book";
 
-const [nbPath, srPath] = process.argv.slice(2);
-if (!nbPath || !srPath) {
-  console.error("usage: aa111-lender-book-check.mts <nonbank.xlsx> <senior.xlsx>");
+const [nbPath, srPath, fzPath] = process.argv.slice(2);
+if (!nbPath || !srPath || !fzPath) {
+  console.error("usage: aa111-lender-book-check.mts <nonbank.xlsx> <senior.xlsx> <freesbe.pdf>");
   process.exit(2);
 }
+// freesbe's track sheet: its text layer holds the rates and the footer ("fz" citations); the table's LTV, term and fee
+// cells are drawn, and are checked against FREESBE_TABLE below.
+const { createRequire } = await import("node:module");
+const { pathToFileURL } = await import("node:url");
+const pdfjs = await import(pathToFileURL(createRequire(path.join(process.cwd(), "package.json")).resolve("pdfjs-dist/legacy/build/pdf.mjs")).href);
+const fzDoc = await pdfjs.getDocument({ data: new Uint8Array(fs.readFileSync(fzPath)), useSystemFonts: true, verbosity: 0 }).promise;
+let fzText = "";
+for (let k = 1; k <= fzDoc.numPages; k++) fzText += (await (await fzDoc.getPage(k)).getTextContent()).items.map((i: { str?: string }) => i.str ?? "").join(" ") + " ";
+fzText = fzText.replace(/\s+/g, " ");
 const office = JSON.parse(fs.readFileSync(path.join(process.cwd(), "app/aa111test/lib/automix/sources/office-table.json"), "utf8")) as { tracks: Record<string, unknown>[] };
 
 async function sheets(file: string): Promise<ExcelJS.Worksheet[]> {
@@ -29,6 +38,7 @@ const [sr, srb] = await sheets(srPath);
 const SHEET: Record<string, ExcelJS.Worksheet> = { nb, sr, srb };
 
 function cellText(ref: string): string {
+  if (ref === "fz") return fzText;
   const [sh, addr] = ref.split("!");
   const ws = SHEET[sh];
   if (!ws) throw new Error(`no sheet ${sh}`);
@@ -189,6 +199,44 @@ for (const p of BOOK)
     checked++;
     if (typicalOf(qu, t as never) < qu.v - 1e-9) failures.push(`${p.key} ${t}: typical below quote`);
   }
+
+// freesbe's drawn table cells (rendered at 220 dpi and read off the page): per lien and product, LTV for any purpose,
+// the term in years, and the file fee. The text-layer figures (rates, amounts, the minimum fee) are checked above.
+const FREESBE_TABLE: Record<string, { ltv: number; years: number; fee: number }> = {
+  "freesbe/first": { ltv: 85, years: 30, fee: 0.25 },
+  "freesbe-partial/bridge|first": { ltv: 80, years: 7, fee: 0.5 },
+  "freesbe-full/bridge|first": { ltv: 75, years: 2, fee: 0.5 },
+  "freesbe-free/bridge|first": { ltv: 85, years: 2, fee: 0.25 },
+  "freesbe/second": { ltv: 85, years: 30, fee: 0.25 },
+  "freesbe-partial-2/bridge|second": { ltv: 80, years: 7, fee: 0.5 },
+  "freesbe-full-2/bridge|second": { ltv: 75, years: 2, fee: 0.5 },
+  "freesbe-free-2/bridge|second": { ltv: 85, years: 2, fee: 0.25 },
+};
+// The footer, read off the page (its text layer splits "10 מש\"ח" around the label): minimum fee, loan size.
+const FREESBE_FOOT = { minFee: 1000, minAmount: 150_000, maxAmount: 10_000_000 };
+for (const p of BOOK.filter((x) => x.lender === "freesbe")) {
+  checked++;
+  if (p.fee.minNis !== FREESBE_FOOT.minFee) failures.push(`${p.key} minimum fee ${p.fee.minNis} vs sheet ${FREESBE_FOOT.minFee}`);
+  if (p.use === "long") {
+    checked += 2;
+    if (p.minAmount !== FREESBE_FOOT.minAmount) failures.push(`${p.key} minAmount ${p.minAmount} vs sheet`);
+    if (p.maxAmount !== FREESBE_FOOT.maxAmount) failures.push(`${p.key} maxAmount ${p.maxAmount} vs sheet`);
+  }
+}
+for (const [key, want] of Object.entries(FREESBE_TABLE)) {
+  const [k, lien] = key.split("|");
+  const p = BOOK.find((x) => x.key === k && (!lien || x.lien === lien));
+  if (!p) {
+    failures.push(`${key}: missing`);
+    continue;
+  }
+  checked += 3;
+  // The long products keep the office's 80% (the later source); the sheet's 85% is in their notes.
+  const ltvOk = p.use === "long" ? p.ltv === 80 && p.notes.some((n) => n.includes("85%")) : p.ltv === want.ltv;
+  if (!ltvOk) failures.push(`${key} ltv ${p.ltv} vs sheet ${want.ltv}`);
+  if (p.years !== want.years) failures.push(`${key} years ${p.years} vs sheet ${want.years}`);
+  if (p.fee.pct !== want.fee) failures.push(`${key} fee ${p.fee.pct} vs sheet ${want.fee}`);
+}
 
 const keys = BOOK.map((p) => p.key);
 const dup = keys.filter((k, i) => keys.indexOf(k) !== i);

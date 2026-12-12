@@ -22,7 +22,7 @@
 // repository.
 
 export type Track = "prime" | "kz" | "klz";
-export type SourceId = "office" | "nonbank" | "senior";
+export type SourceId = "office" | "nonbank" | "senior" | "freesbe";
 /**
  * How a price is written: "from" (החל מ / מ-, the best client's price), "plain" (a bare figure in a broker's
  * comparison: read as a best-client price too), "range" (low–high: the high end is used, the lender's own spread),
@@ -33,7 +33,7 @@ export type QuoteKind = "from" | "plain" | "range" | "upTo";
 export type Quote = { v: number; kind: QuoteKind; from: SourceId; src: string };
 /** Who the lender takes: green (חיווי ירוק בלבד, or nothing stated), redCase (red reviewed case by case), red (red indicators and refused borrowers). */
 export type Accepts = "green" | "redCase" | "red";
-/** long = an amortizing mortgage the optimizer can build on; bridge = a loan of ≤ 5 years (גישור/בלון); senior = 55/60+ by an age table; unsecured = no lien. */
+/** long = an amortizing mortgage the optimizer can build on; bridge = a bridge or balloon product (גישור, בלון, free: short or interest-only), never a mix; senior = 55/60+ by an age table; unsecured = no lien. */
 export type Use = "long" | "bridge" | "senior" | "unsecured";
 
 export type Product = {
@@ -93,6 +93,10 @@ export const SOURCES: Record<SourceId, { label: string; asOf: string; step: { fi
   office: { label: "טבלת גופי המימון של המשרד", asOf: "2026-09", step: { fixed: 1.8, prime: 1.8 } },
   nonbank: { label: "השוואה בין גופים חוץ בנקאיים", asOf: "2026-04", step: { fixed: 0.9, prime: 1.2 } },
   senior: { label: "משכנתא לגיל השלישי", asOf: "2024-10", step: { fixed: 0.9, prime: 1.2 } },
+  // freesbe's own track sheet ("freesbe מסלולים.pdf", data of 10.3.2026; "fz" in a citation). Its fixed rates are the
+  // office table's freesbe rows to the figure (the office entered them from it), so they take the office's step; its
+  // prime margins are new and take the only prime step read on a book average (Mimun Yashir: 1.2).
+  freesbe: { label: "freesbe משכנתאות, מסלולי משכנתאות", asOf: "2026-03-10", step: { fixed: 1.8, prime: 1.2 } },
 };
 
 /** A quote's typical price for a good client: the quote plus its source's step (a range's high end and an "up to" stand as they are). */
@@ -122,6 +126,7 @@ export const SENIOR_AGE_END = 90;
 const N = "nonbank" as const;
 const O = "office" as const;
 const S = "senior" as const;
+const F = "freesbe" as const;
 
 export const BOOK: Product[] = [
   /* ------------------------------------------------------------------ long-term mortgages (the optimizer's) */
@@ -472,20 +477,24 @@ export const BOOK: Product[] = [
     use: "long",
     lien: "first",
     purpose: "any",
-    schedules: "שפיצר",
+    schedules: "שפיצר, גרייס (עד 60 חודשים)",
     ltv: 80,
-    minAmount: null,
-    maxAmount: null,
+    minAmount: 150_000,
+    maxAmount: 10_000_000,
     minValue: null,
     years: 30,
     ageEnd: null,
-    quote: { kz: q(6.4, "from", O, "tbl:freesbe|דרגה ראשונה|ק\"צ|שפיצר"), klz: q(7.9, "from", O, "tbl:freesbe|דרגה ראשונה|קל\"צ|שפיצר") },
-    fee: { pct: 0.25, nis: null, src: "tbl:freesbe|דרגה ראשונה|ק\"צ|שפיצר" },
-    exit: null,
+    quote: { prime: q(2.4, "plain", F, "fz"), kz: q(6.4, "from", O, "tbl:freesbe|דרגה ראשונה|ק\"צ|שפיצר"), klz: q(7.9, "from", O, "tbl:freesbe|דרגה ראשונה|קל\"צ|שפיצר") },
+    fee: { pct: 0.25, nis: null, minNis: 1000, src: "tbl:freesbe|דרגה ראשונה|ק\"צ|שפיצר,fz" },
+    exit: "עד שנתיים 6 חודשי ריבית, מעל שנתיים 3 חודשי ריבית",
     accepts: "green",
     pti: null,
-    notes: ["בטבלת המשרד בלבד"],
-    src: { ltv: "tbl:freesbe|דרגה ראשונה|ק\"צ|שפיצר", years: "tbl:freesbe|דרגה ראשונה|ק\"צ|שפיצר" },
+    notes: [
+      "גיליון המסלולים של freesbe (10.3.2026): רכישה עד 90%, כל מטרה עד 85%; טבלת המשרד (מאוחרת יותר): 80%, ונלקח 80%",
+      "הלוואות מיוחדות: שעבוד נכס מסחרי, קרקעות חקלאיות",
+      "גם בלון חלקי (84 חודשים), בלון מלא ו-free (24 חודשים): ברשימת הגישור והבלון",
+    ],
+    src: { ltv: "tbl:freesbe|דרגה ראשונה|ק\"צ|שפיצר", minAmount: "fz", maxAmount: "fz(image)", years: "tbl:freesbe|דרגה ראשונה|ק\"צ|שפיצר", exit: "fz~חודשי ריבית" },
   },
   {
     key: "freesbe/second",
@@ -494,20 +503,23 @@ export const BOOK: Product[] = [
     use: "long",
     lien: "second",
     purpose: "any",
-    schedules: "שפיצר",
+    schedules: "שפיצר, גרייס (עד 60 חודשים)",
     ltv: 80,
-    minAmount: null,
-    maxAmount: null,
+    minAmount: 150_000,
+    maxAmount: 10_000_000,
     minValue: null,
     years: 30,
     ageEnd: null,
-    quote: { kz: q(8.4, "from", O, "tbl:freesbe|דרגה שניה|ק\"צ|שפיצר"), klz: q(9.9, "from", O, "tbl:freesbe|דרגה שניה|קל\"צ|שפיצר") },
-    fee: { pct: 0.25, nis: null, src: "tbl:freesbe|דרגה שניה|ק\"צ|שפיצר" },
-    exit: null,
+    quote: { prime: q(4.15, "plain", F, "fz"), kz: q(8.4, "from", O, "tbl:freesbe|דרגה שניה|ק\"צ|שפיצר"), klz: q(9.9, "from", O, "tbl:freesbe|דרגה שניה|קל\"צ|שפיצר") },
+    fee: { pct: 0.25, nis: null, minNis: 1000, src: "tbl:freesbe|דרגה שניה|ק\"צ|שפיצר,fz" },
+    exit: "עד שנתיים 6 חודשי ריבית, מעל שנתיים 3 חודשי ריבית",
     accepts: "green",
     pti: null,
-    notes: ["בטבלת המשרד בלבד"],
-    src: { ltv: "tbl:freesbe|דרגה שניה|ק\"צ|שפיצר", years: "tbl:freesbe|דרגה שניה|ק\"צ|שפיצר" },
+    notes: [
+      "גיליון המסלולים של freesbe (10.3.2026): שעבוד שני עד 85%; טבלת המשרד (מאוחרת יותר): 80%, ונלקח 80%",
+      "גם בלון חלקי, בלון מלא ו-free בשעבוד שני: ברשימת הגישור והבלון",
+    ],
+    src: { ltv: "tbl:freesbe|דרגה שניה|ק\"צ|שפיצר", minAmount: "fz", maxAmount: "fz(image)", years: "tbl:freesbe|דרגה שניה|ק\"צ|שפיצר", exit: "fz~חודשי ריבית" },
   },
   {
     key: "alber/first",
@@ -747,6 +759,14 @@ export const BOOK: Product[] = [
   bridge("menora-bridge", "מנורה מבטחים", "first", { ltv: 60, min: 500_000, max: 6_000_000, years: 5, prime: q(2.2, "plain", N, "nb!H42"), fee: { pct: null, nis: null, src: null }, accepts: "green", notes: ["לנרכש 75%, נכס קיים 60%"], src: { minAmount: "nb!E42", maxAmount: "nb!E42", years: "nb!G42" } }),
   bridge("tarya-bridge", "Tarya", "first", { ltv: 70, max: 15_000_000, years: 5, prime: q(6.75, "range", N, "nb!H50"), fee: { pct: 2, nis: null, src: "nb!I50" }, accepts: "green", pti: 0.5, notes: ["שעבוד שני עד 500,000, פריים ועוד 6.75–7.25"], src: { ltv: "nb!F50", maxAmount: "nb!E50", years: "nb!G50", pti: "nb!L50" } }),
   bridge("mimunyashir-balloon", "מימון ישיר", "first", { ltv: 75, min: 300_000, max: 5_000_000, value: 600_000, years: 5, prime: q(2.9, "from", N, "nb!H32"), fee: { pct: 0.25, nis: null, src: "nb!I32" }, accepts: "green", notes: ["בלון חלקי עד 5 שנים; בלון מלא שנה, פריים ועוד 3.9"], src: { ltv: "nb!F32", minAmount: "nb!E32", maxAmount: "nb!E32", minValue: "nb!L32", years: "nb!G32" } }),
+  // freesbe's balloon and free products (its track sheet, 10.3.2026): never a mix. The table's cells are drawn, not text:
+  // their LTV, term and fee are checked against FREESBE_TABLE in the checker (read off the rendered page).
+  bridge("freesbe-partial", "freesbe", "first", { ltv: 80, years: 7, prime: q(3.4, "plain", F, "fz"), kz: q(7.4, "plain", F, "fz"), fee: { pct: 0.5, nis: null, minNis: 1000, src: "fz(image)" }, accepts: "green", notes: ["בלון חלקי, עד 84 חודשים"], src: {} }),
+  bridge("freesbe-full", "freesbe", "first", { ltv: 75, years: 2, prime: q(4.2, "plain", F, "fz"), kz: q(8.2, "plain", F, "fz"), fee: { pct: 0.5, nis: null, minNis: 1000, src: "fz(image)" }, accepts: "green", notes: ["בלון מלא: 24 חודשים במסלול אחיד, 48 חודשים אם לפחות 50% מההלוואה בשפיצר"], src: {} }),
+  bridge("freesbe-free", "freesbe", "first", { ltv: 85, years: 2, prime: q(3.9, "plain", F, "fz"), kz: q(7.9, "plain", F, "fz"), fee: { pct: 0.25, nis: null, minNis: 1000, src: "fz(image)" }, accepts: "green", notes: ["free, 24 חודשים; לרכישה עד 90%"], src: {} }),
+  bridge("freesbe-partial-2", "freesbe", "second", { ltv: 80, years: 7, prime: q(4.15, "plain", F, "fz"), kz: q(8.15, "plain", F, "fz"), fee: { pct: 0.5, nis: null, minNis: 1000, src: "fz(image)" }, accepts: "green", notes: ["שעבוד שני, בלון חלקי, עד 84 חודשים"], src: {} }),
+  bridge("freesbe-full-2", "freesbe", "second", { ltv: 75, years: 2, prime: q(4.95, "plain", F, "fz"), kz: q(8.95, "plain", F, "fz"), fee: { pct: 0.5, nis: null, minNis: 1000, src: "fz(image)" }, accepts: "green", notes: ["שעבוד שני, בלון מלא: 24 חודשים, 48 אם לפחות 50% בשפיצר"], src: {} }),
+  bridge("freesbe-free-2", "freesbe", "second", { ltv: 85, years: 2, prime: q(4.3, "plain", F, "fz"), kz: q(8.4, "plain", F, "fz"), fee: { pct: 0.25, nis: null, minNis: 1000, src: "fz(image)" }, accepts: "green", notes: ["שעבוד שני, free, 24 חודשים"], src: {} }),
   bridge("meitav", "מיטב דש", "first", { ltv: 60, years: 3, kz: q(10, "from", O, "tbl:מיטב דש|דרגה ראשונה|ק\"צ|בלון חלקי"), fee: { pct: null, nis: null, src: null }, accepts: "green", notes: ["בטבלת המשרד בלבד"], src: {} }),
   bridge("cargo", "קרגו", "first", { ltv: 65, years: 2, fee: { pct: null, nis: null, src: null }, accepts: "green", notes: ["בטבלת המשרד בלבד; בלון מלא, פריים"], src: {} }),
   bridge("top", "טופ מימון", "first", { ltv: 70, years: 5, prime: undefined, fee: { pct: null, nis: null, src: null }, accepts: "redCase", notes: ["בטבלת המשרד בלבד: פריים בבלון חלקי, ריבית מינימום 15%"], src: {} }),
