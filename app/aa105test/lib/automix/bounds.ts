@@ -127,7 +127,10 @@ export function propertyShares(rows: ImportedLoan[]): { total: number; on: Recor
  * the tranches moves a share by a few hundredths of a point). Empty = it holds
  * every one of them.
  */
-export function boundsBroken(rows: ImportedLoan[], bIn: MixBounds | null | undefined, tol = 0.0025): { track: TrackKey; side: "min" | "max"; bound: number; share: number }[] {
+/** How far a share may miss its bound on the finished rows, as a share (₪1,000 tranches): 0.25 percentage points. */
+export const BOUND_TOL = 0.0025;
+
+export function boundsBroken(rows: ImportedLoan[], bIn: MixBounds | null | undefined, tol = BOUND_TOL): { track: TrackKey; side: "min" | "max"; bound: number; share: number }[] {
   const b = normalBounds(bIn);
   if (!b) return [];
   const { total, on } = propertyShares(rows);

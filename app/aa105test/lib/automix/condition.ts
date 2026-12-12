@@ -68,13 +68,18 @@ const SERIOUS = /90|120|150|180/;
  * ("current-1" in both), so with two candidates the lender decides, then the
  * nearest balance.
  */
-function lineOf(row: ImportedLoan, lines: DebtLine[]): DebtLine | null {
+function lineOf(row: ImportedLoan, lines: DebtLine[], used: Set<string> = new Set()): DebtLine | null {
   const amount = Number(row.amount) || 0;
-  const cands: DebtLine[] = [];
+  const all: DebtLine[] = [];
   for (const ref of row.source_refs ?? []) {
     const uid = ref.split("#").pop() ?? "";
-    for (const l of lines) if (l.uid.split(":").pop() === uid && !cands.includes(l)) cands.push(l);
+    for (const l of lines) if (l.uid.split(":").pop() === uid && !all.includes(l)) all.push(l);
   }
+  // One row, one line: a line another row already took is that row's (Astra review F20, 2026-12-12: two reports'
+  // "current-1" at one lender and one balance both read the first report's arrears, and the other account was
+  // counted again as debt due now).
+  const free = all.filter((l) => !used.has(l.uid));
+  const cands = free.length ? free : all;
   if (cands.length <= 1) return cands[0] ?? null;
   const lender = lenderOf(row.source_bank).name;
   const same = cands.filter((l) => lenderOf(l.bank).name === lender);
@@ -91,7 +96,7 @@ export function conditionOf(master: ImportedLoan[], analysis: Analysis | null | 
   for (const r of owed) {
     const amount = Number(r.amount) || 0;
     if (amount <= 0) continue;
-    const line = lineOf(r, lines);
+    const line = lineOf(r, lines, used);
     if (line) used.add(line.uid);
     const label = lenderOf(r.source_bank).name || "חוב";
     if (!(Number(r.months) > 0)) {

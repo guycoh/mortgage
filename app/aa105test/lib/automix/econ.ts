@@ -202,7 +202,10 @@ export function pathsIn(l: ImportedLoan, f: Forecast, e: Economy): { rates: numb
     }
   }
   // (A base economy carries a shift only under a back-test's baseShift.)
-  if ((e.id === "base" && !e.dRate && !e.dCpi) || path === 2 || path === 3) return { rates: base, factors };
+  // Only the tracks the board prices as variable take a rate shock (price.ts: prime, and the two bond tracks): a
+  // foreign-currency track (paths 6, 7) holds its typed rate in the base economy and has no projection of its own,
+  // so a domestic bond reset on it was a shock the base never read (Astra review F21, 2026-12-12).
+  if ((e.id === "base" && !e.dRate && !e.dCpi) || (path !== 1 && path !== 4 && path !== 5)) return { rates: base, factors };
   // The nominal shock actually felt at month m, after the floor.
   const dNom = (m: number) => Math.max(NOMINAL_FLOOR, nominalAt(f, m) + e.dRate * ramp(m)) - nominalAt(f, m);
   if (path === 1) return { rates: base.map((r, i) => (i === 0 ? r : r + dNom(i + 1))), factors };

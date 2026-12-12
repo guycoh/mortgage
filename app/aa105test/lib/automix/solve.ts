@@ -60,6 +60,16 @@ export type SolverDebt = {
   lender: string;
   balance: number;
   fee: number;
+  /**
+   * A non-bank lender's opening fee on this debt, ₪ (its share of the new money that refinances it): charged only
+   * when the debt moves, financed like `fee`, and counted with the setup in the cost share. 0 at a bank. (It was a
+   * fixed setup on every all-purpose balance, moved or not: the bank's own כל מטרה mortgage rows a second lien
+   * keeps paid it too, ₪43,045 over 21 answers, and r06/r07's non-bank איחוד read 14.3% and 10.4% of the new money
+   * against the 5% cap instead of 3.7% and 4.8%: Astra review F6, 2026-12-12.)
+   */
+  openFee?: number;
+  /** A conditional grant (מענק מותנה): never repaid, so none of its balance is a cost the read-out counts (econ). */
+  grant?: boolean;
   months: number;
   fixed: boolean;
   linked: boolean;
@@ -75,6 +85,8 @@ export type SolverDebt = {
   typedPaid: number;
   /** Present value of the forecast payments at the board's discount rate (ע.נ.נ), ₪. */
   pv?: number;
+  /** The same on the typed read-out, ₪. */
+  typedPv?: number;
   /** סה״כ ריבית on the typed read-out, ₪ — the figure the sheet's cost column shows. */
   typedInterest: number;
   /** Highest monthly payment, per economy, ₪. */
@@ -111,6 +123,8 @@ export type Column = {
   typedInterest: number;
   /** Per ₪1: present value of the forecast payments at the board's discount rate. */
   pv?: number;
+  /** Per ₪1: the same on the typed read-out. */
+  typedPv?: number;
   peak: Vec;
   /** Per ₪1, at the guard's sample months — [economy][sample]. */
   early: number[][];
@@ -215,11 +229,29 @@ export type Spec = {
   /** Caps on everything still to be paid: under the forecast, and on the typed read-out, ₪. */
   paidCap?: number | null;
   /**
+   * The payment goal's measure, exactly (index.ts payValue): month one, plus what the mix pays in total ABOVE
+   * `at` (₪, the reference's forecast total) at `w` in the objective's cost units (as wCost: per ₪1,000 paid).
+   * A variable e ≥ Σ paid − at carries the part above; relief that costs nothing against `at` is free. The two
+   * linear objectives it replaces (priced, and gratis under paidCap) can both miss its optimum across whole-year
+   * terms (Astra review F1, 2026-12-12: ₪79 a month on a one-track bound).
+   */
+  paidHinge?: { at: number; w: number } | null;
+  /**
+   * מאוזן's point as one problem: the largest t with relief ≥ t·R and saving ≥ t·S against the reference (M0, P0),
+   * relief on the budget row (rounding room per opened track, as frontierPoint reads it) and saving on the forecast
+   * total. The objective is t alone (wMonthly and wCost 0): the cheapest mix at that t is the box's job. The probes
+   * that interpolate toward it can keep landing on the same whole-year endpoint (Astra review F2, 2026-12-12:
+   * balance 0.22 where 0.58 existed on a one-track bound).
+   */
+  balanceT?: { R: number; S: number; M0: number; P0: number } | null;
+  /**
    * Cap on the present value of every forecast payment, at the board's discount
    * rate (savings, balanced): a saving that is only payments moved earlier, and
    * costs more once discounted, is not one (the proposal's PV gate).
    */
   pvCap?: number | null;
+  /** The same cap on the typed read-out's present value: the gate's test when the forecast is off. */
+  typedPvCap?: number | null;
   typedPaidCap?: number | null;
   /** Cap on the typed read-out's סה״כ ריבית, ₪. */
   typedInterestCap?: number | null;
@@ -450,11 +482,29 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
   if (s.floor != null) C.set("floor", { min: s.floor - keptMonthly });
   const keptTyped = sum(debts.map((d) => d.typedPaid));
   if (s.paidCap != null) C.set("paid0", { max: (s.paidCap - keptPaid[0]) / U });
+  if (s.paidHinge) {
+    C.set("hinge", { max: (s.paidHinge.at - keptPaid[0]) / U });
+    add("e_hinge", "hinge", -1);
+    add("e_hinge", "obj", s.paidHinge.w);
+  }
+  if (s.balanceT) {
+    C.set("trel", { max: s.balanceT.M0 - keptMonthly });
+    C.set("tsav", { max: (s.balanceT.P0 - keptPaid[0]) / U });
+    C.set("t_ub", { max: 1.5 });
+    add("t_bal", "trel", s.balanceT.R);
+    add("t_bal", "tsav", s.balanceT.S / U);
+    add("t_bal", "t_ub", 1);
+    add("t_bal", "obj", -1);
+  }
   if (s.pvCap != null) C.set("pv0", { max: (s.pvCap - sum(debts.map((d) => d.pv ?? 0))) / U });
+  if (s.typedPvCap != null) C.set("tpv0", { max: (s.typedPvCap - sum(debts.map((d) => d.typedPv ?? 0))) / U });
   if (s.typedPaidCap != null) C.set("tpaid", { max: (s.typedPaidCap - keptTyped) / U });
   const keptInterest = sum(debts.map((d) => d.typedInterest));
   if (s.typedInterestCap != null) C.set("tint", { max: (s.typedInterestCap - keptInterest) / U });
-  const keptCost = sum(debts.map((d) => d.typedPaid - d.balance));
+  // A grant is no cost: the board counts nothing of it (bookOf, grantBalance), so its balance is not set against its
+  // payments here either (Astra review F24, 2026-12-12: −₪100,000 of "cost" relaxed the display cap).
+  const costOfDebt = (d: SolverDebt) => d.typedPaid - (d.grant ? 0 : d.balance);
+  const keptCost = sum(debts.map(costOfDebt));
   if (s.typedCostCap != null) C.set("tcost", { max: (s.typedCostCap - keptCost) / U });
   if (s.ptiCap !== null) C.set("pti", { max: s.ptiCap - mortgageMonthly });
   const capAt = (k: number) => (Array.isArray(s.peakCap) ? s.peakCap[k] ?? s.peakCap[s.peakCap.length - 1] : (s.peakCap as number));
@@ -463,7 +513,7 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
   // still under the cap (most rows of the falling economies, and of the early
   // months). Each of the 55 rows slowed every pivot: קיצור שנים under its guard
   // averaged 22 ms a solve against 0.5 ms without it (fuzz seed 31 Z88, 5.7 s).
-  const lendable = sum(debts.map((d) => d.balance + d.fee)) + cureAll + s.setupHousing + s.setupAp;
+  const lendable = sum(debts.map((d) => d.balance + d.fee + (d.openFee ?? 0))) + cureAll + s.setupHousing + s.setupAp;
   const guardRow = (k: number, i: number) => {
     let top = 0;
     for (const c of use) if (c.early[k][i] > top) top = c.early[k][i];
@@ -583,7 +633,13 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
     if (s.budget !== null) add(v, "budget", c.monthly * U);
     if (s.floor != null) add(v, "floor", c.monthly * U);
     if (s.paidCap != null) add(v, "paid0", c.paid[0]);
+    if (s.paidHinge) add(v, "hinge", c.paid[0]);
+    if (s.balanceT) {
+      add(v, "trel", c.monthly * U);
+      add(v, "tsav", c.paid[0]);
+    }
     if (s.pvCap != null) add(v, "pv0", c.pv ?? 0);
+    if (s.typedPvCap != null) add(v, "tpv0", c.typedPv ?? 0);
     if (s.typedPaidCap != null) add(v, "tpaid", c.typedPaid);
     if (s.typedInterestCap != null) add(v, "tint", c.typedInterest);
     if (s.typedCostCap != null) add(v, "tcost", c.typedPaid - 1);
@@ -620,7 +676,7 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
     tracksOf.get(tk)!.push(c);
   }
   // ---- tranche structure: open binaries, minimum size, count, share cap
-  const bigM = (sum(debts.map((d) => d.balance + d.fee)) + cureAll + s.setupHousing + s.setupAp) / U + 1;
+  const bigM = (sum(debts.map((d) => d.balance + d.fee + (d.openFee ?? 0))) + cureAll + s.setupHousing + s.setupAp) / U + 1;
   // The bank all-purpose minimum (Spec.apMin) on the segment's only tranche:
   // its own minimum row relieved by MIN − floor instead of MIN when it is the
   // only one, so a lone tranche is at least `floor` and two are each MIN. Not
@@ -646,6 +702,7 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
       // whole shekels, so keeping the master stays feasible at the budget itself.
       if (s.budget !== null) add(o, "budget", ROUNDING);
       if (s.ptiCap !== null) add(o, "pti", ROUNDING);
+      if (s.balanceT) add(o, "trel", ROUNDING);
       C.set(`up:${tk}`, { max: 0 });
       C.set(`lo:${tk}`, { min: 0 });
       add(o, `up:${tk}`, -bigM);
@@ -721,12 +778,23 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
   // ---- debts. A decision that is held (fixZ) or forced (the deadline) is not a
   // variable at all: its column is folded into the constraint bounds.
   const shift = new Map<string, number>();
-  const zConst = (id: string): 0 | 1 | null => {
-    const d = debts.find((x) => x.id === id)!;
+  const zRaw = (d: SolverDebt): 0 | 1 | null => {
     if (d.forced) return 1;
     if (s.finish !== null && d.months > s.finish) return 1;
-    if (s.fixZ) return s.fixZ.includes(id) ? 1 : 0;
+    if (s.fixZ) return s.fixZ.includes(d.id) ? 1 : 0;
     return null;
+  };
+  // MOVING BANKS MOVES THE WHOLE MORTGAGE, decided or not. The lender rows below (mv:) tie the decisions
+  // still open; a track the deadline forces out, or one held moved from an earlier stage, is a constant and
+  // was outside them, so "move one track, keep its sister at the same bank" passed (Astra review F15,
+  // 2026-12-12: L04 מאוזן/חיסכון/קיצור שנים, L14, L48, L49 קיצור שנים, r06 together, all with another bank
+  // picked). One track of a lender moved moves every movable mortgage track of that lender.
+  const wholeMoved = new Set<string>();
+  if (s.moveWhole) for (const d of movable) if (d.group === "mortgage" && zRaw(d) === 1) wholeMoved.add(d.lender);
+  const zConst = (id: string): 0 | 1 | null => {
+    const d = debts.find((x) => x.id === id)!;
+    if (wholeMoved.has(d.lender) && d.group === "mortgage" && movable.includes(d)) return 1;
+    return zRaw(d);
   };
   let fixedObj = 0;
   const lenderRef = new Map<string, string>();
@@ -743,7 +811,7 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
     };
     if (k === null) bins.push(z);
     if (k === 1) (seg === "h" ? forcedH : forcedAp).any = true;
-    put(`fund_${seg}`, -(d.balance + d.fee) / U);
+    put(`fund_${seg}`, -(d.balance + d.fee + (d.openFee ?? 0)) / U);
     const o = -(s.wMonthly * d.monthly + costW * (1 - lam) * (d.paid[0] / U));
     if (k === null) add(z, "obj", o);
     else if (k === 1) fixedObj += o;
@@ -751,10 +819,16 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
     if (s.budget !== null) put("budget", -d.monthly);
     if (s.floor != null) put("floor", -d.monthly);
     if (s.paidCap != null) put("paid0", -d.paid[0] / U);
+    if (s.paidHinge) put("hinge", -d.paid[0] / U);
+    if (s.balanceT) {
+      put("trel", -d.monthly);
+      put("tsav", -d.paid[0] / U);
+    }
     if (s.pvCap != null) put("pv0", -(d.pv ?? 0) / U);
+    if (s.typedPvCap != null) put("tpv0", -(d.typedPv ?? 0) / U);
     if (s.typedPaidCap != null) put("tpaid", -d.typedPaid / U);
     if (s.typedInterestCap != null) put("tint", -d.typedInterest / U);
-    if (s.typedCostCap != null) put("tcost", -(d.typedPaid - d.balance) / U);
+    if (s.typedCostCap != null) put("tcost", -costOfDebt(d) / U);
     if (s.ptiCap !== null && d.group === "mortgage") put("pti", -d.monthly);
     if (s.peakCap !== null) for (const kk of stressK) EARLY.forEach((_, i) => pkRows.has(`pk${kk}_${i}`) && put(`pk${kk}_${i}`, -d.early[kk][i]));
     if (aheadCap) aheadCap.forEach((_, j) => put(`ah${j}`, -(d.ahead?.[j] ?? 0) / U));
@@ -769,7 +843,7 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
       if (s.riseCap != null) put("rise", d.monthly);
       if (s.riseShare != null) put("riseS", (1 + s.riseShare) * d.monthly);
     }
-    if (cs !== null) put("cshare", (d.fee - cs * (d.balance + d.fee)) / U);
+    if (cs !== null) put("cshare", (d.fee + (1 - cs) * (d.openFee ?? 0) - cs * (d.balance + d.fee)) / U);
     if (shared > 0 && d.segment === "housing") put("shn", -1);
     // Cleared, a debt in arrears needs no cure; kept, it needs its cure (fund_ap above, and an all-purpose file).
     const cure = cureOf(d);
@@ -879,6 +953,8 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
   const anyH = refinance.some((id) => debts.find((d) => d.id === id)!.segment === "housing");
   // An all-purpose file is opened for refinanced consumer debt, or to bring a kept debt current.
   const anyAp = refinance.some((id) => debts.find((d) => d.id === id)!.segment === "allPurpose") || debts.some((d) => !refinance.includes(d.id) && cureOf(d) > 0);
+  // The opening fees of the debts it moves, with each segment's setup (solve rows above).
+  const openOf = (seg: Segment) => sum(refinance.map((id) => debts.find((d) => d.id === id)!).filter((d) => d.segment === seg).map((d) => d.openFee ?? 0));
   return {
     ok: true,
     status: incumbent ? "incumbent" : relaxed ? "relaxed" : "optimal",
@@ -886,8 +962,8 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
     refinance,
     amounts,
     objective: sol.result + objConst,
-    setupHousing: anyH ? s.setupHousing : 0,
-    setupAp: anyAp ? s.setupAp - (anyH ? shared : 0) : 0,
+    setupHousing: anyH ? s.setupHousing + openOf("housing") : 0,
+    setupAp: anyAp ? s.setupAp - (anyH ? shared : 0) + openOf("allPurpose") : 0,
   };
 }
 

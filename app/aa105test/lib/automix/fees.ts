@@ -71,6 +71,8 @@ export const SENIORITY = [
 
 type Table = { edges: (number | null)[]; rows: { effective: string; report: string | null; rates: number[] }[] };
 const T = rates as unknown as { unlinked: Table; unlinkedOld: Table; linked: Table; linkedOld: Table };
+/** The committed rows of the two tables a snapshot can extend, as the code shipped them (mergeFeeRows). */
+const COMMITTED = { unlinked: T.unlinked.rows.map((r) => ({ ...r, rates: r.rates.slice() })), linked: T.linked.rows.map((r) => ({ ...r, rates: r.rates.slice() })) };
 // JSON turns Infinity into null.
 const edgesOf = (t: Table) => t.edges.map((e) => (e === null ? Infinity : e));
 
@@ -199,6 +201,11 @@ function tableRate(linked: boolean, months: number): { rate: number; report: str
  * changed file layout cannot corrupt the tables.
  */
 export function mergeFeeRows(extra: { unlinked?: Table["rows"]; linked?: Table["rows"] } | null | undefined) {
+  // Each build on its own snapshot's rows: the tables start again from the committed ones, so a build with no
+  // live rows (or older ones) never prices on a previous build's (Astra review F19, 2026-12-12: builds A, B, A in
+  // one process read A twice differently, the 12-year קל"צ 4.521 → 4.445).
+  T.unlinked.rows = COMMITTED.unlinked.map((r) => ({ ...r, rates: r.rates.slice() }));
+  T.linked.rows = COMMITTED.linked.map((r) => ({ ...r, rates: r.rates.slice() }));
   if (!extra) return;
   for (const [t, rows] of [
     [T.unlinked, extra.unlinked],
