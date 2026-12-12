@@ -165,6 +165,12 @@ export type AutoMixInput = {
    */
   lenderAlts?: boolean;
   /**
+   * Internal: the household's one reference (today + the cheapest clearing of debt due now), handed by a build to the
+   * nested builds it makes on the same master and the same override, so every line of the household is measured
+   * against one yardstick (index.ts buildIn). A build on another master, or the other override, makes its own.
+   */
+  householdRef?: { master: ImportedLoan[]; override: boolean; ref: unknown };
+  /**
    * What the מחזור goals may move. "refi" (default): the mortgage only, consumer loans are איחוד's. "all": the
    * mortgage and the loans in one bank deal (the build before the separation; מחזור ואיחוד יחד uses it).
    * "loans": the consumer loans only, the mortgage as it is: the goals solved as איחוד הלוואות (index.ts separate

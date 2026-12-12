@@ -6023,7 +6023,13 @@ const GATE_STATS = { n: 0, by: {} as Record<string, { refused: number; passed: n
 /** Up to the agora: a sum over rows in the master's order, as a cap, without its order-dependent last bits. */
 const agoraUp = (x: number) => Math.ceil(x * 100) / 100;
 
-function referenceOf(ctx: Ctx): Ctx["ref"] {
+function referenceOf(ctx: Ctx): Ctx["ref"];
+function referenceOf(ctx: Ctx, sized: true): Ctx["ref"] | null;
+/**
+ * `sized`: at this build's lender, within its own loan size (Spec.lendMin / lendMax), and null where that lender would
+ * not write the clearing at all (buildIn takes the cheapest such way among its structures and lenders).
+ */
+function referenceOf(ctx: Ctx, sized = false): Ctx["ref"] | null {
   const t = ctx.today;
   // The totals are sums over the rows in the master's order: their last bits differ with that order (fuzz seed 31
   // Z567: 3,637,845.8681318522 against …852), and as caps they sent a node-capped search down another branch.
@@ -6034,9 +6040,9 @@ function referenceOf(ctx: Ctx): Ctx["ref"] {
   // The reference is a yardstick, not an offer: today's mix as it stands may
   // already break the PTI or LTV guardrail, and the yardstick must still exist.
   // (Nor bounded: the advisor's bounds shape the offers, never the yardstick they are measured against.)
-  const spec = specFor(ctx, { wMonthly: 1, wCost: 1e-3, lambda: 0, budget: null, peakCap: null, finish: null, keepMortgage: true, loansAllowed: false, shareCap: false, ptiCap: null, ltv: null, hold: undefined, bounds: null, lendMin: null, lendMax: null });
+  const spec = specFor(ctx, { wMonthly: 1, wCost: 1e-3, lambda: 0, budget: null, peakCap: null, finish: null, keepMortgage: true, loansAllowed: false, shareCap: false, ptiCap: null, ltv: null, hold: undefined, bounds: null, lendMin: sized ? ctx.base.lendMin ?? null : null, lendMax: sized ? ctx.base.lendMax ?? null : null });
   const plan = solveTermsRaw(ctx.debts, ctx.cols, spec, []);
-  if (!plan.ok) return ctx.ref;
+  if (!plan.ok) return sized ? null : ctx.ref;
   const built = rowsOf(ctx, plan);
   const b = bookOf(built.rows, ctx.input, ctx.f);
   const years = Math.max(0, ...Object.keys(plan.amounts).map((k) => Number(k.split("|")[2])));
@@ -6773,23 +6779,40 @@ function buildIn(input: AutoMixInput): AutoMixResult {
   // engine solves both and keeps, per goal, the one that does better on that
   // goal's own measure, and says what the other would have been.
   const runs: Run[] = [];
-  let shared: Ctx["ref"] | null = null;
+  const prepared: { v: Variant; p: Extract<ReturnType<typeof prepare>, { ctx: Ctx }> }[] = [];
   for (const v of variantsFor(ctx))
     for (let pick = 0; pick < MAX_PICKS; pick++) {
-    const p = v === "bank" ? prep0 : prepare(input, f, [], v, pick);
-    if ("fail" in p) break;
-    if (pick > 0 && p.ctx.lenders <= pick) break;
-    // One reference for every structure: today's mix, plus the cheapest monthly
-    // way to clear the debt due now (solved, with its costs), mortgage kept.
-    // Priced on the non-bank market's ladder, not at a lender of the book (prepare's pick -1): a yardstick, not an
-    // offer, the same for every pick and every nested build of the household. At the first pick's lender it took
-    // that lender's price without its loan size: פמה's price for ₪171,548 it would never lend (its minimum is
-    // ₪200,000), ₪16 a month under every line any lender could write (fuzz seed 7 Z26).
-    if (!shared) {
+      const p = v === "bank" ? prep0 : prepare(input, f, [], v, pick);
+      if ("fail" in p) break;
+      if (pick > 0 && p.ctx.lenders <= pick) break;
+      prepared.push({ v, p });
+      if (v === "bank") break;
+    }
+  // ONE REFERENCE for every structure, every pick and every nested build of the household: today's mix, plus the
+  // cheapest monthly way to clear the debt due now (solved, with its costs), mortgage kept, at a lender this build
+  // offers and within that lender's own loan size, so the lines can always meet it. Two ways it failed before:
+  // at the first pick's lender without its size (פמה's price for ₪171,548 below its ₪200,000 minimum: fuzz seed 7
+  // Z26, ₪16 a month under every line), and on the ladder (cheaper than the lenders that write: seed 7 Z23, ₪11),
+  // each nested build measuring its own lines against a yardstick of its own (seed 23 Z29: an איחוד ₪6,147 a month
+  // above the household's). None of the lenders writes it: the ladder's, as before the book.
+  const handed = input.householdRef;
+  let shared: Ctx["ref"] | null = handed && handed.master === input.master && handed.override === !!profile.override ? (handed.ref as Ctx["ref"]) : null;
+  // (Only the structures with something due compete: a first lien that repays the whole mortgage owes no separate
+  // cure for its arrears, and its "nothing due" is no clearing of the household's arrears: mortgage-30-days.)
+  if (!shared) {
+    for (const { p } of prepared) {
+      if (!(p.ctx.ref.due > 0)) continue;
+      const r = referenceOf(p.ctx, true);
+      if (r && (!shared || r.monthly < shared.monthly - 1e-9)) shared = r;
+    }
+    if (!shared && prepared.length) {
+      const { v, p } = prepared.find((x) => x.p.ctx.ref.due > 0) ?? prepared[0];
       const at = v === "bank" ? p : prepare(input, f, [], v, -1);
       shared = referenceOf("fail" in at ? p.ctx : at.ctx);
     }
-    applyReference(p.ctx, shared);
+  }
+  for (const { v, p } of prepared) {
+    applyReference(p.ctx, shared!);
     // The old rules first, on a copy of this structure, every goal (its polish seeds each goal with the others, as
     // the build before did): their answers seed the real run, and bound it on LEGACY_GOALS.
     const legacy = runGoals({ ...p.ctx, base: { ...p.ctx.base, legacy: true } }, p.consolidateOk, wanted);
@@ -6800,9 +6823,11 @@ function buildIn(input: AutoMixInput): AutoMixResult {
     const lower = typedAbove && lowerWanted.size ? runGoals(lowerCtx(p.ctx), p.consolidateOk, lowerWanted) : null;
     SEED_EXTRA = [];
     runs.push({ ...run, legacy, lower });
-    if (v === "bank") break;
+    void v;
   }
   if (shared) applyReference(ctx, shared);
+  // The nested builds of this household (same master, same override) measure against the same reference.
+  const inputH: AutoMixInput = shared ? { ...input, householdRef: { master: input.master, override: !!profile.override, ref: shared } } : input;
   const solvedBy = new Map<GoalId, Solved>();
   const altsBy = new Map<GoalId, Solved[]>();
   let unavailableConsolidate: Proposal | null = null;
@@ -6995,11 +7020,11 @@ function buildIn(input: AutoMixInput): AutoMixResult {
   if (lead) for (const p of proposals) p.caveats.unshift(lead);
   for (const p of proposals) p.section = SECTION[p.goal];
   if (bounds) boundedLines(ctx, bounds, proposals, fellBack);
-  if (!input.goals && input.scope !== "all" && !bounds) separate(input, ctx, proposals);
+  if (!input.goals && input.scope !== "all" && !bounds) separate(inputH, ctx, proposals);
   // WHO LENDS (/aa111test, owner 2026-12-12: "whether he will be accepted on בנקאי or it should be offered on חוץ
   // בנקאי"): a מחזור goal the bank refuses is solved at the lenders of the book that take this client.
-  const fallback = !input.goals && input.scope !== "all" && !bounds ? nonbankFallback(input, ctx, proposals) : [];
-  if (!input.goals && input.scope !== "all" && !bounds) refiNonbankOf(input, ctx, proposals, fallback);
+  const fallback = !input.goals && input.scope !== "all" && !bounds ? nonbankFallback(inputH, ctx, proposals) : [];
+  if (!input.goals && input.scope !== "all" && !bounds) refiNonbankOf(inputH, ctx, proposals, fallback);
   const recommended = recommendationOf(ctx, proposals);
   const mostSaving = mostSavingOf(ctx, proposals, recommended);
   // (What opens a saving, and the reverse mortgage, answer the build without bounds; a bounded build is compared with it.)
@@ -7402,6 +7427,13 @@ function separate(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): void {
   // An איחוד folds a loan by choice: a line that only clears debt due now is the reference, not a consolidation
   // (fuzz 2027 Z220, under the override: the lowest payment was the reference itself, ₪0 of relief).
   for (const c of cands) if (c.p.status === "ok" && !c.p.moves.some((m) => m.action !== "keep" && m.group === "loan" && !m.due)) c.p = { ...c.p, status: "no-gain", note: "אין הלוואה צרכנית שכדאי לאחד, מעבר לחוב שעומד לפירעון." };
+  // With debt due now, the household's yardstick is the cheapest way to clear it (buildIn's one reference): an איחוד
+  // that leaves a higher payment than that is no offer, and the lowest-payment one must lower it (fuzz seed 23 Z29:
+  // at 71 a senior product clears ₪1.88M for ₪39,063 a month, and an איחוד that held the mortgage stood at ₪53,284).
+  if (ctx.ref.due > 0)
+    for (const c of cands)
+      if (c.p.status === "ok" && (c.goal === "payment" ? relief(c.p) <= 0.5 : c.goal === "consolidate" ? relief(c.p) < -0.5 : false))
+        c.p = { ...c.p, status: "no-gain", note: `ההחזר ${nis(c.p.metrics.monthly)} ${relief(c.p) < -0.5 ? "גבוה מ" : "אינו נמוך מ"}-${nis(ctx.ref.monthly)}, הדרך הזולה ביותר לסלק את החוב שעומד לפירעון.` };
   const costsNoMore = (p: Proposal) => fP(p) <= neutral;
   /** Does x beat the incumbent materially on the goal's own measure? */
   const beats = (goal: Cand["goal"], x: Proposal, inc: Proposal): boolean => {

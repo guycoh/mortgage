@@ -69,6 +69,7 @@ import {
 import { addMonths, monthsBetween, parseDate, startOfToday, toIso } from "../lib/dates";
 import { PURPOSES, PURPOSE_LABEL_OF, defaultPurpose, isRefiPurpose, purposeFamily, type PurposeFamily, type PurposeId } from "../lib/purposes";
 import { MORTGAGE_BANKS, OTHER_LENDERS, lenderOf } from "../lib/lenders";
+import { isNonbankLender } from "@/app/aa111test/lib/nonbank";
 import { freqLabel } from "@/lib/rate-frequency";
 import type { AnchorResponse } from "@/lib/anchors/types";
 import { provenanceOf, type Prov } from "../lib/provenance";
@@ -168,6 +169,7 @@ export default function Ledger({
   tools,
   master,
   clear = false,
+  liens = false,
 }: {
   loans: ImportedLoan[];
   paths: LoanPath[];
@@ -203,8 +205,22 @@ export default function Ledger({
    * shape of a zero, so a fixed-rate row's unused עוגן reads as "none", not as 0.00.
    */
   clear?: boolean;
+  /**
+   * /aa111test: a home loan held by a non-bank lender on a home where a bank also holds a mortgage sits behind it, a
+   * second lien (דרגה שנייה); the lender cell says so. Also names the non-bank lenders the shared registry does not know.
+   */
+  liens?: boolean;
 }) {
   const ph = (shape: string) => (clear ? "—" : shape);
+  /**
+   * The bank that holds the home's first lien (liens only): the first owed mortgage row at a bank. A non-bank home loan
+   * beside it is registered behind it. No bank mortgage, no second lien to mark (a non-bank lender alone is first).
+   */
+  const firstLienBank = useMemo(() => {
+    if (!liens) return null;
+    const bank = loans.find((l) => l.group === "mortgage" && !l.is_guarantor && (Number(l.amount) || 0) > 0 && l.source_bank && lenderOf(l.source_bank).kind === "bank" && !isNonbankLender(l.source_bank));
+    return bank ? lenderOf(bank.source_bank).name : null;
+  }, [liens, loans]);
   /** The clear sheet adds three read-outs after החזר חודשי; every full-width row spans them. */
   const COLS = clear ? 16 : 14;
   const [armed, setArmed] = useState<string | null>(null);
@@ -1446,7 +1462,14 @@ export default function Ledger({
                       // Who the debt is with. Null on a hand-added row, which is
                       // exactly the distinction the column is there to draw:
                       // a named lender means the row is imported fact.
-                      const lender = loan.source_bank ? lenderOf(loan.source_bank) : null;
+                      const known = loan.source_bank ? lenderOf(loan.source_bank) : null;
+                      const lender =
+                        known && liens && known.kind !== "nonbank" && isNonbankLender(loan.source_bank)
+                          ? { ...known, kind: "nonbank" as const, kindLabel: "חוץ־בנקאי" }
+                          : known;
+                      // Behind the bank's mortgage on the same home: a non-bank home loan beside a bank one.
+                      const behind =
+                        liens && loan.group === "mortgage" && !loan.is_guarantor && lender?.kind === "nonbank" ? firstLienBank : null;
                       // A row that came out of שכפול עם עמלות says so. Its balance
                       // is bigger than the master's by exactly the עמלת פרעון
                       // מוקדם, and that is provenance — which is what this
@@ -1643,26 +1666,30 @@ export default function Ledger({
                                   <BankIcon source={loan.source_bank} size={18} />
                                   <span className="lgr-lender-name">{lender.name}</span>
                                 </span>
-                                {(lender.kindLabel || loan.is_guarantor || loan.is_shared || feeTag || provTag) && (
+                                {(lender.kindLabel || loan.is_guarantor || loan.is_shared || feeTag || provTag || behind) && (
                                   <span className="lgr-lender-meta">
                                     {provTag}
+                                    {behind && (
+                                      <span className="lgr-tag lgr-tag-lien" title={`שעבוד מדרגה שנייה: נרשם אחרי המשכנתא של ${behind} על אותו נכס`}>
+                                        <svg viewBox="0 0 10 9" width="10" height="9" aria-hidden="true" focusable="false">
+                                          <rect x="0.75" y="0.75" width="8.5" height="2.5" rx="1" fill="none" stroke="currentColor" strokeWidth="1.1" />
+                                          <rect x="0.2" y="5.3" width="9.6" height="3.5" rx="1.2" fill="currentColor" />
+                                        </svg>
+                                        דרגה שנייה
+                                      </span>
+                                    )}
                                     {lender.kindLabel && (
                                       <span className="lgr-lender-kind">{lender.kindLabel}</span>
                                     )}
                                     {feeTag}
                                     {loan.is_guarantor && (
-                                      <span
-                                        className="lgr-tag"
-                                        style={{ background: FAMILY.loan.tint, color: FAMILY.loan.text }}
-                                        title="הלקוח ערב לחוב הזה — הוא לא מחזיר אותו"
-                                      >
+                                      <span className="lgr-tag lgr-tag-guarantor" title="הלקוח ערב לחוב הזה — הוא לא מחזיר אותו">
                                         ערב
                                       </span>
                                     )}
                                     {loan.is_shared && (
                                       <span
-                                        className="lgr-tag"
-                                        style={{ background: "var(--primary-tint)", color: "var(--primary-deep)" }}
+                                        className="lgr-tag lgr-tag-shared"
                                         title={
                                           loan.shared_with?.length
                                             ? `החוב מופיע גם בדוח של ${loan.shared_with.join(", ")} — נספר פעם אחת`

@@ -3585,6 +3585,32 @@ html:has(.lgr-root) {
    the lender's meta line with ערב and משותף, in the mortgage identity's tint so
    it reads as a fact about the row rather than a warning about it. */
 .lgr-tag-fee { background: var(--primary-tint); color: var(--primary-deep); }
+/* The lender's yes-or-no facts, as classes (they were inline styles; the same colours): a guarantee in the loans'
+   rust, a debt in two reports in the mortgages' indigo. */
+.lgr-tag-guarantor { background: #fbefe7; color: #a8511a; }
+.lgr-tag-shared { background: var(--primary-tint); color: var(--primary-deep); }
+/* דרגה שנייה (/aa111test): slate, apart from the mortgage family's indigo and the loans' and warnings' rust. The
+   glyph is the lien stack: the bank's lien outlined above, this loan filled beneath it. 8.4:1. */
+.lgr-tag-lien { background: #eef1f5; color: #36475c; }
+.lgr-tag-lien > svg { flex: none; display: block; }
+
+/* /aa111test (data-board="v111"): one chip on the lender's meta line. The tags (ערב, משותף, the fee, the lien) sat on a
+   line-height box with 6px corners beside the provenance chip's fixed 16px and 5px; they now share its height, corner
+   and inset, carry a hairline of their own hue, and differ only in colour. The live boards are unchanged. */
+[data-board="v111"] .lgr-lender-meta { gap: 4px; }
+[data-board="v111"] .lgr-lender-meta > .lgr-tag {
+  height: 16px;
+  padding: 0 5px;
+  gap: 3px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  line-height: 1;
+  white-space: nowrap;
+}
+[data-board="v111"] .lgr-lender-meta > .lgr-tag-guarantor { border-color: #f5d5c0; }
+[data-board="v111"] .lgr-lender-meta > .lgr-tag-shared,
+[data-board="v111"] .lgr-lender-meta > .lgr-tag-fee { border-color: var(--primary-line); }
+[data-board="v111"] .lgr-lender-meta > .lgr-tag-lien { border-color: #cdd5df; }
 /* A hand-added row wraps its dash in the lender box to carry that tag; the box
    already insets the column, so the dash must not inset it again. */
 .lgr-lender > .lgr-lender-none { padding-inline-start: 0; }

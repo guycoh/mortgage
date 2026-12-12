@@ -23,6 +23,7 @@
 import type { TrackKey } from "@/app/aa107test/lib/market";
 import type { Analysis } from "@/app/aa102test/lib/analysis";
 import { lenderOf } from "@/app/aa102test/lib/lenders";
+import { isNonbankLender } from "../nonbank";
 import { parseDate } from "@/app/aa102test/lib/dates";
 import type { ImportedLoan } from "@/app/aa102test/lib/credit";
 import type { ClientProfile, PricingTier } from "./types";
@@ -438,7 +439,8 @@ export function primeOn(day: string): number | null {
 
 /** Purposes that make a home-secured loan all-purpose money (הוראה 329: הלוואה לכל מטרה). */
 export const AP_PURPOSES = ["any", "refi_any", "business"];
-export const isAllPurpose = (l: ImportedLoan) => AP_PURPOSES.includes(String(l.purpose ?? ""));
+/** …and every home loan a non-bank lender holds (owner, 2026-12-12: "חוץ בנקאי is כל מטרה not דיור"; ../nonbank.ts). */
+export const isAllPurpose = (l: ImportedLoan) => AP_PURPOSES.includes(String(l.purpose ?? "")) || (l.group === "mortgage" && isNonbankLender(l.source_bank));
 
 /**
  * What the market charged in this month, nominal %. Housing: the system rate
@@ -714,7 +716,13 @@ function resolveTierCore(rows: ImportedLoan[], analysis: Analysis | null | undef
   const insolvency = flags.has("insolvency") || (analysis?.legal.insolvency.length ?? 0) > 0;
   const arrearsNow = flags.has("arrears-now");
   const enforced = flags.has("execution") || (analysis?.legal.executionOpen.length ?? 0) > 0;
-  const nonbankMortgage = rows.some((r) => r.group === "mortgage" && !r.is_guarantor && lenderOf(r.source_bank).kind === "nonbank");
+  // A non-bank lender holding the home's FIRST lien reads as a bank's refusal. Behind a bank's mortgage it is a second
+  // lien, extra money a bank approved the client beside (דוד's file: מזרחי טפחות first, קרדיט 360 behind it): the bank
+  // stays, and the second lien is named as a signal its underwriter will weigh.
+  const owedHome = rows.filter((r) => r.group === "mortgage" && !r.is_guarantor && (Number(r.amount) || 0) > 0);
+  const bankFirst = owedHome.some((r) => !isNonbankLender(r.source_bank) && lenderOf(r.source_bank).kind === "bank" && !!r.source_bank);
+  const nonbankBehind = bankFirst ? owedHome.filter((r) => isNonbankLender(r.source_bank)) : [];
+  const nonbankMortgage = !bankFirst && owedHome.some((r) => isNonbankLender(r.source_bank));
   // History a bank's underwriter reads (BDI keeps three years): non-payment
   // records the bureau reports, and enforcement files closed since. Neither is
   // a refusal on its own; both cost the client the clean grade.
@@ -742,6 +750,7 @@ function resolveTierCore(rows: ImportedLoan[], analysis: Analysis | null | undef
     ...(stayed ? [statusFlag!.title ?? "הגבלה מעוכבת"] : []),
     ...softConduct.map((f) => f.title ?? f.id),
     ...(otherStatus ? [statusFlag!.title ?? "סטטוס לקוח שאינו רגיל"] : []),
+    ...(nonbankBehind.length ? [`שעבוד שני אצל ${Array.from(new Set(nonbankBehind.map((r) => lenderOf(r.source_bank).name || "מלווה חוץ בנקאי"))).join(", ")}`] : []),
   ];
   const grade: Grade = insolvency
     ? "D"

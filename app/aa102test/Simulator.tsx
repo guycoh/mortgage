@@ -82,6 +82,7 @@ import {
   toLoanRow,
   type ImportSummary,
 } from "./lib/credit";
+import { nonbankAsAnyPurpose } from "@/app/aa111test/lib/nonbank";
 import { cardItems, type CardItem } from "./lib/cards";
 import CardsPanel from "./components/CardsPanel";
 import DuplicateMasterModal from "./components/DuplicateMasterModal";
@@ -1265,10 +1266,16 @@ export default function Simulator({
   const importQueue = useRef<ImportSummary[]>([]);
   const importing = useRef(false);
   const [queued, setQueued] = useState(0);
-  const enqueueImport = useCallback((s: ImportSummary) => {
-    importQueue.current.push(s);
-    setQueued((n) => n + 1);
-  }, []);
+  const enqueueImport = useCallback(
+    (s: ImportSummary) => {
+      // /aa111test only (autoMix "bounds"): a home loan a non-bank lender holds comes in as כל מטרה (owner,
+      // 2026-12-12: "חוץ בנקאי is כל מטרה not דיור"; app/aa111test/lib/nonbank.ts). The other boards as before.
+      const t = autoMix === "bounds" ? (ls: ImportedLoan[]) => ls.map(nonbankAsAnyPurpose) : (ls: ImportedLoan[]) => ls;
+      importQueue.current.push({ ...s, loans: t(s.loans), mortgages: t(s.mortgages), others: t(s.others) });
+      setQueued((n) => n + 1);
+    },
+    [autoMix]
+  );
   useEffect(() => {
     if (importing.current || askMerge || !importQueue.current.length) return;
     importing.current = true;
@@ -1369,7 +1376,7 @@ export default function Simulator({
 
   /* ----------------------------------------------------------------- ui */
   return (
-    <div className="lgr-root" dir="rtl" data-v={variant} data-sheet={autoMix ? "clear" : undefined}>
+    <div className="lgr-root" dir="rtl" data-v={variant} data-sheet={autoMix ? "clear" : undefined} data-board={autoMix === "bounds" ? "v111" : undefined}>
       {/* --------------------------------------- 1. the shell, then the title */}
       {/* The chrome belongs to the application, not to the sheet: a full-bleed
           bar fastened to the top of the document, ruled off the canvas by a
@@ -2095,6 +2102,7 @@ export default function Simulator({
                 isBase={isPrimaryMix}
                 master={master?.loans ?? null}
                 clear={!!autoMix}
+                liens={autoMix === "bounds"}
                 target={activeMix?.target_amount ?? null}
                 onTarget={setTarget}
                 onChange={setLoans}
