@@ -537,15 +537,23 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
   const worker = useRef<Worker | null>(null);
   const noWorker = useRef(false);
   const seq = useRef(0);
+  /** The main worker is solving a request it has not answered yet. */
+  const inFlight = useRef(false);
+  /** The workers that serve an answer already shown (its ladder, its bounded build): a new question ends them. */
+  const sideWorkers = useRef(new Set<Worker>());
+  const spawn = () => new Worker(new URL("./automix.worker.ts", import.meta.url), { type: "module" });
   useEffect(() => {
     try {
-      worker.current = new Worker(new URL("./automix.worker.ts", import.meta.url), { type: "module" });
+      worker.current = spawn();
     } catch {
       noWorker.current = true;
     }
+    const side = sideWorkers.current;
     return () => {
       worker.current?.terminate();
       worker.current = null;
+      for (const w of side) w.terminate();
+      side.clear();
     };
   }, []);
 
@@ -599,6 +607,7 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
     const id = ++seq.current;
     const input: AutoMixInput = { master, market, forecast, forecastOn, inflation, discountRate, profile, analysis, anchorsToday };
     const settle = (reply: SolveReply) => {
+      inFlight.current = false;
       if (reply.id !== seq.current) return; // answered an older question
       if (reply.result) {
         solvedInput.current = input;
@@ -616,8 +625,24 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
         .catch((e) => settle({ id, error: e instanceof Error ? e.message : "החישוב נכשל" }));
     const t = window.setTimeout(
       () => {
+        // A new question: the answers being worked out for the old one are dropped, not waited for. A worker cannot
+        // be interrupted, and one still solving made this request queue behind it (a large household takes 15–20 s
+        // a build: an age or a value typed with pauses queued a full build per pause, and the answer wanted came
+        // last). The old answer's ladder and bounded build stop too: they took the CPU the new solve needs.
+        for (const sw of sideWorkers.current) sw.terminate();
+        sideWorkers.current.clear();
+        if (inFlight.current && worker.current && !noWorker.current) {
+          worker.current.terminate();
+          try {
+            worker.current = spawn();
+          } catch {
+            worker.current = null;
+            noWorker.current = true;
+          }
+        }
         const w = worker.current;
         if (!w || noWorker.current) return void onMain();
+        inFlight.current = true;
         w.onmessage = (e: MessageEvent<SolveReply>) => settle(e.data);
         w.onerror = () => {
           noWorker.current = true;
@@ -631,7 +656,7 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
           void onMain();
         }
       },
-      result ? 320 : 40
+      result ? 450 : 40
     );
     return () => window.clearTimeout(t);
     // `result` only chooses the delay; it must not re-run the solve.
@@ -647,28 +672,34 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
     if (!result?.ok || !input || noWorker.current) return setHeadroomBusy(false);
     let w: Worker;
     try {
-      w = new Worker(new URL("./automix.worker.ts", import.meta.url), { type: "module" });
+      w = spawn();
     } catch {
       return setHeadroomBusy(false);
     }
+    const side = sideWorkers.current;
+    side.add(w);
+    const end = () => {
+      w.terminate();
+      side.delete(w);
+    };
     setHeadroomBusy(true);
     w.onmessage = (e: MessageEvent<SolveReply>) => {
       setHeadroom(e.data.headroom ?? null);
       setHeadroomBusy(false);
-      w.terminate();
+      end();
     };
     w.onerror = () => {
       setHeadroomBusy(false);
-      w.terminate();
+      end();
     };
     try {
       const request: SolveRequest = { id: 0, input, headroomFor: result };
       w.postMessage(request);
     } catch {
       setHeadroomBusy(false);
-      w.terminate();
+      end();
     }
-    return () => w.terminate();
+    return end;
   }, [result]);
 
   // גבולות תמהיל. The composer's bounds (whole percents), the engine's form of them, and why none can be met.
@@ -730,7 +761,7 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
     let w: Worker | null = null;
     if (!noWorker.current)
       try {
-        w = new Worker(new URL("./automix.worker.ts", import.meta.url), { type: "module" });
+        w = spawn();
       } catch {
         w = null;
       }
@@ -741,23 +772,29 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
       };
     }
     const wk = w;
+    const side = sideWorkers.current;
+    side.add(wk);
+    const end = () => {
+      wk.terminate();
+      side.delete(wk);
+    };
     wk.onmessage = (e: MessageEvent<SolveReply>) => {
       done(e.data.result ?? null, e.data.error);
-      wk.terminate();
+      end();
     };
     wk.onerror = () => {
       done(null, "worker");
-      wk.terminate();
+      end();
     };
     try {
       wk.postMessage(request);
     } catch {
-      wk.terminate();
+      end();
       void onMain();
     }
     return () => {
       alive = false;
-      wk.terminate();
+      end();
     };
   }, [result, boundsKey]);
 

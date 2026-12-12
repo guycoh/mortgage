@@ -6532,7 +6532,8 @@ function prepare(
     const ask = lenderAskOf(input, debts, variant, tier, newMoney, override);
     const choices = lenderChoices(ask);
     lenders = choices.length;
-    lender = choices[Math.min(pick, choices.length - 1)] ?? null;
+    // pick -1: the ladder, no lender of the book (buildAutoMix's reference).
+    lender = pick < 0 ? null : choices[Math.min(pick, choices.length - 1)] ?? null;
     if (lender) {
       lenderFixed = lenderFixedFee(lender, ask.amount);
       debtFeeShare = lenderPctFee(lender, ask.amount);
@@ -6780,7 +6781,14 @@ function buildIn(input: AutoMixInput): AutoMixResult {
     if (pick > 0 && p.ctx.lenders <= pick) break;
     // One reference for every structure: today's mix, plus the cheapest monthly
     // way to clear the debt due now (solved, with its costs), mortgage kept.
-    if (!shared) shared = referenceOf(p.ctx);
+    // Priced on the non-bank market's ladder, not at a lender of the book (prepare's pick -1): a yardstick, not an
+    // offer, the same for every pick and every nested build of the household. At the first pick's lender it took
+    // that lender's price without its loan size: פמה's price for ₪171,548 it would never lend (its minimum is
+    // ₪200,000), ₪16 a month under every line any lender could write (fuzz seed 7 Z26).
+    if (!shared) {
+      const at = v === "bank" ? p : prepare(input, f, [], v, -1);
+      shared = referenceOf("fail" in at ? p.ctx : at.ctx);
+    }
     applyReference(p.ctx, shared);
     // The old rules first, on a copy of this structure, every goal (its polish seeds each goal with the others, as
     // the build before did): their answers seed the real run, and bound it on LEGACY_GOALS.
@@ -7538,9 +7546,19 @@ function separate(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): void {
   // budget: the freed payment goes into shorter, cheaper mortgage money (one bank deal does this in its own solve).
   if (!(ctx.ref.due > 0) && bankTier) {
     const sep = cands.filter((c) => c.p.status === "ok" && (c.onFree || c.split || (c.kind === "nonbank" && c.p.structure === "secondLien")) && relief(c.p) >= monthlyMargin && fP(c.p) <= relief(c.p) * RELIEF_PRICE_MAX);
-    const c = sep.reduce<Cand | null>((b, x) => (!b || relief(x.p) > relief(b.p) ? x : b), null);
-    const syn = c ? fundedOf(ctx, input, c.p, !!c.onFree) : null;
-    if (syn && (c!.onFree || linkedShare(syn.rows) <= Math.max(LINKED_MAX, linkedToday) + 0.005)) unions.push(syn);
+    const most = (xs: Cand[]) => xs.reduce<Cand | null>((b, x) => (!b || relief(x.p) > relief(b.p) ? x : b), null);
+    // The override lifts the cost share, so lifting it must never take a line away: the איחוד with the most relief
+    // within the share is tried as well as the one with the most relief (which may have been built past it), and the
+    // mortgage's solve is read both ways, past the share and within it (r06 under the override lost אופל בלאנס's
+    // line, ₪7,475, for the bank's ₪7,759: its savings solve went past the share to ₪8,044). Without the override,
+    // one candidate and one solve, as before.
+    const within = most(sep.filter((c) => !c.p.caveats.some((x) => x.includes("גבוהות מדי ביחס לחוב"))));
+    const ways = input.profile.override ? [input, { ...input, profile: { ...input.profile, override: false } }] : [input];
+    for (const c of Array.from(new Set([most(sep), within])).filter((x): x is Cand => !!x))
+      for (const way of ways) {
+        const syn = fundedOf(ctx, way, c.p, !!c.onFree);
+        if (syn && (c.onFree || linkedShare(syn.rows) <= Math.max(LINKED_MAX, linkedToday) + 0.005)) unions.push(syn);
+      }
   }
   // Only a combined line that gives the client something: relief at no higher cost than the price of relief,
   // or a saving at no higher a payment (a two-lender pair can be worse than today: ltv-binds).
@@ -7612,18 +7630,27 @@ function figureReasons(ctx: Ctx, line: Proposal, lead: string, rest: string[]): 
  * another lender or on another property, and says so (verification 2026-12-12, r06 under the override: the
  * non-bank איחוד's ₪90,067 beside ₪1.1M of the bank's מחזור).
  */
+/**
+ * A part's tranches, each naming the book's lender that lends it (NewTranche.lender), so a line of two lenders says
+ * who lends what. A part lent by one lender of the book: all of its tranches; a part that is itself a line of two
+ * lenders already names its own (its bank share none); a bank's part: none.
+ */
+function lenderTranches(p: Proposal): NewTranche[] {
+  if (p.twoLenders || !p.lender?.key) return p.tranches;
+  const key = p.lender.key;
+  return p.tranches.map((t) => (t.lender ? t : { ...t, lender: key }));
+}
+
 function partTranches(parts: Proposal[], names: string[]): NewTranche[] {
   const all = parts.flatMap((p) => p.tranches);
   const segTotal = (seg: string) => sum(all.filter((t) => t.segment === seg).map((t) => t.amount));
-  // Each tranche names the book's lender of its part (the bank's part: none), so the line says who lends what.
-  const tag = (p: Proposal, t: NewTranche): NewTranche => (p.lender?.key ? { ...t, lender: p.lender.key } : t);
   return parts.flatMap((p, i) =>
     i === 0
-      ? p.tranches.map((t) => tag(p, t))
-      : p.tranches.map((t) =>
-          tag(p, t.keptSmall || t.amount >= SLIVER_SHARE * segTotal(t.segment)
+      ? lenderTranches(p)
+      : lenderTranches(p).map((t) =>
+          t.keptSmall || t.amount >= SLIVER_SHARE * segTotal(t.segment)
             ? t
-            : { ...t, keptSmall: names[i] === "הנכס הנוסף" ? "הלוואה נפרדת, כנגד הנכס הנוסף" : `הלוואה נפרדת, אצל ${names[i] ?? "המלווה השני"}` })
+            : { ...t, keptSmall: names[i] === "הנכס הנוסף" ? "הלוואה נפרדת, כנגד הנכס הנוסף" : `הלוואה נפרדת, אצל ${names[i] ?? "המלווה השני"}` }
         )
   );
 }
@@ -7669,11 +7696,32 @@ function withHousehold(ctx: Ctx, line: Proposal): Proposal {
   return { ...line, checks, status: "unavailable", note: `נכשלה בדיקה: ${own.label}` };
 }
 
-/** Two deals' rule checks on one line: a check the first part also states is named for the part it belongs to. */
-function partChecks(first: Check[], other: Check[], part: string): Check[] {
-  const own = new Set(first.map((c) => c.label));
-  return [...first, ...other.map((c) => (own.has(c.label) ? { ...c, label: `${c.label}, ${part}` } : c))];
+/**
+ * Two deals' rule checks on one line: a check the first part also states is named for the part it belongs to (each
+ * deal keeps its own row, even where both read the same), and a row that would repeat under the same name with the
+ * same reading is said once. A second part that is itself a line of two lenders (a split
+ * איחוד: the bank's share first, then the lender's, which its own composition named ", <lender>" where they met) names
+ * a check of its own that meets the first part's for its bank share (`bankShare`): the lender's own checks are named
+ * already or are the lender's alone (Fair Credit, its loan size, its LTV), which a bank's part never states.
+ */
+function partChecks(first: Check[], other: Check[], part: string, bankShare: string | null = null): Check[] {
+  const out = [...first];
+  for (const c of other) {
+    const same = out.find((x) => x.label === c.label);
+    if (!same) {
+      out.push(c);
+      continue;
+    }
+    const label = `${c.label}, ${bankShare ?? part}`;
+    const again = out.find((x) => x.label === label);
+    if (again && again.value === c.value && again.rule === c.rule && again.ok === c.ok) continue;
+    out.push({ ...c, label });
+  }
+  return out;
 }
+
+/** The name for a split איחוד's bank share among a combined line's checks. */
+const BANK_SHARE = "האיחוד בבנק";
 
 /** A marker on rows carried through a nested build, to find them again among its kept rows. */
 const PART = "automix_part";
@@ -7718,7 +7766,7 @@ function composeLine(ctx: Ctx, rows: ImportedLoan[], parts: Proposal[], over: Pa
     moveGroups: moveGroupsOf(moves),
     tranches: partTranches(parts, names),
     caveats: Array.from(new Set(parts.flatMap((p) => p.caveats))).filter((c) => !/סך התשלומים|₪[\d,]+ בחודש/.test(c)),
-    checks: parts.slice(1).reduce((cs, p, i) => partChecks(cs, p.checks, names[i + 1] ?? "החלק השני"), base.checks),
+    checks: parts.slice(1).reduce((cs, p, i) => partChecks(cs, p.checks, names[i + 1] ?? "החלק השני", p.twoLenders ? BANK_SHARE : null), base.checks),
     stress: stressOf(ref, book),
     // The part lent by a lender of the book: its own caps hold the household (withHousehold; Astra review 2, F01).
     ...(parts.find((p) => p.lender)?.lender ? { lender: parts.find((p) => p.lender)!.lender } : {}),
@@ -7910,12 +7958,12 @@ function unionOf(ctx: Ctx, refi: Proposal, cons: Proposal): Proposal {
     },
     moves: refi.moves.map((x) => (moved.has(x.id) ? own.get(x.id) ?? x : x)),
     moveGroups: undefined,
-    tranches: [...refi.tranches, ...cons.tranches],
+    tranches: [...lenderTranches(refi), ...lenderTranches(cons)],
     // The union's own figures only: each part's reasons and caveats quote that part's payment and totals.
     // (What the מחזור gives up stays said: a subsidised eligibility loan it repays, fuzz 2027 Z96.)
     reasons: [],
     caveats: Array.from(new Set([...cons.caveats, ...refi.caveats])).filter((c) => !/סך התשלומים|₪[\d,]+ בחודש/.test(c)),
-    checks: partChecks(refi.checks, cons.checks, cons.lender?.name ?? "האיחוד"),
+    checks: partChecks(refi.checks, cons.checks, cons.lender?.name ?? "האיחוד", cons.twoLenders ? BANK_SHARE : null),
     stress: stressOf(ctx.ref.book ?? ctx.today, book),
   };
   return withHousehold(ctx, { ...u, reasons: figureReasons(ctx, u, why, refi.reasons.filter((x) => ELIGIBILITY_REASON.test(x))) });

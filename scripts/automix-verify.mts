@@ -350,7 +350,12 @@ export function verifier(market: MarketSnapshot, forecast: Forecast | null) {
         // The CPI guardrail is on all the property's credit (checked below), not on the new money (rules.ts LINKED_MAX).
         for (const t of ts) {
           check(Number.isInteger(t.years) && t.years >= 1 && t.years <= 30, `${tag(p.goal)}: term ${t.years}`);
-          if (input.profile.age && !input.profile.override) check(input.profile.age + t.years <= 80, `${tag(p.goal)}: age ${input.profile.age}+${t.years} > 80`);
+          // The bank's practice is 80 at the loan's end; a tranche lent by a lender of the book (/aa111test: the line's
+          // lender, or on a line of two lenders the tranches it names as that lender's) ends by that lender's age.
+          const lent = p as { lender?: { key?: string; ageEnd?: number }; twoLenders?: boolean };
+          const mine = !!lent.lender?.key && (lent.twoLenders ? (t as { lender?: string }).lender === lent.lender.key : true);
+          const ageEnd = mine ? lent.lender!.ageEnd ?? 80 : 80;
+          if (input.profile.age && !input.profile.override) check(input.profile.age + t.years <= ageEnd, `${tag(p.goal)}: age ${input.profile.age}+${t.years} > ${ageEnd}`);
           check(t.amount > 0 && Number.isInteger(t.amount), `${tag(p.goal)}: tranche ${t.amount}`);
         }
         // Every tranche in ₪1,000s except the one that takes the remainder.
@@ -777,8 +782,16 @@ export function verifier(market: MarketSnapshot, forecast: Forecast | null) {
       for (const b of lifted)
         check(first.includes(b.title) && first.includes(b.condition.replace(/\.$/, "")), `${name}/${p.goal}: first caveat does not name block ${b.id} with its condition: ${first.slice(0, 120)}`);
     }
-    if (!o && r.blocks.some((b) => b.effect === "refuses"))
-      check(r.proposals.every((p) => p.status === "unavailable"), `${name}: a standing "refuses" block, yet a goal was built`);
+    // (A refusal that is the banks' practice alone, the age at the loan's end, does not bind a lender of the book that
+    // states a later age of its own (/aa111test: קרדיטו and LOANS WISE to 85, senior products to 90 and more); that
+    // lender's rules hold the line, tranche by tranche (the age rule above, aa111-lender-flow-check).)
+    const refusing = r.blocks.filter((b) => b.effect === "refuses");
+    const practiceAge = refusing.length > 0 && refusing.every((b) => b.id === "age" && !b.law);
+    if (!o && refusing.length)
+      check(
+        r.proposals.every((p) => p.status === "unavailable" || (practiceAge && ((p as { lender?: { key?: string; ageEnd?: number } }).lender?.ageEnd ?? 80) > 80 && !!(p as { lender?: { key?: string } }).lender?.key)),
+        `${name}: a standing "refuses" block, yet a goal was built`
+      );
     const due = r.dueNow;
     if (due) {
       const items = due.items.reduce((a, x) => a + x.balance, 0);
