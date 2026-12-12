@@ -516,7 +516,9 @@ export function verifier(market: MarketSnapshot, forecast: Forecast | null) {
           // יציבות מרבית in payment: the worst economy's highest payment over the whole life falls.
           stable: Math.max(...p.stress.map((x) => x.peakMonthly)) < Math.max(...p.stress.map((x) => x.todayPeakMonthly)),
         };
-        check(own[p.goal], `${tag(p.goal)}: "ok" but not better than ${ref ? "the reference" : "today"} on its own goal (relief ${relief}, forecast ${fmt(fP)}, typed ${fmt(tP)})`);
+        // A goal the table does not name (/aa111test's refiNonbank: the bank's goal solved at a non-bank lender) is
+        // held to the goal it was solved for (Proposal.basis).
+        check(own[p.goal] ?? (p.basis ? own[p.basis] : false), `${tag(p.goal)}: "ok" but not better than ${ref ? "the reference" : "today"} on its own goal (relief ${relief}, forecast ${fmt(fP)}, typed ${fmt(tP)})`);
       }
       // 7d. The cost goals' gates hold on every offered answer: the costs come back
       // within BREAK_EVEN_MAX (an estimated fee at the band's low end at least, and

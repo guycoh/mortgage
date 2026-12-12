@@ -5333,6 +5333,9 @@ function caveatsOf(ctx: Ctx, goal: GoalId, book: Book, refi: Set<string>, fPaidD
 /* ------------------------------------------------------------ findings */
 
 /** Findings are one line on the sheet: a short title and one sentence, no row lists (the board lists rows). */
+/** A finding card's detail: one sentence, at most this many characters (automix-verify's lint). */
+const FINDING_DETAIL_MAX = 110;
+
 function findingsOf(ctx: Ctx, analysis: AutoMixInput["analysis"]): Finding[] {
   const out: Finding[] = [];
   const avg = (xs: { w: number; v: number }[]) => sum(xs.map((x) => x.w * x.v)) / (sum(xs.map((x) => x.w)) || 1);
@@ -5469,6 +5472,15 @@ function findingsOf(ctx: Ctx, analysis: AutoMixInput["analysis"]): Finding[] {
       detail: ctx.pricing.tier.short,
       rows: ctx.pricing.tier.smaller.events.flatMap((e) => e.ids),
     });
+  // The report's softer signals on a bank tier (tiers.ts TierInfo.signals): one card, its sentence within the card's
+  // length for any number of them (the last ones counted, not named, where they would not fit).
+  const signals = ctx.pricing.tier.tier !== "nonbank" ? ctx.pricing.tier.signals ?? [] : [];
+  if (signals.length) {
+    const say = (named: string[], more: number) => `בדוח ${named.join(", ")}${more ? ` ועוד ${more}` : ""}, ולכן מוצג גם מחזור אצל מלווה חוץ בנקאי.`;
+    let n = signals.length;
+    while (n > 1 && say(signals.slice(0, n), signals.length - n).length > FINDING_DETAIL_MAX) n--;
+    out.push({ id: "bank-signals", severity: "medium", title: "בנק עלול להקשיח או לסרב", detail: say(signals.slice(0, n), signals.length - n), rows: [] });
+  }
   if (ctx.pricing.tier.tier !== "bank")
     out.push({
       id: "tier",
@@ -6369,7 +6381,9 @@ function lenderAskOf(input: AutoMixInput, debts: Debt[], variant: Variant, tier:
   const prime = input.anchorsToday?.prime ?? input.market.boi.prime;
   // The cost gate's room for the file fee: 5% of the money less the structure's own setup (prepare's setupHousing / setupAp).
   const setup = variant === "secondLien" ? SETUP_AP_ALONE - SETUP.file + SECOND_LIEN_CONSENT : SETUP_HOUSING - SETUP.file;
-  const costRoom = override || !(amount > 0) ? null : REFI_COST_MAX - setup / amount;
+  // Held with the override too: it only steers which lenders are tried, and the override lifts what blocks a line,
+  // not which lenders a clean file is offered (automix-check: a clean file is the same under the override).
+  const costRoom = !(amount > 0) ? null : REFI_COST_MAX - setup / amount;
   return { grade: tier.grade, lien: variant === "secondLien" ? "second" : "first", ltv: pv > 0 ? onHome / pv : null, amount, age: ageNow, fullYears: full, value: pv > 0 ? pv : null, ptiToday: income ? housingToday / income : null, prime, costRoom, ...(tier.restricted ? { restricted: true } : {}) };
 }
 
@@ -7601,13 +7615,15 @@ function figureReasons(ctx: Ctx, line: Proposal, lead: string, rest: string[]): 
 function partTranches(parts: Proposal[], names: string[]): NewTranche[] {
   const all = parts.flatMap((p) => p.tranches);
   const segTotal = (seg: string) => sum(all.filter((t) => t.segment === seg).map((t) => t.amount));
+  // Each tranche names the book's lender of its part (the bank's part: none), so the line says who lends what.
+  const tag = (p: Proposal, t: NewTranche): NewTranche => (p.lender?.key ? { ...t, lender: p.lender.key } : t);
   return parts.flatMap((p, i) =>
     i === 0
-      ? p.tranches
+      ? p.tranches.map((t) => tag(p, t))
       : p.tranches.map((t) =>
-          t.keptSmall || t.amount >= SLIVER_SHARE * segTotal(t.segment)
+          tag(p, t.keptSmall || t.amount >= SLIVER_SHARE * segTotal(t.segment)
             ? t
-            : { ...t, keptSmall: names[i] === "הנכס הנוסף" ? "הלוואה נפרדת, כנגד הנכס הנוסף" : `הלוואה נפרדת, אצל ${names[i] ?? "המלווה השני"}` }
+            : { ...t, keptSmall: names[i] === "הנכס הנוסף" ? "הלוואה נפרדת, כנגד הנכס הנוסף" : `הלוואה נפרדת, אצל ${names[i] ?? "המלווה השני"}` })
         )
   );
 }
@@ -7642,7 +7658,11 @@ function withHousehold(ctx: Ctx, line: Proposal): Proposal {
   if (line.lender?.ltv && line.lender.lien === "second" && ctx.propertyValue && !line.onFreeProperty) {
     const total = sum(owedOnly(line.rows).filter((r) => r.group !== "loan" || r.source_type === AUTOMIX_SOURCE).map((r) => Number(r.amount) || 0));
     const ltvOk = total / ctx.propertyValue <= line.lender.ltv + 0.005;
-    checks.push({ label: `שיעור מימון, שעבוד ראשון ושני, ${line.lender.name}`, ok: ltvOk, value: pct(total / ctx.propertyValue), rule: `מדיניות ${line.lender.name}: עד ${pct(line.lender.ltv)}, על הנכס אחרי שני החלקים` });
+    const both: Check = { label: `שיעור מימון, שעבוד ראשון ושני, ${line.lender.name}`, ok: ltvOk, value: pct(total / ctx.propertyValue), rule: `מדיניות ${line.lender.name}: עד ${pct(line.lender.ltv)}, על הנכס אחרי שני החלקים` };
+    // A part that was a line of its own already carries this check, read on its own rows: this line's rows replace it.
+    const had = checks.findIndex((c) => c.label === both.label);
+    if (had >= 0) checks[had] = both;
+    else checks.push(both);
     if (!ltvOk && line.status === "ok") return { ...line, checks, status: "unavailable", note: `נכשלה בדיקה: שיעור מימון, ${line.lender.name}` };
   }
   if (own.ok || line.status !== "ok") return { ...line, checks };
@@ -8079,7 +8099,7 @@ function refiNonbankOf(input: AutoMixInput, ctx: Ctx, proposals: Proposal[], fal
   const pick = (["balanced", "payment"] as GoalId[]).map((g) => r.proposals.find((p) => p.goal === g)).find((p) => p?.status === "ok" && p.lender);
   if (!pick) return;
   const where = `אצל ${pick.lender!.name}, ${pick.structure === "secondLien" ? "בשעבוד שני מאחורי המשכנתא" : "בשעבוד ראשון במקום המשכנתא בבנק"}`;
-  const lead = `בדוח ${tier.signals.join(", ")}, ובנק עלול להקשיח או לסרב. אם יסרב: ${LABEL[pick.goal]} ${where}, לפי כללי המלווה בספר גופי המימון. המחיר הערכה, ויש לקבל הצעה בפועל לפני ההגשה.`;
+  const lead = `בדוח ${tier.signals.join(", ")}, ובנק עלול להקשיח או לסרב. אם יסרב: ${LABEL[pick.goal]} ${where}, בהחזר ${nis(pick.metrics.monthly)} בחודש, לפי כללי המלווה בספר גופי המימון. המחיר הערכה, ויש לקבל הצעה בפועל לפני ההגשה.`;
   const line: Proposal = { ...pick, goal: "refiNonbank", label: LABEL.refiNonbank, tagline: `${where}. ${TAGLINE.refiNonbank}`, section: "refi", sameAs: undefined, basis: pick.goal, reasons: withLead(pick.reasons, lead) };
   // After the bank's מחזור lines, before the איחוד section.
   let at = -1;

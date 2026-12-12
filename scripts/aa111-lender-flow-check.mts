@@ -15,8 +15,19 @@ import { NONBANK_LENDERS, LADDER_SPREAD, lenderTrackRate, lenderFee, lenderPctFe
 import { buildAutoMix, DEFAULT_PROFILE } from "../app/aa111test/lib/automix";
 import { household, FIXTURE_SETS } from "./automix-fixtures.mts";
 import { latestCurve } from "../app/aa107test/lib/market-boi";
+import { verifier } from "./automix-verify.mts";
+import type { ImportedLoan } from "../app/aa102test/lib/credit";
 
 const QUICK = process.argv.includes("--quick");
+const argAfter = (flag: string) => {
+  const i = process.argv.indexOf(flag);
+  return i >= 0 ? process.argv[i + 1] : undefined;
+};
+/** F: how many random households, and the seed that draws them (the same seed draws the same households). */
+const FUZZ = Number(argAfter("--fuzz") ?? (QUICK ? 6 : 30));
+const SEED = Number(argAfter("--seed") ?? 11);
+/** F: rebuild only this household (its draws stay the seed's), and print its lines. */
+const ONE = argAfter("--one") !== undefined ? Number(argAfter("--one")) : null;
 const fails: string[] = [];
 let n = 0;
 const ok = (cond: boolean, msg: string) => {
@@ -91,6 +102,50 @@ for (const a of asks) {
 const market = JSON.parse(fs.readFileSync(path.join(process.cwd(), "app/aa107test/lib/market-snapshot.json"), "utf8"));
 const forecast = await latestCurve();
 const TRACK_BY_PATH: Record<number, Track | "mlz" | "mz"> = { 1: "prime", 2: "klz", 3: "kz", 4: "mlz", 5: "mz" };
+/** Every line a build offers at a named lender, against that lender's product (D: report households; F: random ones). */
+type Profile = { age: number | null; propertyValue: number | null } & Record<string, unknown>;
+function checkLines(at: string, r: Extract<ReturnType<typeof buildAutoMix>, { ok: true }>, profile: Profile): number {
+  const prime = market.boi.prime;
+  let count = 0;
+  for (const p of r.proposals) {
+    if (p.status !== "ok" || !p.lender?.key || p.structure === "bank") continue;
+    const prod = BOOK.find((x) => x.key === p.lender!.key);
+    ok(!!prod, `${at} ${p.goal}: lender ${p.lender.key} not in the book`);
+    if (!prod) continue;
+    count++;
+    const where = `${at} ${p.goal} @${prod.key}`;
+    // Which grade priced it: a non-bank tier's own, or the nested non-bank build's (the tier's grade either way).
+    const grade = (r.bankFit?.grade ?? "A") as Grade;
+    const menu = new Set(lenderTracks(prod));
+    // Two lenders in one line (a bank מחזור or a bank איחוד beside a non-bank one): only the tranches the line names
+    // as this lender's are its (composeLine tags them); the bank's part is priced as the bank's.
+    const own = p.twoLenders ? p.tranches.filter((t) => t.lender === prod.key) : p.tranches;
+    if (p.twoLenders) ok(own.length > 0 && p.tranches.every((t) => !t.lender || t.lender === prod.key), `${where}: a two-lender line whose tranches name ${Array.from(new Set(p.tranches.map((t) => t.lender ?? "the bank"))).join(", ")}`);
+    let lent = 0;
+    for (const t of own) {
+      lent += t.amount;
+      ok(menu.has(t.track as never), `${where}: a ${t.track} tranche, not on the lender's menu ${Array.from(menu).join("/")}`);
+      const want = t.track === "prime" || t.track === "kz" || t.track === "klz" ? lenderTrackRate(prod, t.track, grade, prime) : null;
+      // Equal to the lender's price, or lower where the Fair Credit ceiling cut it; a track it does not quote: the ladder.
+      if (want !== null) ok(t.rate <= want + 0.01 && t.rate >= want - 3, `${where}: ${t.track} at ${t.rate.toFixed(2)}%, the lender's price is ${want.toFixed(2)}%`);
+      const trackEnd = prod.trackAgeEnd?.[t.track as Track];
+      const cap = Math.min(lenderYears(prod, profile.age), trackEnd && profile.age && !profile.override ? trackEnd - profile.age : Infinity);
+      ok(t.years <= cap + 1e-9, `${where}: ${t.track} for ${t.years} years, the lender lends ${cap}`);
+    }
+    // The amount, both liens (the solve holds it: Spec.lendMin / lendMax), on a two-lender line the lender's part.
+    ok(lent < 1 || ((prod.minAmount ?? 0) <= lent + 0.5 && lent <= (prod.maxAmount ?? Infinity) + 0.5), `${where}: lends ₪${Math.round(lent)}, the lender's size is ${prod.minAmount ?? 0}–${prod.maxAmount ?? "∞"}`);
+    const pti = p.checks.find((c) => c.label.startsWith("שיעור החזר מהכנסה"));
+    if (prod.pti && pti) ok(pti.rule.includes(`${Math.round(prod.pti * 100)}%`), `${where}: the PTI check reads "${pti.rule}", the lender's cap is ${prod.pti}`);
+    // The lender's own LTV check (its policy, by name); a line without one shows the first LTV check it has.
+    const ltvCheck = p.checks.find((c) => c.label.startsWith("שיעור מימון") && c.rule.includes(`מדיניות ${prod.lender}`)) ?? p.checks.find((c) => c.label.startsWith("שיעור מימון"));
+    ok(new Set(p.checks.map((c) => c.label)).size === p.checks.length, `${where}: a check shown twice: ${p.checks.map((c) => c.label).filter((l, i, a) => a.indexOf(l) !== i).join("; ")}`);
+    const cap = isSenior(prod) ? (ltvAtAge(prod, profile.age) ?? 0) / 100 : prod.ltv !== null ? prod.ltv / 100 : null;
+    if (cap !== null && ltvCheck && profile.propertyValue) ok(ltvCheck.rule.includes(`${Math.round(cap * 100)}%`) || ltvCheck.rule.includes(`${(cap * 100).toFixed(1)}%`), `${where}: the LTV check reads "${ltvCheck.rule}", the lender's cap is ${cap}`);
+    ok(near(p.lender.ltv ?? -1, cap ?? -1, 1e-9), `${where}: the line says LTV ${p.lender.ltv}, the book ${cap}`);
+  }
+  return count;
+}
+
 let lines = 0;
 const sets = QUICK ? FIXTURE_SETS.filter((s) => ["r01", "r04"].includes(s.id)) : FIXTURE_SETS;
 for (const s of sets) {
@@ -107,37 +162,7 @@ for (const s of sets) {
   for (const [tag, profile] of Object.entries(profiles)) {
     const r = buildAutoMix({ ...base, profile } as never);
     if (!r.ok) continue;
-    const prime = market.boi.prime;
-    for (const p of r.proposals) {
-      if (p.status !== "ok" || !p.lender?.key || p.structure === "bank") continue;
-      const prod = BOOK.find((x) => x.key === p.lender!.key);
-      ok(!!prod, `D ${s.id}/${tag} ${p.goal}: lender ${p.lender.key} not in the book`);
-      if (!prod) continue;
-      lines++;
-      const where = `D ${s.id}/${tag} ${p.goal} @${prod.key}`;
-      // Which grade priced it: a non-bank tier's own, or the nested non-bank build's (the tier's grade either way).
-      const grade = (r.bankFit?.grade ?? "A") as Grade;
-      const menu = new Set(lenderTracks(prod));
-      // Two lenders in one line (a bank מחזור beside a non-bank איחוד): only the non-bank part's tranches are its.
-      const own = p.twoLenders ? p.tranches.filter((t) => t.segment === "allPurpose") : p.tranches;
-      let lent = 0;
-      for (const t of own) {
-        lent += t.amount;
-        ok(menu.has(t.track as never), `${where}: a ${t.track} tranche, not on the lender's menu ${Array.from(menu).join("/")}`);
-        const want = t.track === "prime" || t.track === "kz" || t.track === "klz" ? lenderTrackRate(prod, t.track, grade, prime) : null;
-        // Equal to the lender's price, or lower where the Fair Credit ceiling cut it; a track it does not quote: the ladder.
-        if (want !== null) ok(t.rate <= want + 0.01 && t.rate >= want - 3, `${where}: ${t.track} at ${t.rate.toFixed(2)}%, the lender's price is ${want.toFixed(2)}%`);
-        const cap = Math.min(lenderYears(prod, profile.age), prod.trackAgeEnd?.[t.track as Track] ? prod.trackAgeEnd[t.track as Track]! - profile.age : Infinity);
-        ok(t.years <= cap + 1e-9, `${where}: ${t.track} for ${t.years} years, the lender lends ${cap}`);
-      }
-      if (!p.twoLenders) ok(lent < 1 || ((prod.minAmount ?? 0) <= lent + 0.5 && lent <= (prod.maxAmount ?? Infinity) + 0.5), `${where}: lends ₪${Math.round(lent)}, the lender's size is ${prod.minAmount ?? 0}–${prod.maxAmount ?? "∞"}`);
-      const pti = p.checks.find((c) => c.label.startsWith("שיעור החזר מהכנסה"));
-      if (prod.pti && pti) ok(pti.rule.includes(`${Math.round(prod.pti * 100)}%`), `${where}: the PTI check reads "${pti.rule}", the lender's cap is ${prod.pti}`);
-      const ltvCheck = p.checks.find((c) => c.label.startsWith("שיעור מימון"));
-      const cap = isSenior(prod) ? (ltvAtAge(prod, profile.age) ?? 0) / 100 : prod.ltv !== null ? prod.ltv / 100 : null;
-      if (cap !== null && ltvCheck && profile.propertyValue) ok(ltvCheck.rule.includes(`${Math.round(cap * 100)}%`) || ltvCheck.rule.includes(`${(cap * 100).toFixed(1)}%`), `${where}: the LTV check reads "${ltvCheck.rule}", the lender's cap is ${cap}`);
-      ok(near(p.lender.ltv ?? -1, cap ?? -1, 1e-9), `${where}: the line says LTV ${p.lender.ltv}, the book ${cap}`);
-    }
+    lines += checkLines(`D ${s.id}/${tag}`, r, profile as Profile);
     // E. senior rows
     if (r.senior)
       for (const row of r.senior.rows) {
@@ -157,7 +182,114 @@ for (const s of sets) {
   }
 }
 
-console.log(`${n} checks: prices ${NONBANK_LENDERS.tracks.length} products × 3 grades × 3 tracks, fees, fit on ${asks.length} clients, ${lines} offered lines at named lenders, senior rows.`);
+/* ---------------------------------------------------------------- F. random households, any report */
+// Not fitted to the report corpus: seeded random households (mortgage tracks, consumer loans, value, income, age) with
+// any mix of the report's signals the tier reads (tiers.ts resolveTierCore), through the same line checks as D, the
+// proof's invariants (automix-verify), and the tier's own rules said again here:
+//   the grade from the flags · a restricted account gets no lender of the book · a bank tier's signals get their
+//   card and a non-bank מחזור beside the bank's · every line at a named lender holds that lender's product.
+const V = verifier(market, forecast);
+{
+  let st = SEED >>> 0;
+  const rnd = () => {
+    st = (st + 0x6d2b79f5) >>> 0;
+    let t = st;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const pick = <T,>(xs: readonly T[]) => xs[Math.floor(rnd() * xs.length)];
+  const chance = (p: number) => rnd() < p;
+  const between = (a: number, b: number) => a + (b - a) * rnd();
+  const logU = (a: number, b: number) => Math.round(Math.exp(between(Math.log(a), Math.log(b))));
+  const BANKS = ['בנק הפועלים בע"מ', 'בנק לאומי לישראל בע"מ', 'בנק מזרחי טפחות בע"מ', 'בנק דיסקונט לישראל בע"מ', 'הבנק הבינלאומי הראשון לישראל בע"מ'];
+  const CONSUMER = ["מקס איט פיננסים", "כרטיסי אשראי לישראל", "ישראכרט", "מימון ישיר", 'בנק לאומי לישראל בע"מ'];
+  let seq = 0;
+  const mortgageRow = (bank: string): ImportedLoan => {
+    const path_id = pick([1, 1, 2, 2, 3, 4, 5]);
+    const linked = path_id === 3 || path_id === 5;
+    return { id: `f${++seq}`, mix_id: "m", group: "mortgage", path_id, amount: logU(40_000, 1_800_000), rate: Math.round(between(linked ? 1 : 2, linked ? 5 : 7.5) * 100) / 100, months: Math.floor(between(36, 360)), amortization_schedule_id: 1, grace_type_id: 1, grace_months: 0, anchor_margin: path_id === 1 || path_id === 4 || path_id === 5 ? Math.round(between(-1, 2) * 100) / 100 : null, source_bank: bank } as unknown as ImportedLoan;
+  };
+  const loanRow = (): ImportedLoan =>
+    ({ id: `f${++seq}`, mix_id: "m", group: "loan", path_id: pick([1, 2, 2]), amount: logU(5_000, 400_000), rate: Math.round(between(4, 16) * 100) / 100, months: Math.floor(between(12, 120)), amortization_schedule_id: 1, grace_type_id: 1, grace_months: 0, anchor_margin: null, source_bank: pick(CONSUMER) }) as unknown as ImportedLoan;
+  // The report's flags as the board's analysis gives them (id, severity, title), any combination.
+  const SOFT = [
+    { id: "checks", title: 'שיקים שחזרו (אכ"מ)' },
+    { id: "debits", title: "הוראות קבע שלא כובדו" },
+    { id: "arrears-history", title: "היסטוריית פיגורים" },
+    { id: "shopping", title: "ריבוי פניות בזמן קצר" },
+  ];
+  const STATUS = ["חשבון מוגבל", "הגבלה מעוכבת", "לקוח בהסדר"];
+  type F = { id: string; severity?: string; title?: string };
+  for (let k = 0; k < FUZZ; k++) {
+    const bank = pick(BANKS);
+    const nm = chance(0.1) ? 0 : 1 + Math.floor(rnd() * 4);
+    const nl = chance(0.25) ? 0 : 1 + Math.floor(rnd() * 5);
+    const master = [...Array.from({ length: nm }, () => mortgageRow(bank)), ...Array.from({ length: nl }, loanRow)];
+    if (!master.length) master.push(loanRow());
+    const flags: F[] = [];
+    for (const f of SOFT) if (chance(0.25)) flags.push({ ...f, severity: f.id !== "shopping" && chance(0.4) ? "high" : "medium" });
+    if (chance(0.15)) flags.push({ id: "client-status", title: pick(STATUS) });
+    if (chance(0.08)) flags.push({ id: pick(["remark-nopay", "remark-enforced"]), title: "הערה בדוח" });
+    if (chance(0.08)) flags.push({ id: "arrears-now" });
+    if (chance(0.06)) flags.push({ id: "execution" });
+    if (chance(0.06)) flags.push({ id: "nonpayment", severity: "critical" });
+    if (chance(0.05)) flags.push({ id: "execution-closed" });
+    if (chance(0.04)) flags.push({ id: "insolvency" });
+    const analysis = { flags, totals: { overdue: 0 }, behaviour: { arrearsMonths: 0 }, legal: { insolvency: [], executionOpen: [], executionDebt: 0 }, mortgage: { collateralValue: 0 }, lines: [] };
+    const mort = master.filter((l) => l.group === "mortgage").reduce((a, l) => a + Number(l.amount), 0);
+    const loans = master.filter((l) => l.group === "loan").reduce((a, l) => a + Number(l.amount), 0);
+    const profile = {
+      ...DEFAULT_PROFILE,
+      income: chance(0.85) ? logU(6_000, 80_000) : null,
+      propertyValue: mort > 0 ? (chance(0.85) ? Math.round((mort + loans) / between(0.25, 0.9) / 10_000) * 10_000 : null) : chance(0.4) ? logU(600_000, 5_000_000) : null,
+      age: chance(0.85) ? Math.floor(between(25, 88)) : null,
+      tier: chance(0.75) ? ("auto" as const) : pick(["bank", "nonbank"] as const),
+      override: chance(0.15),
+      consolidate: chance(0.85),
+    };
+    const input = { master, market, forecast, forecastOn: true, inflation: 2, discountRate: 4.5, analysis, profile } as never as Parameters<typeof buildAutoMix>[0];
+    const at = `F${k}`;
+    if (ONE !== null && k !== ONE) continue;
+    let r: ReturnType<typeof buildAutoMix>;
+    try {
+      r = buildAutoMix(input);
+    } catch (e) {
+      ok(false, `${at}: threw ${(e as Error).message?.slice(0, 160)}`);
+      continue;
+    }
+    if (!r.ok) continue;
+    if (ONE !== null) {
+      console.log(JSON.stringify({ profile, flags, today: r.today.monthly, master: master.map((l) => [l.group, l.path_id, l.amount, l.rate, l.months]) }));
+      for (const p of r.proposals) console.log(p.goal, p.status, "basis", p.basis, "monthly", Math.round(p.metrics.monthly), "fP", p.stress[0] ? Math.round(p.stress[0].totalPaid - p.stress[0].todayTotalPaid) : null, "lender", p.lender?.key, p.structure, "|", p.reasons.length, p.reasons.map((x) => x.slice(0, 60)).join(" / "));
+    }
+    V.verify(at, input as never, r as never);
+    lines += checkLines(at, r, profile as Profile);
+    // The grade, from the flags alone (tiers.ts resolveTierCore), where the advisor left the tier to the report.
+    const has = (id: string) => flags.some((f) => f.id === id);
+    const status = flags.find((f) => f.id === "client-status")?.title ?? "";
+    const restricted = /מוגבל/.test(status);
+    const stayed = !restricted && /מעוכב/.test(status);
+    const high = flags.some((f) => ["checks", "debits", "arrears-history"].includes(f.id) && f.severity === "high");
+    const grade = has("insolvency") ? "D" : has("arrears-now") || has("execution") || restricted || has("remark-nopay") || has("remark-enforced") ? "C" : has("nonpayment") || has("execution-closed") || stayed || high ? "B" : "A";
+    if (r.bankFit) ok(r.bankFit.grade === grade, `${at}: grade ${r.bankFit.grade}, the flags say ${grade} (${flags.map((f) => f.id + (f.severity === "high" ? "!" : "")).join(", ")})`);
+    // A restricted account: no lender of the book writes it.
+    if (restricted) ok(!r.proposals.some((p) => p.status === "ok" && p.lender?.key), `${at}: a restricted account offered at ${r.proposals.find((p) => p.status === "ok" && p.lender?.key)?.lender?.key}`);
+    // A bank tier with signals says them on a card of their own, one sentence the card can hold.
+    const signalled = flags.some((f) => SOFT.some((x) => x.id === f.id)) || stayed || (!!status && !restricted);
+    const bankTier = r.bankFit?.verdict !== "nonbank";
+    if (profile.tier === "auto" && signalled && bankTier && grade !== "C" && grade !== "D") {
+      const card = r.findings.find((f) => f.id === "bank-signals");
+      ok(!!card, `${at}: a bank tier with report signals and no card for them`);
+    }
+    // Every lender line's tranches stay inside the lender's size even where its picks were tried (the alts are
+    // stripped from the result unless asked; a line shown is one of them).
+    ok(r.proposals.every((p) => !p.alts?.length), `${at}: alternatives left on a line`);
+  }
+  for (const f of V.failures) fails.push(`F ${f}`);
+}
+
+console.log(`${n + V.passed()} checks: prices ${NONBANK_LENDERS.tracks.length} products × 3 grades × 3 tracks, fees, fit on ${asks.length} clients, ${lines} offered lines at named lenders, senior rows.`);
 if (fails.length) {
   console.log(`\n${fails.length} FAILED:`);
   for (const f of fails.slice(0, 60)) console.log("  " + f);

@@ -543,8 +543,10 @@ export type Grade = "A" | "B" | "C" | "D";
 export function resolveTier(rows: ImportedLoan[], analysis: Analysis | null | undefined, profile: ClientProfile, opts: TierOptions = {}): TierInfo {
   const t = resolveTierCore(rows, analysis, profile, opts);
   if (t.tier === "nonbank" || !t.signals?.length) return t;
+  // The full reason only: the short one is a finding card's one sentence, and the signals have a card of their own
+  // (index.ts findingsOf, "bank-signals").
   const words = ` בדוח גם ${t.signals.join(", ")}: בנק עלול להקשיח או לסרב, ולכן מוצג גם מחזור אצל מלווה חוץ בנקאי.`;
-  return { ...t, why: `${t.why}${words}`, short: `${t.short}${words}` };
+  return { ...t, why: `${t.why}${words}` };
 }
 
 /** What in the client's condition the tier reads beyond the analysis flags (from condition.ts). */

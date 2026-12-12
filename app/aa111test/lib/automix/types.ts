@@ -338,6 +338,11 @@ export type NewTranche = {
    * the engine gives up for one less track, or a rule needs it.
    */
   keptSmall?: string;
+  /**
+   * On a line of two lenders (index.ts composeLine): the book key (lender-book.ts) of the non-bank lender that lends
+   * this tranche. The bank's part carries none.
+   */
+  lender?: string;
 };
 
 export type Check = {
