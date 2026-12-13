@@ -26,6 +26,12 @@ export type { MixBounds, TrackBound } from "./bounds";
 /* ------------------------------------------------------------------ input */
 
 export type GoalId =
+  /**
+   * גיוס הסכום (/aa111test, ClientProfile.cashOut): the client's mortgage as it is, and the money he asks for raised
+   * the cheapest way a lender would write it: at the bank on the first lien within הוראה 329, behind the mortgage at
+   * a non-bank lender, or at a non-bank lender on the first lien (index.ts buildIn).
+   */
+  | "cashOut"
   /** אופטימיזציית החזר חודשי — the lowest monthly payment a sound mix reaches. */
   | "payment"
   /** קיצור שנים כולל — the monthly budget held, the whole debt finished as early as possible. */
@@ -95,6 +101,14 @@ export type ClientProfile = {
    * second lien behind the mortgage, and the engine solves it there too (index.ts separate).
    */
   freeProperty?: number | null;
+  /**
+   * סכום גיוס נוסף (/aa111test, owner 2026-12-12): money the client asks for on top of what he owes, ₪, for any
+   * purpose. Every line lends it (a debt due now of kind "cash", index.ts prepare): at the bank on the first lien
+   * within הוראה 329's all-purpose limits, at a non-bank lender behind the mortgage (the איחוד lines), or at a
+   * non-bank lender on the first lien where the bank cannot; each line is measured against today plus the cheapest
+   * way a lender would write it.
+   */
+  cashOut?: number | null;
   propertyType: PropertyType;
   /** Age of the YOUNGEST borrower — caps the term at the bank's age limit. */
   age: number | null;
@@ -170,6 +184,8 @@ export type AutoMixInput = {
    * against one yardstick (index.ts buildIn). A build on another master, or the other override, makes its own.
    */
   householdRef?: { master: ImportedLoan[]; override: boolean; ref: unknown };
+  /** Internal: a route for סכום גיוס נוסף (index.ts buildIn): a second lien is screened on the cash alone. */
+  cashRouteAsk?: boolean;
   /**
    * What the מחזור goals may move. "refi" (default): the mortgage only, consumer loans are איחוד's. "all": the
    * mortgage and the loans in one bank deal (the build before the separation; מחזור ואיחוד יחד uses it).
@@ -610,7 +626,7 @@ export type AutoMixResult = {
   dueNow: {
     total: number;
     /** kind "called": a row in the mix in arrears of 90+ days (or in legal hands), which its lender calls in full. */
-    items: { id: string; label: string; balance: number; kind: "past-due" | "outside" | "enforcement" | "called"; rowId: string | null }[];
+    items: { id: string; label: string; balance: number; kind: "past-due" | "outside" | "enforcement" | "called" | "cash"; rowId: string | null }[];
     /** Arrears on kept rows, brought current from the new money. */
     cures: { rowId: string; overdue: number }[];
     /**
@@ -619,6 +635,11 @@ export type AutoMixResult = {
      * board's forecast as the comparison card does (present only when the board runs on the forecast).
      */
     reference: { monthly: number; totalPaid: number; months: number; pv?: number; outlookPaid?: number };
+    /**
+     * No lender of the book writes the client's request for more money (גיוס הסכום unavailable): the reference is the
+     * engine's yardstick only, no offer, and the sheet does not show it as one (Astra review 4).
+     */
+    cashUnwritten?: boolean;
     /** The budget the budget goals were held to. */
     budget: number;
     /** "profile": profile.budget; "reference": the reference's own payment (the default). */

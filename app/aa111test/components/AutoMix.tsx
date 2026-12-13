@@ -315,7 +315,7 @@ function ProdTag({ sect }: { sect: Sect }) {
 }
 
 /** Which mix opens when the engine recommends none: the order its own recommendation walks, the lowest payment last. */
-const OPEN_ORDER: GoalId[] = ["balanced", "savings", "stable", "years", "together", "togetherSavings", "consolidate", "consolidateSavings", "consolidateNonbank", "payment", "togetherPayment", "consolidatePayment", "refiNonbank"];
+const OPEN_ORDER: GoalId[] = ["cashOut", "balanced", "savings", "stable", "years", "together", "togetherSavings", "consolidate", "consolidateSavings", "consolidateNonbank", "payment", "togetherPayment", "consolidatePayment", "refiNonbank"];
 
 /**
  * WHAT THE BARS MEASURE: the mortgage after the move, by track, the base the
@@ -930,12 +930,17 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
   // 02/12/2026: חיסכון מקסימלי saved ₪111,479 here and ₪223,590 on the card
   // once applied). One board, one figure under one name.
   const due = result?.dueNow ?? null;
+  /** The only thing "due" is the client's own request for more money (סכום גיוס נוסף), not a debt called in. */
+  const cashOnly = !!due && due.items.length > 0 && due.items.every((x) => x.kind === "cash") && due.cures.length === 0;
+  /** The part of the due total that is the client's request for more money (shown apart from debt called in). */
+  const cashAsk = due ? due.items.filter((x) => x.kind === "cash").reduce((t, x) => t + x.balance, 0) : 0;
   const onForecast = (m: MixMetrics) => (forecastOn && m.outlook ? m.outlook : null);
   const costOf = (m: MixMetrics) => onForecast(m)?.totalCost ?? m.totalCost;
   const paidOf = (m: MixMetrics) => onForecast(m)?.totalPaid ?? m.totalPaid;
-  const refPaid = due ? (forecastOn && due.reference.outlookPaid != null ? due.reference.outlookPaid : due.reference.totalPaid) : 0;
+  // (No lender writes the request: the engine's yardstick is no offer, so the lines are read against today.)
+  const refPaid = due && !due.cashUnwritten ? (forecastOn && due.reference.outlookPaid != null ? due.reference.outlookPaid : due.reference.totalPaid) : 0;
   const reference = useMemo(() => {
-    if (!due) return null;
+    if (!due || due.cashUnwritten) return null;
     const p = usable[0];
     return {
       monthly: due.reference.monthly,
@@ -1377,6 +1382,7 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
               />
               <NumField label="הכנסה נטו" unit="₪" width={100} value={profile.income} onChange={(v) => set("income", v)} />
               <NumField label="שווי הנכס" unit="₪" width={120} value={profile.propertyValue} onChange={(v) => set("propertyValue", v)} />
+              <NumField label="סכום גיוס נוסף" unit="₪" width={112} value={profile.cashOut ?? null} onChange={(v) => set("cashOut", v)} />
               {hasLoans && (
                 <NumField label="נכס נוסף ללא משכנתא" unit="₪" width={120} value={profile.freeProperty ?? null} onChange={(v) => set("freeProperty", v)} />
               )}
@@ -1576,12 +1582,33 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
                     </span>
                   </div>
                 )}
-                {due && reference && (
-                  <div className="mx-grid mx-today mx-ref" title="התמהיל של היום ועוד ההלוואה בהחזר הנמוך ביותר שמסלקת את החוב שעומד לפירעון. מולו נמדדת כל מטרה.">
+                {due && reference && !due.cashUnwritten && (
+                  <div
+                    className="mx-grid mx-today mx-ref"
+                    title={
+                      cashOnly
+                        ? "התמהיל של היום ועוד הסכום הנוסף, בדרך הזולה ביותר שמלווה ייתן אותו. מולו נמדדת כל מטרה."
+                        : "התמהיל של היום ועוד ההלוואה בהחזר הנמוך ביותר שמסלקת את החוב שעומד לפירעון. מולו נמדדת כל מטרה."
+                    }
+                  >
                     <span />
                     <span className="mx-goal-name">
                       <b>
-                        היום, אחרי סילוק <Nis v={due.total} /> שעומדים לפירעון מיידי
+                        {cashOnly ? (
+                          <>
+                            היום, ועוד גיוס של <Nis v={due.total} />
+                          </>
+                        ) : (
+                          <>
+                            היום, אחרי סילוק <Nis v={due.total - cashAsk} /> שעומדים לפירעון מיידי
+                            {cashAsk > 0 && (
+                              <>
+                                {" "}
+                                ועוד גיוס של <Nis v={cashAsk} />
+                              </>
+                            )}
+                          </>
+                        )}
                       </b>
                     </span>
                     <span className="mx-cell">
@@ -2013,7 +2040,11 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
                                       ) : (
                                         l.label
                                       )}
-                                      {l.members.some((x) => x.due) && <span className="mx-tag" data-tone="neg">לפירעון מיידי</span>}
+                                      {l.members.some((x) => x.id === "cash-out") ? (
+                                        <span className="mx-tag">גיוס נוסף</span>
+                                      ) : (
+                                        l.members.some((x) => x.due) && <span className="mx-tag" data-tone="neg">לפירעון מיידי</span>
+                                      )}
                                     </td>
                                     <td>
                                       <Nis v={l.balance} />

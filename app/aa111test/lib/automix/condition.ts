@@ -28,7 +28,8 @@ export type DueDebt = {
   id: string;
   label: string;
   balance: number;
-  kind: "past-due" | "outside" | "enforcement";
+  /** "cash": the client's request for more money (ClientProfile.cashOut), lent as any-purpose money in every line. */
+  kind: "past-due" | "outside" | "enforcement" | "cash";
   /** The master row it is, when it is one. */
   rowId: string | null;
   /** The analysis line it is, when it is one. */

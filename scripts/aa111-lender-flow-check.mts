@@ -107,6 +107,15 @@ type Profile = { age: number | null; propertyValue: number | null } & Record<str
 function checkLines(at: string, r: Extract<ReturnType<typeof buildAutoMix>, { ok: true }>, profile: Profile): number {
   const prime = market.boi.prime;
   let count = 0;
+  // MONEY IS CONSERVED on every offered line, independent of how its moves are labelled (Astra review 3: a debt lent
+  // twice hid behind moves de-duplicated by id): what it lends = what it repays + the fees and costs it finances.
+  for (const p of r.proposals) {
+    if (p.status !== "ok") continue;
+    const lent = p.tranches.reduce((a, t) => a + t.amount, 0);
+    const moved = p.moves.filter((m) => m.action !== "keep").reduce((a, m) => a + m.balance, 0);
+    const gap = lent - moved - p.costs.prepaymentFees - p.costs.setup;
+    ok(Math.abs(gap) <= 2, `${at} ${p.goal}: lends ₪${Math.round(lent)} for ₪${Math.round(moved)} moved and ₪${Math.round(p.costs.prepaymentFees + p.costs.setup)} costs (gap ₪${Math.round(gap)})`);
+  }
   for (const p of r.proposals) {
     if (p.status !== "ok" || !p.lender?.key || p.structure === "bank") continue;
     const prod = BOOK.find((x) => x.key === p.lender!.key);
@@ -287,6 +296,102 @@ const V = verifier(market, forecast);
     ok(r.proposals.every((p) => !p.alts?.length), `${at}: alternatives left on a line`);
   }
   for (const f of V.failures) fails.push(`F ${f}`);
+}
+
+/* ---------------------------------------------------------------- G. סכום גיוס נוסף */
+// The client's request for more money (ClientProfile.cashOut), on report households and random ones: every offered
+// line lends it; גיוס הסכום is the household's reference (the cheapest way a lender writes it, the mortgage kept) and
+// says where; every line at a named lender holds that lender's product; the proof's invariants hold.
+{
+  let st = (SEED * 7 + 3) >>> 0;
+  const rnd = () => {
+    st = (st + 0x6d2b79f5) >>> 0;
+    let t = st;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const cases = QUICK ? ["r01"] : ["r01", "r04", "r06", "r03"];
+  const N = QUICK ? 2 : 8;
+  const runs: { at: string; master: ImportedLoan[]; analysis: unknown }[] = [];
+  const unavailable: string[] = [];
+  const withFlags = (a: unknown, flags: { id: string; severity?: string; title?: string }[]) => {
+    const x = (a ?? { flags: [], totals: { overdue: 0 }, behaviour: { arrearsMonths: 0 }, legal: { insolvency: [], executionOpen: [], executionDebt: 0 }, mortgage: { collateralValue: 0 }, lines: [] }) as { flags: unknown[] };
+    return { ...x, flags: [...(x.flags ?? []), ...flags] };
+  };
+  for (const id of cases) {
+    const s = FIXTURE_SETS.find((x) => x.id === id)!;
+    const h = await household(s.id, s.files);
+    runs.push({ at: `G ${id}`, master: h.master, analysis: h.analysis });
+    runs.push({ at: `G ${id} mortgage-only`, master: h.master.filter((l) => l.group === "mortgage"), analysis: h.analysis });
+    if (!QUICK) {
+      // The report's own warnings: a restricted account (no lender of the book), and returned debits (grade B, the bank kept).
+      runs.push({ at: `G ${id} restricted`, master: h.master, analysis: withFlags(h.analysis, [{ id: "client-status", title: "חשבון מוגבל" }]) });
+      runs.push({ at: `G ${id} debits`, master: h.master, analysis: withFlags(h.analysis, [{ id: "debits", severity: "high", title: "הוראות קבע שלא כובדו" }]) });
+    }
+  }
+  for (const r of runs)
+    for (let k = 0; k < N / 4 + 1; k++) {
+      const mort = r.master.filter((l) => l.group === "mortgage" && !l.is_guarantor).reduce((a, l) => a + Number(l.amount || 0), 0);
+      const cash = Math.round((100_000 + rnd() * 900_000) / 1000) * 1000;
+      const value = Math.round(((mort + cash) / (0.35 + rnd() * 0.55)) / 10_000) * 10_000;
+      const profile = { ...DEFAULT_PROFILE, cashOut: cash, propertyValue: value, age: Math.floor(28 + rnd() * 45), income: Math.round((15_000 + rnd() * 50_000) / 100) * 100 };
+      const input = { master: r.master, market, forecast, forecastOn: true, inflation: 2, discountRate: 4.5, analysis: r.analysis, profile } as never as Parameters<typeof buildAutoMix>[0];
+      const at = `${r.at} #${k} (₪${cash.toLocaleString("en-US")} on ₪${value.toLocaleString("en-US")}, age ${profile.age}, income ₪${profile.income})`;
+      let res: ReturnType<typeof buildAutoMix>;
+      try {
+        res = buildAutoMix(input);
+      } catch (e) {
+        ok(false, `${at}: threw ${(e as Error).message?.slice(0, 160)}`);
+        continue;
+      }
+      if (!res.ok) continue;
+      V.verify(at, input as never, res as never);
+      lines += checkLines(at, res, profile as Profile);
+      ok(!!res.dueNow && res.dueNow.items.some((x) => x.kind === "cash" && x.balance === cash), `${at}: the request is not in dueNow`);
+      for (const p of res.proposals)
+        if (p.status === "ok") ok(p.moves.some((m) => m.id === "cash-out" && m.action !== "keep"), `${at} ${p.goal}: an offered line that does not lend the ₪${cash}`);
+      const line = res.proposals.find((p) => p.goal === "cashOut");
+      ok(!!line, `${at}: no גיוס הסכום line`);
+      if (line && line.status === "ok" && res.dueNow) {
+        // An offer: it is the household's reference, says where, and keeps the mortgage unless it is a first lien.
+        ok(Math.abs(line.metrics.monthly - res.dueNow.reference.monthly) <= 1, `${at}: גיוס הסכום ₪${Math.round(line.metrics.monthly)} vs the reference ₪${Math.round(res.dueNow.reference.monthly)}`);
+        ok(line.moves.filter((m) => m.group === "mortgage").every((m) => m.action === "keep") || line.structure === "firstLien", `${at}: גיוס הסכום moves the mortgage on a ${line.structure}`);
+        ok(/הדרך הזולה ביותר לגייס את הסכום/.test(line.reasons.join(" ")), `${at}: גיוס הסכום does not say where`);
+      } else if (line) {
+        // Not offered: it says why, and no other line raises the money either (the request is in every offered line).
+        ok(!!line.note && /לא ייתן|מוגבל|גבול|מעל|יחס|גיל/.test(line.note), `${at}: גיוס הסכום ${line.status} without a reason: ${line.note ?? "(none)"}`);
+        unavailable.push(`${at}: ${(line.note ?? "").slice(0, 160)}`);
+      }
+    }
+  // A split that wins, held fixed (Astra review 4: the suite never produced one): r01's mortgage alone, ₪600,000 on
+  // ₪3.2M at 50 and ₪40,000: the bank to its all-purpose cap, a second lien the rest, money conserved on its rows.
+  {
+    const s0 = FIXTURE_SETS.find((x) => x.id === "r01")!;
+    const h0 = await household(s0.id, s0.files);
+    const master = h0.master.filter((l) => l.group === "mortgage");
+    const profile = { ...DEFAULT_PROFILE, cashOut: 600_000, propertyValue: 3_200_000, age: 50, income: 40_000 };
+    const input0 = { master, market, forecast, forecastOn: true, inflation: 2, discountRate: 4.5, analysis: h0.analysis, profile } as never as Parameters<typeof buildAutoMix>[0];
+    const res = buildAutoMix(input0);
+    const at = "G split r01 mortgage-only ₪600,000 on ₪3,200,000";
+    if (res.ok) {
+      V.verify(at, input0 as never, res as never);
+      lines += checkLines(at, res, profile as Profile);
+      const line = res.proposals.find((p) => p.goal === "cashOut");
+      ok(!!line && line.status === "ok" && !!line.twoLenders, `${at}: no winning split (${line?.status} ${line?.structure})`);
+      if (line) {
+        const bankPart = line.tranches.filter((t) => !t.lender).reduce((a, t) => a + t.amount, 0);
+        const nbPart = line.tranches.filter((t) => t.lender).reduce((a, t) => a + t.amount, 0);
+        ok(bankPart > 0 && nbPart > 0, `${at}: parts ₪${bankPart} bank / ₪${nbPart} non-bank`);
+        const cashMove = line.moves.find((m) => m.id === "cash-out");
+        ok(!!cashMove && Math.abs(cashMove.balance - 600_000) <= 1, `${at}: the request moves ₪${cashMove?.balance}`);
+        ok(!!res.dueNow && Math.abs(line.metrics.monthly - res.dueNow.reference.monthly) <= 1, `${at}: line ₪${Math.round(line.metrics.monthly)} vs reference ₪${Math.round(res.dueNow?.reference.monthly ?? 0)}`);
+      }
+    } else ok(false, `${at}: no build`);
+  }
+  for (const f of V.failures) if (!fails.includes(`F ${f}`)) fails.push(`G ${f}`);
+  console.log(`G: ${unavailable.length} requests no lender writes:`);
+  for (const u of unavailable) console.log("   " + u);
 }
 
 console.log(`${n + V.passed()} checks: prices ${NONBANK_LENDERS.tracks.length} products × 3 grades × 3 tracks, fees, fit on ${asks.length} clients, ${lines} offered lines at named lenders, senior rows.`);

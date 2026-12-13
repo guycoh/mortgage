@@ -506,7 +506,9 @@ export function verifier(market: MarketSnapshot, forecast: Forecast | null) {
           payment: relief > -0.5 && (ref ? true : d.monthly < 0),
           consolidate: relief > -0.5 && (ref ? true : d.monthly < 0),
           // The איחוד lines (2026-12-10): the lowest payment worth its price, and a saving at no higher a payment.
-          consolidatePayment: relief > 0.5 && (fP <= relief * RELIEF_PRICE_MAX + neutral || !!input.profile.override),
+          // (/aa111test: with a request for more money, the lowest-payment raise is the request itself, no worse than its
+          // cheapest way: the reference.)
+          consolidatePayment: (r.dueNow?.items ?? []).some((x) => (x.kind as string) === "cash") ? relief > -0.5 : relief > 0.5 && (fP <= relief * RELIEF_PRICE_MAX + neutral || !!input.profile.override),
           consolidateSavings: fP < 0 && tP <= neutral,
           consolidateNonbank: relief > -0.5 && (ref ? true : d.monthly < 0),
           // מחזור ואיחוד יחד: relief, or a saving at no higher a payment.
@@ -774,7 +776,7 @@ export function verifier(market: MarketSnapshot, forecast: Forecast | null) {
     const o = !!input.profile.override;
     for (const b of r.blocks) check(b.overridden === (o && !b.law), `${name}: block ${b.id} overridden=${b.overridden} with override ${o}, law ${b.law}`);
     const lifted = r.blocks.filter((b) => b.overridden);
-    if (!o) check(!r.dueNow, `${name}: dueNow without the override`);
+    if (!o) check(!r.dueNow || r.dueNow.items.every((x) => (x.kind as string) === "cash"), `${name}: dueNow without the override`);
     if (!r.ok) return;
     for (const p of r.proposals) {
       if (p.status === "unavailable" && !o) continue;
