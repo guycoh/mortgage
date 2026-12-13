@@ -314,7 +314,7 @@ const TAGLINE: Record<GoalId, string> = {
 };
 /** The product each goal is (Proposal.section). */
 const SECTION: Record<GoalId, NonNullable<Proposal["section"]>> = {
-  cashOut: "refi",
+  cashOut: "cash",
   payment: "refi",
   years: "refi",
   savings: "refi",
@@ -840,6 +840,9 @@ type CashRoute = {
   v: Variant;
   /** Validated as an offer (proposalOf ok): the routes the line may name. */
   valid?: Proposal;
+  /** The route's own solve and spec (its reference), reused for its line. */
+  plan?: Plan;
+  spec?: Spec;
   ctx: Ctx;
   ref: Ctx["ref"] | null;
   gap: string | null;
@@ -871,7 +874,7 @@ function cashLineOf(best: CashRoute, routes: CashRoute[], p: Proposal): Proposal
   const bankNo = others.find((x) => x.ctx.pricing.tier.tier !== "nonbank" && x.gap);
   const lead = `הדרך הזולה ביותר לגייס את הסכום, ${where}, ${nis(p.metrics.monthly)} בחודש.${said.length ? ` ובדרכים האחרות: ${said.join("; ")}.` : ""}${bankNo ? ` בבנק לא ניתן: ${bankNo.gap!.replace(/^החוב שעומד לפירעון/, "הסכום הנוסף")}` : ""}`;
   const first = best.ctx.pricing.tier.tier === "nonbank" && best.v === "firstLien";
-  return { ...p, goal: "cashOut", basis: "payment", label: LABEL.cashOut, tagline: first ? `${where}. הסכום והמשכנתא אצל מלווה אחד, בדרך הזולה ביותר שמלווה ייתן` : `${where}. ${TAGLINE.cashOut}`, section: "refi", sameAs: undefined, structure: best.ctx.pricing.tier.tier !== "nonbank" ? "bank" : best.v === "secondLien" ? "secondLien" : "firstLien", checks: p.checks.filter((c) => !c.label.startsWith("החזר חודשי במסגרת")), reasons: cashReasons(best.ctx, p, lead) };
+  return { ...p, goal: "cashOut", basis: "payment", label: LABEL.cashOut, tagline: first ? `${where}. הסכום והמשכנתא אצל מלווה אחד, בדרך הזולה ביותר שמלווה ייתן` : `${where}. ${TAGLINE.cashOut}`, section: "cash", sameAs: undefined, structure: best.ctx.pricing.tier.tier !== "nonbank" ? "bank" : best.v === "secondLien" ? "secondLien" : "firstLien", checks: p.checks.filter((c) => !c.label.startsWith("החזר חודשי במסגרת")), reasons: cashReasons(best.ctx, p, lead) };
 }
 
 /** גיוס הסכום split: the bank up to its all-purpose cap, the rest at a non-bank lender behind it, as one line. */
@@ -897,7 +900,7 @@ function cashSplitOf(ctx: Ctx, route: CashRoute, routes: CashRoute[]): Proposal 
     basis: "payment",
     label: LABEL.cashOut,
     tagline: `בבנק עד גבול הכללים, והיתרה אצל ${lender} בשעבוד שני. ${TAGLINE.cashOut}`,
-    section: "refi",
+    section: "cash",
     sameAs: undefined,
     twoLenders: true,
     structure: "secondLien",
@@ -936,7 +939,7 @@ function cashNoneOf(ctx: Ctx, routes: CashRoute[]): Proposal {
     ? `חשבון מוגבל: אף מלווה בספר לא ייתן ${nis(cash)} נוספים לפני שההגבלה מוסרת.`
     : `אף מלווה בספר לא ייתן ${nis(cash)} נוספים לצד המשכנתא כפי שהיא${why.length ? `. ${why.join(" ")}` : "."} מחזור של המשכנתא שכולל את הסכום מופיע בשורות שלמטה, כשיש כזה.`;
   const p = proposalOf(ctx, "cashOut", { plan: { ok: false, status: "x", refinance: [], amounts: {}, objective: NaN, setupHousing: 0, setupAp: 0 } });
-  return { ...p, goal: "cashOut", status: "unavailable", note, label: LABEL.cashOut, tagline: TAGLINE.cashOut, section: "refi" };
+  return { ...p, goal: "cashOut", status: "unavailable", note, label: LABEL.cashOut, tagline: TAGLINE.cashOut, section: "cash" };
 }
 
 /**
@@ -6574,6 +6577,16 @@ function lenderAskOf(input: AutoMixInput, debts: Debt[], variant: Variant, tier:
     const amount = cash + setup;
     return { ...ask0, amount, ltv: ask0.value ? (mortgage + amount) / ask0.value : null, costRoom: amount > 0 ? REFI_COST_MAX - setup / amount : null };
   }
+  // A home with no mortgage: the route is a first lien for the cash alone (the consumer loans stay where they are, as
+  // in its solve), screened on that money and its opening costs (Astra speed review 2, P2: screened on the loans too, a
+  // product capped below them was dropped before a solve it would pass).
+  if (input.cashRouteAsk && variant === "firstLien" && !debts.some((d) => d.group === "mortgage" && d.balance > 0)) {
+    const cash = sum(debts.filter((d) => d.due?.kind === "cash").map((d) => d.balance));
+    const ask0 = lenderAskOfPlain(input, debts, variant, tier, newMoney, override);
+    const setup = SETUP_HOUSING - SETUP.file;
+    const amount = cash + setup;
+    return { ...ask0, amount, ltv: ask0.value ? amount / ask0.value : null, costRoom: amount > 0 ? REFI_COST_MAX - setup / amount : null };
+  }
   const onHome = sum(debts.filter((d) => d.group === "mortgage" || loansMove).map((d) => d.balance)) + cashIn;
   const amount = variant === "secondLien" ? sum(debts.filter((d) => d.group !== "mortgage" && !d.lock).map((d) => d.balance)) : loansMove ? newMoney : sum(debts.filter((d) => d.group === "mortgage" && !d.lock).map((d) => d.balance)) + cashIn;
   const ageNow = profile.age && profile.age > 0 ? profile.age : null;
@@ -6735,7 +6748,9 @@ function prepare(
   const ageNow = profile.age && profile.age > 0 ? profile.age : null;
   if (tier.tier === "nonbank" && (variant === "secondLien" || variant === "firstLien")) {
     const ask = lenderAskOf(input, debts, variant, tier, newMoney, override);
-    const choices = lenderChoices(ask);
+    // (forceLender: a test's brute force puts one product of the book in, if it fits; never set by the app.)
+    const forced = input.forceLender ? lenderFit(ask).find((x) => x.ok && x.product.key === input.forceLender)?.product ?? null : undefined;
+    const choices = forced !== undefined ? (forced ? [forced] : []) : lenderChoices(ask);
     lenders = choices.length;
     // pick -1: the ladder, no lender of the book (buildAutoMix's reference).
     lender = pick < 0 ? null : choices[Math.min(pick, choices.length - 1)] ?? null;
@@ -6939,7 +6954,9 @@ export function buildAutoMix(input: AutoMixInput): AutoMixResult {
   }
 }
 
-function buildIn(input: AutoMixInput): AutoMixResult {
+function buildIn(input0: AutoMixInput): AutoMixResult {
+  // (The provisional result goes to this build's caller only: taken off the input, it reaches no nested build.)
+  const { onPartial, ...input } = input0;
   const t0 = now();
   const skipped: AutoMixResult["skipped"] = [];
   const f = input.forecast;
@@ -7011,30 +7028,34 @@ function buildIn(input: AutoMixInput): AutoMixResult {
     const pool = prepared.filter(({ p }) => p.ctx.pricing.tier.tier !== "nonbank").map(({ v, p }) => ({ v, ctx: p.ctx }));
     // (No mortgage on the home: the request is a first lien at a non-bank lender, nothing to stand behind. Astra 6.)
     const mortgaged = prepared[0].p.ctx.debts.some((d) => d.group === "mortgage" && d.balance > 0);
+    // Every product of the book that writes this lien, not the four picks a mix is solved at (Astra speed review, B1:
+    // a fifth lender can be the cheapest; a route is a prepare and one small solve, ~50 ms).
     if (profile.tier !== "bank" && tier.grade !== "D") {
       const nb = { ...input, cashRouteAsk: true, profile: { ...profile, tier: "nonbank" as const } };
-      for (const v of (mortgaged ? ["secondLien"] : ["firstLien"]) as Variant[])
-        for (let pick = 0; pick < MAX_PICKS; pick++) {
-          const p = prepare(nb, f, [], v, pick);
-          if ("fail" in p || !p.ctx.lender) break;
-          if (pick > 0 && p.ctx.lenders <= pick) break;
-          pool.push({ v, ctx: p.ctx });
-        }
+      const v: Variant = mortgaged ? "secondLien" : "firstLien";
+      for (const prod of NONBANK_LENDERS.tracks.filter((x) => x.lien === (mortgaged ? "second" : "first"))) {
+        const p = prepare({ ...nb, forceLender: prod.key }, f, [], v, 0);
+        if ("fail" in p || !p.ctx.lender) continue;
+        pool.push({ v, ctx: p.ctx });
+      }
     }
+    // (The route's reference solve IS its plan: kept, not solved again. Astra speed review, A5.)
     for (const { v, ctx: c } of pool) {
       const gap = equityGap(c);
-      const r = gap ? null : referenceOf(c, true);
-      routes.push({ v, ctx: c, ref: r, gap });
+      const spec = gap ? null : refSpec(c, true);
+      const plan = spec ? solveTermsRaw(c.debts, c.cols, spec, []) : null;
+      const r = plan?.ok ? refFrom(c, plan, c.today, agoraUp) : null;
+      routes.push({ v, ctx: c, ref: r, gap, ...(plan?.ok && spec ? { plan, spec } : {}) });
     }
     // The cheapest route that stands as an offer (its own checks: age at the end, PTI, LTV on its rows), not only as a
     // solve (Astra review 3, P1: a 77-year-old's bank route solved and then failed its age check).
     // (Every route is validated, so the line names only offers that stand; the advisor's bounds shape the mixes, not
     // the request's own routes, as they never shape the reference: Astra review 4, P1.)
-    for (const x of routes.filter((r) => r.ref).sort((a, b) => a.ref!.monthly - b.ref!.monthly)) {
+    for (const x of routes.filter((r) => r.ref)) {
       x.ctx = { ...x.ctx, base: { ...x.ctx.base, bounds: null } };
       applyReference(x.ctx, x.ref!);
-      const spec = refSpec(x.ctx, true);
-      const raw = solveTermsRaw(x.ctx.debts, x.ctx.cols, spec, []);
+      const spec = x.spec ?? refSpec(x.ctx, true);
+      const raw = x.plan ?? solveTermsRaw(x.ctx.debts, x.ctx.cols, spec, []);
       if (!raw.ok) {
         x.refused = "אין דרך לכתוב את הסכום בכללי המלווה";
         continue;
@@ -7052,10 +7073,14 @@ function buildIn(input: AutoMixInput): AutoMixResult {
         continue;
       }
       x.valid = p;
-      if (!shared) {
-        shared = x.ref;
-        x.line = p;
-      }
+    }
+    // The cheapest route as it stands, after its small tracks and its own checks (Astra speed review, B3: ranked on the
+    // first solve, a route that lost ₪5 to a dropped track still won).
+    const won = routes.filter((r) => r.valid).sort((a, b) => a.valid!.metrics.monthly - b.valid!.metrics.monthly)[0];
+    if (won) {
+      shared = won.ref;
+      applyReference(won.ctx, won.ref!);
+      won.line = won.valid;
     }
     // THE SPLIT (Astra review 3, P2): where the bank's all-purpose cap stops it short of the whole request, the bank
     // lends up to its cap on the first lien and a non-bank lender the rest behind it. Bank all-purpose money is far
@@ -7067,22 +7092,34 @@ function buildIn(input: AutoMixInput): AutoMixResult {
     const Hmax = room !== null ? Math.floor((room - 2000) / 1_000) * 1_000 : 0;
     // (Only a request alone: with arrears or other debt due now, each part would clear them again. Astra review 4, P0.)
     const otherDue = prepared[0].p.ctx.debts.some((d) => (d.due && d.due.kind !== "cash") || d.called || (d.cure ?? 0) > 0);
-    // Two bank shares: up to its cap, and the share that leaves the remainder at the common second-lien minimum
-    // (₪200,000), where a remainder just under it would find no lender (Astra review 6, P2).
-    const shares = Array.from(new Set([Hmax, Math.floor((ask - 200_000) / 1_000) * 1_000])).filter((h) => h >= BANK_AP_MIN && h <= Hmax && ask - h >= MIN_TRANCHE);
+    // Bank shares: its cap (at the lenders a second lien would pick), and for each second-lien lender whose minimum
+    // the cap's remainder misses, the share that leaves exactly that minimum with its opening costs, at that lender
+    // alone (Astra speed review, B2: a remainder just under a lender's minimum found no lender there).
+    const lift = SETUP_AP_ALONE - SETUP.file + SECOND_LIEN_CONSENT;
+    const sized = new Map<number, string[]>();
+    for (const x of NONBANK_LENDERS.tracks)
+      if (x.lien === "second" && x.minAmount && x.minAmount > ask - Hmax) {
+        const h = Math.floor((ask - (x.minAmount - lift)) / 1_000) * 1_000;
+        sized.set(h, [...(sized.get(h) ?? []), x.key]);
+      }
+    const shares: { H: number; only: string[] | null }[] = [{ H: Hmax, only: null }, ...Array.from(sized, ([H, only]) => ({ H, only }))]
+      .filter((x) => x.H >= BANK_AP_MIN && x.H <= Hmax && ask - x.H >= MIN_TRANCHE && (x.only === null || x.H < Hmax))
+      .sort((a, b) => b.H - a.H);
     let bestSplit: { bank: Proposal; nb: { ctx: Ctx; p: Proposal; ref: Ctx["ref"] }; bankRows: ImportedLoan[]; H: number } | null = null;
     if (bankR && !otherDue && profile.tier === "auto" && tier.grade !== "D")
-      for (const H of shares) {
+      for (const { H, only } of shares) {
         const pb = prepare({ ...input, profile: { ...profile, cashOut: H } }, f, [], "bank");
         if ("fail" in pb) continue;
         pb.ctx.base = { ...pb.ctx.base, bounds: null };
         if (equityGap(pb.ctx)) continue;
-        const refB = referenceOf(pb.ctx, true);
-        if (!refB) continue;
-        applyReference(pb.ctx, refB);
+        // (Its reference solve is its plan, and its reference is read again after the small tracks go, as each single
+        // route's is: Astra speed review 2, P2, a ₪4 rise left the bank leg over its own budget.)
         const specB = refSpec(pb.ctx, true);
         const planB = solveTermsRaw(pb.ctx.debts, pb.ctx.cols, specB, []);
-        const csB = planB.ok ? cashSlivers(pb.ctx, specB, planB) : null;
+        if (!planB.ok) continue;
+        applyReference(pb.ctx, refFrom(pb.ctx, planB, pb.ctx.today, agoraUp));
+        const csB = cashSlivers(pb.ctx, specB, planB);
+        applyReference(pb.ctx, refFrom(pb.ctx, csB.plan, pb.ctx.today, agoraUp));
         const bankP = csB ? withCashSlivers(proposalOf(pb.ctx, "cashOut", { plan: csB.plan, spec: specB, cols: pb.ctx.cols, ctx: pb.ctx }), csB.why) : null;
         if (!bankP || bankP.status !== "ok") continue;
         const bankRows = bankP.rows.filter((r) => r.source_type === AUTOMIX_SOURCE);
@@ -7090,10 +7127,14 @@ function buildIn(input: AutoMixInput): AutoMixResult {
         // its new-money checks are on its own part only).
         const held = bankRows.map((r) => ({ ...r, group: "mortgage" as const, source_type: "held", [PART]: "bank" as const }) as ImportedLoan);
         const nbIn = { ...input, cashRouteAsk: true, master: [...input.master, ...held], profile: { ...profile, tier: "nonbank" as const, cashOut: ask - H } };
-        for (let pick = 0; pick < MAX_PICKS; pick++) {
-          const pn = prepare(nbIn, f, [], "secondLien", pick);
-          if ("fail" in pn || !pn.ctx.lender) break;
-          if (pick > 0 && pn.ctx.lenders <= pick) break;
+        const tries: [AutoMixInput, number][] = only ? only.map((k) => [{ ...nbIn, forceLender: k }, 0]) : Array.from({ length: MAX_PICKS }, (_, i) => [nbIn, i]);
+        for (const [inN, pick] of tries) {
+          const pn = prepare(inN, f, [], "secondLien", pick);
+          if ("fail" in pn || !pn.ctx.lender) {
+            if (only) continue;
+            break;
+          }
+          if (!only && pick > 0 && pn.ctx.lenders <= pick) break;
           pn.ctx.base = { ...pn.ctx.base, bounds: null };
           if (equityGap(pn.ctx)) continue;
           const specN = refSpec(pn.ctx, true);
@@ -7350,20 +7391,6 @@ function buildIn(input: AutoMixInput): AutoMixResult {
   if (lead) for (const p of proposals) p.caveats.unshift(lead);
   for (const p of proposals) p.section = SECTION[p.goal];
   if (bounds) boundedLines(ctx, bounds, proposals, fellBack);
-  if (!input.goals && input.scope !== "all" && !bounds) separate(inputH, ctx, proposals);
-  // WHO LENDS (/aa111test, owner 2026-12-12: "whether he will be accepted on בנקאי or it should be offered on חוץ
-  // בנקאי"): a מחזור goal the bank refuses is solved at the lenders of the book that take this client.
-  const fallback = !input.goals && input.scope !== "all" && !bounds ? nonbankFallback(inputH, ctx, proposals) : [];
-  if (!input.goals && input.scope !== "all" && !bounds) refiNonbankOf(inputH, ctx, proposals, fallback);
-  if (cashLine) proposals.unshift(cashLine);
-  const recommended = recommendationOf(ctx, proposals);
-  const mostSaving = mostSavingOf(ctx, proposals, recommended);
-  // (What opens a saving, and the reverse mortgage, answer the build without bounds; a bounded build is compared with it.)
-  const unlock = bounds ? null : unlockOf(input, ctx, proposals);
-  const reverse = bounds ? null : reverseOf(input, ctx, proposals);
-  const bankFit = input.goals ? null : bankFitOf(input, ctx, proposals, fallback);
-  const senior = input.goals ? null : seniorOf(input, ctx);
-
   const rate = (t: TrackKey, y: number) => round2(pricing.rate(t, Math.min(y, maxYears), "housing").rate);
   const asOf = input.market.levelPeriod;
   const sgn = (x: number) => `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x).toFixed(2)}`;
@@ -7386,6 +7413,58 @@ function buildIn(input: AutoMixInput): AutoMixResult {
   if (named.length)
     notes.unshift(`מלווים חוץ־בנקאיים מספר גופי המימון (${NONBANK_LENDERS.asOf}) שתומחרו: ${named.join(", ")}. בכל יעד נבחר המלווה שעושה טוב יותר; מחירו הוא המחיר שפרסם לכל מסלול ועוד הפער למחיר מקובל (טבלת המשרד ${SOURCES.office.step.fixed.toFixed(1)} נק׳, השוואת הגופים ${SOURCES.nonbank.step.fixed.toFixed(1)} נק׳ בריבית קבועה ו-${SOURCES.nonbank.step.prime.toFixed(1)} בפריים; הערכה).`);
   if ((input.market.version ?? 1) < 2) notes.unshift("נתוני השוק שהתקבלו בנויים בגרסה הישנה (פער של כ-0.1 נק׳ בפריים). יש לרענן את נתוני השוק.");
+  const pricingOut = {
+    asOf,
+    bank: ctx.priceBank,
+    sameBank: !!ctx.base.sameBank,
+    tier: tier.tier,
+    tierWhy: tier.why,
+    rows: tier.tracks.map((t) => ({ track: t, label: TRACK_SHORT[t], rate10: rate(t, 10), rate20: rate(t, 20), rate30: rate(t, 30) })),
+    notes,
+  };
+  const dueOut = () => (dueNowOf(ctx) && cashAsked && !routes.some((x) => x.line || x.split) ? { ...dueNowOf(ctx)!, cashUnwritten: true } : dueNowOf(ctx));
+  // THE MAIN LINES FIRST (Astra speed review, A1): the מחזור lines (and גיוס הסכום) are posted as they stand, before
+  // the איחוד section, the non-bank lines and the senior block (most of a large file's time); the final result
+  // follows and replaces them. Provisional: fallback may replace a line, and the איחוד lines may take the
+  // recommendation, so none is named until the whole build has weighed them all. Nothing offered yet: no
+  // provisional (a non-bank line may still come, and "nothing" must not flash first).
+  // (Only the מחזור lines and גיוס הסכום: separate() replaces the bank's own איחוד lines. Astra speed review 2, P2.)
+  const firstLines = (cashLine ? [cashLine, ...proposals] : [...proposals]).filter((p) => p.section === "refi" || p.section === "cash");
+  if (onPartial && !input.goals && input.scope !== "all" && !bounds && firstLines.some((p) => p.status === "ok")) {
+    onPartial({
+      ok: true,
+      provisional: true,
+      today: today.metrics,
+      findings: findingsOf(ctx, input.analysis),
+      proposals: firstLines,
+      recommended: null,
+      mostSaving: null,
+      pricing: pricingOut,
+      skipped,
+      blocks,
+      dueNow: dueOut(),
+      ms: now() - t0,
+    });
+  }
+  if (!input.goals && input.scope !== "all" && !bounds) separate(inputH, ctx, proposals);
+  // WHO LENDS (/aa111test, owner 2026-12-12: "whether he will be accepted on בנקאי or it should be offered on חוץ
+  // בנקאי"): a מחזור goal the bank refuses is solved at the lenders of the book that take this client.
+  const fallback = !input.goals && input.scope !== "all" && !bounds ? nonbankFallback(inputH, ctx, proposals) : [];
+  if (!input.goals && input.scope !== "all" && !bounds) refiNonbankOf(inputH, ctx, proposals, fallback);
+  if (cashLine) proposals.unshift(cashLine);
+  const recommended = recommendationOf(ctx, proposals);
+  const mostSaving = mostSavingOf(ctx, proposals, recommended);
+  // (What opens a saving, and the reverse mortgage, answer the build without bounds; a bounded build is compared with it.)
+  // (At the household's reference: each budget's build measured against a yardstick of its own, and with a cash
+  // request ran the whole route search again, income blanked: five times on r04, 6.5 s of an 18 s build.)
+  // (The joint build, scope "all", is read for its lines and recommendation only: no ladder of its own. Astra speed
+  // review 2.)
+  const joint = input.scope === "all";
+  const unlock = bounds || joint ? null : unlockOf(inputH, ctx, proposals);
+  const reverse = bounds || joint ? null : reverseOf(input, ctx, proposals);
+  const bankFit = input.goals || joint ? null : bankFitOf(input, ctx, proposals, fallback);
+  const senior = input.goals || joint ? null : seniorOf(input, ctx);
+
   // Other lenders' answers serve the combined lines of the build that asked for them, and leave no other build.
   if (!input.lenderAlts) for (const p of proposals) delete p.alts;
   return {
@@ -7399,18 +7478,10 @@ function buildIn(input: AutoMixInput): AutoMixResult {
     ...(reverse ? { reverse } : {}),
     ...(bankFit ? { bankFit } : {}),
     ...(senior ? { senior } : {}),
-    pricing: {
-      asOf,
-      bank: ctx.priceBank,
-      sameBank: !!ctx.base.sameBank,
-      tier: tier.tier,
-      tierWhy: tier.why,
-      rows: tier.tracks.map((t) => ({ track: t, label: TRACK_SHORT[t], rate10: rate(t, 10), rate20: rate(t, 20), rate30: rate(t, 30) })),
-      notes,
-    },
+    pricing: pricingOut,
     skipped,
     blocks,
-    dueNow: dueNowOf(ctx) && cashAsked && !routes.some((x) => x.line || x.split) ? { ...dueNowOf(ctx)!, cashUnwritten: true } : dueNowOf(ctx),
+    dueNow: dueOut(),
     ms: now() - t0,
   };
 }
@@ -8971,4 +9042,4 @@ function regressOf(input: AutoMixInput, goal: GoalId, mix: RegressMix, guardCaps
   return { ok: true, rule: null, ...measure(plan, fix) };
 }
 
-export const __test = { paymentWCost, paymentCeiling, shown, SWAP_STATS, LEGACY_STATS, regressOf, STATS, SLIVER_STATS, GATE_STATS, DISPLAY_STATS, PAYMENT_STAGE, ALIGN_STATS, runGoals, sliversOf, sliverTest, SLIVER_REASON, unsliver, solveBalanced, frontierPoint, solveGuarded, variantsFor, referenceOf, applyReference, prepare, solveTermsRaw, specFor, LAMBDA, bookOf, rowsOf, priceRow, debtsOf, columnsFor, pricingFor, trancheRow, SETUP_HOUSING, SETUP_AP_ALONE, isIndexedPath };
+export const __test = { proposalOf, refSpec, refFrom, equityGap, cashSlivers, cashRoom, MATERIAL_MONTHLY: (x: number) => MATERIAL.monthly(x), paymentWCost, paymentCeiling, shown, SWAP_STATS, LEGACY_STATS, regressOf, STATS, SLIVER_STATS, GATE_STATS, DISPLAY_STATS, PAYMENT_STAGE, ALIGN_STATS, runGoals, sliversOf, sliverTest, SLIVER_REASON, unsliver, solveBalanced, frontierPoint, solveGuarded, variantsFor, referenceOf, applyReference, prepare, solveTermsRaw, specFor, LAMBDA, bookOf, rowsOf, priceRow, debtsOf, columnsFor, pricingFor, trancheRow, SETUP_HOUSING, SETUP_AP_ALONE, isIndexedPath };

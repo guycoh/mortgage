@@ -184,6 +184,13 @@ export type AutoMixInput = {
    * against one yardstick (index.ts buildIn). A build on another master, or the other override, makes its own.
    */
   householdRef?: { master: ImportedLoan[]; override: boolean; ref: unknown };
+  /**
+   * Receives a provisional result as soon as the main (מחזור) lines are built, before the איחוד section, the
+   * non-bank lines and the senior block: the panel shows it while the rest is solved (index.ts buildIn).
+   */
+  onPartial?: (r: AutoMixResult) => void;
+  /** Internal (the cash route search, tests): prepare() builds at this product of the book (lender-book.ts key) when it fits, else at none. */
+  forceLender?: string;
   /** Internal: a route for סכום גיוס נוסף (index.ts buildIn): a second lien is screened on the cash alone. */
   cashRouteAsk?: boolean;
   /**
@@ -440,7 +447,8 @@ export type Proposal = {
    * "refi" = מחזור המשכנתא (the mortgage only; consumer loans stay as they are), "consolidate" = איחוד
    * הלוואות (the loans only; the mortgage stays), "together" = both at once.
    */
-  section?: "refi" | "consolidate" | "together";
+  /** "cash": גיוס הסכום, the client's request for more money with the mortgage as it is. */
+  section?: "refi" | "consolidate" | "together" | "cash";
   /**
    * Always set when `structure` is "bank": "internal" = the mortgage stays at its
    * bank and the new money is that bank's (its rates, or the client's own lower
@@ -562,6 +570,8 @@ export type Block = {
 
 export type AutoMixResult = {
   ok: boolean;
+  /** The main lines only, posted before the rest of the build (AutoMixInput.onPartial); the final result replaces it. */
+  provisional?: boolean;
   /** When !ok: why nothing could be built, in Hebrew. */
   reason?: string;
   today: MixMetrics;

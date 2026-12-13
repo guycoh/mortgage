@@ -337,6 +337,12 @@
 }
 .mx-sect[data-sect="consolidate"] { --sect-ink: var(--loan-deep); }
 .mx-sect[data-sect="together"] { --sect-ink: var(--ink); }
+/* גיוס הסכום: slate, the second lien's own hue on the ledger (theme.css .lgr-tag-lien), apart from both families. */
+.mx-sect[data-sect="cash"] { --sect-ink: #36475c; }
+/* The main lines stand; the rest of the build is still solving (AutoMixResult.provisional). */
+.mx-pending { display: flex; align-items: center; gap: 8px; margin: 18px 12px 0; padding-top: 12px; border-top: 1px dashed var(--line-2); color: var(--lgr-2); font-size: 13px; }
+.mx-pending i { width: 7px; height: 7px; border-radius: 50%; background: var(--primary); animation: mx-bd-pulse 1.4s var(--ease) infinite; }
+@media (prefers-reduced-motion: reduce) { .mx-pending i { animation: none; } }
 .mx-sect b { font-size: 16px; font-weight: 700; letter-spacing: -0.01em; color: var(--sect-ink); }
 
 /* A goal and the same goal built inside the bounds are one group: 4px between
@@ -1067,6 +1073,8 @@ li[data-sev="medium"] > .mx-sev { background: var(--warn-tint); color: var(--war
 }
 .mx-prod[data-sect="consolidate"] { background: var(--loan-tint); box-shadow: inset 0 0 0 1px var(--loan-line); color: var(--loan-deep); }
 .mx-prod[data-sect="together"] { background: var(--card-3); box-shadow: inset 0 0 0 1px var(--line-2); color: var(--ink); }
+.mx-prod[data-sect="cash"] { background: #eef1f5; box-shadow: inset 0 0 0 1px #cdd5df; color: #36475c; }
+.mx-prod-ico [data-fam="cash"] { color: #36475c; }
 
 /* The new money by purpose (מחזור לדיור / מחזור לשיפוץ), above its total: a
    solid mark in the purpose's colour, a faint wash under the name, a share bar

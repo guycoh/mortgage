@@ -288,6 +288,7 @@ const SECTION_HEAD: Record<NonNullable<Proposal["section"]>, { title: string; su
   refi: { title: "מחזור המשכנתא", sub: "המשכנתא בלבד, וההלוואות הצרכניות נשארות כמות שהן" },
   consolidate: { title: "איחוד הלוואות", sub: "ההלוואות הצרכניות בלבד, כנגד נכס בבעלות הלקוח. המשכנתא נשארת כמות שהיא" },
   together: { title: "מחזור ואיחוד", sub: "המשכנתא וההלוואות הצרכניות יחד, בעסקה אחת בבנק או בשתי הלוואות" },
+  cash: { title: "הסכום הנוסף", sub: "המשכנתא נשארת כמות שהיא, והסכום נלקח בדרך הזולה ביותר שמלווה ייתן" },
 };
 
 /** WHICH PRODUCT A LINE IS (owner, 2026-12-05: "unclear whether what we offer
@@ -296,12 +297,12 @@ const SECTION_HEAD: Record<NonNullable<Proposal["section"]>, { title: string; su
  *  violet with the bank glyph, איחוד in the loan orange with the coins glyph,
  *  and the two together with both. */
 type Sect = NonNullable<Proposal["section"]>;
-const PROD_LABEL: Record<Sect, string> = { refi: "מחזור משכנתא", consolidate: "איחוד הלוואות", together: "מחזור + איחוד" };
+const PROD_LABEL: Record<Sect, string> = { refi: "מחזור משכנתא", consolidate: "איחוד הלוואות", together: "מחזור + איחוד", cash: "גיוס" };
 function ProdGlyph({ sect, size = 13 }: { sect: Sect; size?: number }) {
   return (
     <span className="mx-prod-ico" aria-hidden>
-      {sect !== "consolidate" && <Bank size={size} weight="bold" data-fam="mortgage" />}
-      {sect !== "refi" && <HandCoins size={size} weight="bold" data-fam="loan" />}
+      {sect !== "consolidate" && sect !== "cash" && <Bank size={size} weight="bold" data-fam="mortgage" />}
+      {sect !== "refi" && <HandCoins size={size} weight="bold" data-fam={sect === "cash" ? "cash" : "loan"} />}
     </span>
   );
 }
@@ -537,6 +538,8 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
   const worker = useRef<Worker | null>(null);
   const noWorker = useRef(false);
   const seq = useRef(0);
+  /** The request the shown result answers: a provisional answer to an older question is dimmed like any other. */
+  const [shownFor, setShownFor] = useState(0);
   /** The main worker is solving a request it has not answered yet. */
   const inFlight = useRef(false);
   /** The workers that serve an answer already shown (its ladder, its bounded build): a new question ends them. */
@@ -607,11 +610,20 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
     const id = ++seq.current;
     const input: AutoMixInput = { master, market, forecast, forecastOn, inflation, discountRate, profile, analysis, anchorsToday };
     const settle = (reply: SolveReply) => {
-      inFlight.current = false;
       if (reply.id !== seq.current) return; // answered an older question
+      // The main lines, while the rest is solved: shown, and the build stays in flight (actions wait for the whole).
+      if (reply.partial && reply.result?.ok) {
+        solvedInput.current = input;
+        setResult(reply.result);
+        setShownFor(id);
+        setFailed(null);
+        return;
+      }
+      inFlight.current = false;
       if (reply.result) {
         solvedInput.current = input;
         setResult(reply.result);
+        setShownFor(id);
         setFailed(reply.result.ok ? null : reply.result.reason ?? "לא ניתן לבנות תמהיל מהנתונים שבדוח");
       } else {
         setResult(null);
@@ -669,7 +681,7 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
   useEffect(() => {
     setHeadroom(null);
     const input = solvedInput.current;
-    if (!result?.ok || !input || noWorker.current) return setHeadroomBusy(false);
+    if (!result?.ok || result.provisional || !input || noWorker.current) return setHeadroomBusy(false);
     let w: Worker;
     try {
       w = spawn();
@@ -737,8 +749,11 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
       comparedFor.current = "";
       return;
     }
+    // (A new answer makes the old bounded lines another household's: they go, never filed against it. Astra speed
+    // review 2, P1: a picked bounded line of the old inputs stayed filable while the new bounded build ran.)
+    setBres(null);
     const input = solvedInput.current;
-    if (!result?.ok || !input) return;
+    if (!result?.ok || result.provisional || !input) return;
     const request: SolveRequest = { id: 0, input: { ...input, bounds: JSON.parse(boundsKey), goals: BOUNDED_GOALS } };
     let alive = true;
     setBresBusy(true);
@@ -878,7 +893,7 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
     </div>
   ) : null;
   const unadvised = useMemo(() => {
-    if (!result?.ok || result.recommended || usable.length === 0) return null;
+    if (!result?.ok || result.provisional || result.recommended || usable.length === 0) return null;
     const dearer = (p: Proposal) => (p.stress[0] ? p.stress[0].totalPaid - p.stress[0].todayTotalPaid : 0) > 0;
     return usable.every(dearer) ? "dearer" : "payment";
   }, [result, usable]);
@@ -952,7 +967,9 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
   }, [due, usable, forecastOn, refPaid]);
   /** A goal's differences: against the reference when debt is due now, else against today. */
   const versus = (p: Proposal) =>
-    reference
+    // (גיוס הסכום IS the reference: against it every figure reads "no change". It is read against today: what the
+    // money costs.)
+    reference && p.goal !== "cashOut"
       ? { monthly: p.metrics.monthly - reference.monthly, months: p.metrics.months - reference.months, cost: paidOf(p.metrics) - reference.totalPaid }
       : { monthly: p.delta.monthly, months: p.delta.months, cost: result?.today ? costOf(p.metrics) - costOf(result.today) : p.delta.totalCost };
 
@@ -1548,7 +1565,7 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
               {/* THE COMPARISON. Today on top, one line per goal, same columns.
                   Each goal and its bounded line are one group; the open line is
                   the one filled thing in the list. */}
-              <section className="mx-goals" data-busy={busy || undefined} aria-label="בחירת מטרה">
+              <section className="mx-goals" data-busy={(busy && !(result?.provisional && shownFor === seq.current)) || undefined} aria-label="בחירת מטרה">
                 <div className="mx-grid mx-grid-h" aria-hidden>
                   <span />
                   <span title="הפס שמתחת לכל מטרה: חלק כל מסלול ביתרה">מטרה והרכב</span>
@@ -1587,7 +1604,7 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
                     className="mx-grid mx-today mx-ref"
                     title={
                       cashOnly
-                        ? "התמהיל של היום ועוד הסכום הנוסף, בדרך הזולה ביותר שמלווה ייתן אותו. מולו נמדדת כל מטרה."
+                        ? "התמהיל של היום ועוד הסכום הנוסף, בדרך הזולה ביותר שמלווה ייתן אותו. מולו נמדדת כל מטרה, וגיוס הסכום עצמו נמדד מול היום."
                         : "התמהיל של היום ועוד ההלוואה בהחזר הנמוך ביותר שמסלקת את החוב שעומד לפירעון. מולו נמדדת כל מטרה."
                     }
                   >
@@ -1658,9 +1675,9 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
                               <b>
                                 {p.label}
                                 {result.recommended === p.goal && ok && <em>מומלץ</em>}
-                                {ok && sect === "refi" && p.structure && p.structure !== "bank" && (
+                                {ok && (sect === "refi" || sect === "cash") && p.structure && p.structure !== "bank" && (
                                   <em className="mx-nb" title={p.bankRefused ? `הבנק: ${p.bankRefused}` : p.lender?.name}>
-                                    חוץ בנקאי
+                                    {p.twoLenders ? "בנק + חוץ בנקאי" : "חוץ בנקאי"}
                                   </em>
                                 )}
                                 {result.mostSaving === p.goal && ok && (
@@ -1699,6 +1716,12 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
                     );
                   })}
                 </div>
+                {result?.provisional && (
+                  <p className="mx-pending" role="status">
+                    <i aria-hidden />
+                    עוד שורות בדרך: איחוד ההלוואות והמלווים החוץ בנקאיים
+                  </p>
+                )}
                 {current && !headroom?.rungs.some((r) => r.savings) && unlockLine}
                 {current && reverseLine}
                 {unadvised && (
@@ -1827,7 +1850,7 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
                           <ProdTag sect={current.section ?? "refi"} />
                           {current.structure === "bank" && current.refinance && current.priceBank && !current.onFreeProperty && (
                             <span className="mx-tag" data-tone="bank" title={current.section === "consolidate" ? current.structureWhy : undefined}>
-                              {current.section === "consolidate" ? "כל מטרה בבנק" : current.refinance === "internal" ? "מחזור פנימי" : "מעבר בנק"}
+                              {current.section === "consolidate" || current.section === "cash" ? "כל מטרה בבנק" : current.refinance === "internal" ? "מחזור פנימי" : "מעבר בנק"}
                               {current.priceBank !== "system" ? `, ${BANKS.find((b) => b.id === current.priceBank)?.label ?? ""}` : ""}
                             </span>
                           )}
@@ -1846,7 +1869,7 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
                       </h2>
                       {/* A bounded line's three figures are in the table under the lead, beside the unbounded ones and the difference. */}
                       {leadVs && !boundedCurrent && (
-                        <dl className="mx-lead-figs" title={reference ? "השינוי מול קו ההשוואה: היום, אחרי סילוק החוב שעומד לפירעון" : "השינוי מול המצב היום"}>
+                        <dl className="mx-lead-figs" title={reference && current.goal !== "cashOut" ? "השינוי מול קו ההשוואה: היום, אחרי סילוק החוב שעומד לפירעון" : "השינוי מול המצב היום"}>
                           <div>
                             <dt>החזר חודשי</dt>
                             <dd>
@@ -2386,13 +2409,13 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
               </Btn>
             )}
             {!stopped && comparing && boundedToFile.length > 0 && (
-              <Btn className="lgr-btn lgr-btn-primary" onClick={() => create(boundedToFile)} disabled={busy}>
+              <Btn className="lgr-btn lgr-btn-primary" onClick={() => create(boundedToFile)} disabled={busy || bresBusy}>
                 <Plus size={14} weight="bold" />
                 {boundedToFile.length === 1 ? `יצירת התמהיל: ${boundedToFile[0].label}` : `יצירת ${boundedToFile.length} התמהילים בגבולות`}
               </Btn>
             )}
             {!stopped && !comparing && (
-              <Btn className="lgr-btn lgr-btn-primary" onClick={() => current && create([current])} disabled={busy || !current}>
+              <Btn className="lgr-btn lgr-btn-primary" onClick={() => current && create([current])} disabled={busy || !current || (!!boundedCurrent && bresBusy)}>
                 <Plus size={14} weight="bold" />
                 {current ? `יצירת התמהיל: ${current.label}` : "יצירת התמהיל"}
               </Btn>

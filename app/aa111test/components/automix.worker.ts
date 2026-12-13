@@ -18,7 +18,7 @@ import { buildAutoMix, headroomOf } from "@/app/aa111test/lib/automix";
 import type { AutoMixInput, AutoMixResult, Headroom } from "@/app/aa111test/lib/automix/types";
 
 export type SolveRequest = { id: number; input: AutoMixInput; headroomFor?: AutoMixResult };
-export type SolveReply = { id: number; result?: AutoMixResult; headroom?: Headroom | null; error?: string };
+export type SolveReply = { id: number; result?: AutoMixResult; headroom?: Headroom | null; error?: string; partial?: boolean };
 
 const scope = self as unknown as {
   onmessage: ((e: MessageEvent<SolveRequest>) => void) | null;
@@ -29,7 +29,8 @@ scope.onmessage = (e) => {
   const { id, input, headroomFor } = e.data;
   try {
     if (headroomFor) scope.postMessage({ id, headroom: headroomOf(input, headroomFor) });
-    else scope.postMessage({ id, result: buildAutoMix(input) });
+    // The main lines as soon as they stand (a provisional result), then the whole answer.
+    else scope.postMessage({ id, result: buildAutoMix({ ...input, onPartial: (r) => scope.postMessage({ id, result: r, partial: true }) }) });
   } catch (err) {
     scope.postMessage({ id, error: err instanceof Error ? err.message : String(err) });
   }

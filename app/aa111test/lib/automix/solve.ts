@@ -431,6 +431,8 @@ export function solveOnce(debtsIn: SolverDebt[], cols: Column[], s: Spec, relaxe
  */
 const ENV_EFFORT = typeof process !== "undefined" ? Number(process.env?.AUTOMIX_EFFORT) : NaN;
 export const EFFORT = Number.isFinite(ENV_EFFORT) && ENV_EFFORT > 0 ? ENV_EFFORT : 1;
+/** Test only (AUTOMIX_NO_MEMO=1): every model solved again, to prove the search's memo changes no answer. */
+const NO_MEMO = typeof process !== "undefined" && process.env?.AUTOMIX_NO_MEMO === "1";
 export const NODE_CAP = Math.round(1500 * EFFORT);
 /** Slack on the whole-property share rows, ₪ (see fix_all). */
 export const SHARE_SLACK = 100;
@@ -1078,6 +1080,26 @@ export function termsOf(plan: Plan, cols: Column[]): Record<string, number> {
 
 export function solveTerms(debtsIn: SolverDebt[], cols: Column[], s: Spec, seeds: Seed[] = [], startIn?: Plan, rounds = Math.round(6 * EFFORT)): Plan {
   const debts = canonical(debtsIn);
+  // ONE SEARCH, ONE MODEL ONCE (Astra speed review, A2). The search revisits models it has solved: the same flips
+  // from another start, the same neighbourhood around a best that did not move (a large household: 27% of all
+  // solves). Within one search the debts and the grid are fixed, so a model is its columns (as places in this
+  // grid) and its spec: a revisited one is answered from here, the identical answer, never solved again. Plans are
+  // not changed after they are made (nothing below writes to one).
+  const at = new Map<Column, number>(cols.map((c, i) => [c, i]));
+  const memo = new Map<string, Plan>();
+  const once = (sub: Column[], spec: Spec, relaxed = false, oneTerm = false, cap = NODE_CAP): Plan => {
+    const idx = sub.map((c) => at.get(c));
+    if (idx.some((i) => i === undefined)) return solveOnce(debts, sub, spec, relaxed, oneTerm, cap);
+    const key = `${idx.join(",")}|${JSON.stringify(spec)}|${relaxed ? 1 : 0}${oneTerm ? 1 : 0}|${cap}`;
+    const hit = NO_MEMO ? undefined : memo.get(key);
+    if (hit) {
+      STATS.cacheHits++;
+      return hit;
+    }
+    const p = solveOnce(debts, sub, spec, relaxed, oneTerm, cap);
+    memo.set(key, p);
+    return p;
+  };
   // A start on columns outside this search's grid is no start (a מאוזן probe
   // solved on the whole grid handed to a box restricted to the anchors' terms:
   // fuzz seed 31 Z470 threw on it).
@@ -1099,21 +1121,21 @@ export function solveTerms(debtsIn: SolverDebt[], cols: Column[], s: Spec, seeds
   // The first solve runs on a third of the node cap: when it has found its
   // point by then it is kept (and improved below); when not, the cheap starts
   // below are tried before any solve is given the full cap.
-  let first = start?.ok ? start : solveOnce(debts, coarse, s, false, false, FIRST_CAP);
+  let first = start?.ok ? start : once(coarse, s, false, false, FIRST_CAP);
   // When the coarse MILP finds nothing, the cheap starts come first (the LP's
   // rounding, then the mix as it is) and the full-grid MILP last: its branch
   // and bound can spend the whole node cap without an integer point (r01
   // savings, 1.5s) where a held start is found in milliseconds.
   if (!first.ok) {
-    const lp = solveOnce(debts, coarse, s, true);
+    const lp = once(coarse, s, true);
     // No point of the relaxation on the whole grid: no mix exists, and the full
     // MILPs below would spend their node caps proving it (קיצור שנים under its
     // five-year guard: 80–230 ms per infeasible deadline on r01 with a profile).
-    if (!lp.ok && lp.status === "infeasible" && solveOnce(debts, cols, s, true).status === "infeasible") return { ...lp, ok: false };
+    if (!lp.ok && lp.status === "infeasible" && once(cols, s, true).status === "infeasible") return { ...lp, ok: false };
     const fr = lp.ok ? lp.zFrac ?? {} : {};
     for (const cut of lp.ok ? [0.5, 0.25, 0.75, 0.05] : []) {
       const fixZ = Object.keys(fr).filter((id) => fr[id] >= cut);
-      const p = solveOnce(debts, coarse, { ...s, fixZ });
+      const p = once(coarse, { ...s, fixZ });
       if (p.ok) {
         first = p;
         break;
@@ -1124,11 +1146,11 @@ export function solveTerms(debtsIn: SolverDebt[], cols: Column[], s: Spec, seeds
     // branch and bound that hit its node cap with no incumbent read as "no mix
     // exists", and which way it fell depended on the order of the debts.
     if (!first.ok) {
-      const keep = solveOnce(debts, coarse, { ...s, fixZ: [] });
+      const keep = once(coarse, { ...s, fixZ: [] });
       if (keep.ok) first = keep;
     }
-    if (!first.ok) first = solveOnce(debts, coarse, s);
-    if (!first.ok && coarse.length < cols.length) first = solveOnce(debts, cols, s);
+    if (!first.ok) first = once(coarse, s);
+    if (!first.ok && coarse.length < cols.length) first = once(cols, s);
     if (!first.ok) return first;
   }
   const byKey = new Map(cols.map((c) => [c.key, c]));
@@ -1194,8 +1216,8 @@ export function solveTerms(debtsIn: SolverDebt[], cols: Column[], s: Spec, seeds
   // Refinement solves (one binary per term) run on the opening cap: they start
   // from an answer, and the full cap on a wide neighbourhood cost 0.6–1.7s each
   // for nothing better (corpus Z174, 5 debts, 5.5s).
-  let best = solveOnce(debts, neighbourhood(first), held(first.refinance), false, true, FIRST_CAP);
-  if (!best.ok) best = solveOnce(debts, neighbourhood(first), s, false, true, FIRST_CAP);
+  let best = once(neighbourhood(first), held(first.refinance), false, true, FIRST_CAP);
+  if (!best.ok) best = once(neighbourhood(first), s, false, true, FIRST_CAP);
   if (start?.ok && single(start) && better(start, best)) best = start;
   if (!best.ok) return { ...first, ok: false, status: "terms" };
   // Other goals' answers as starting points: B&B is node-capped, so a good
@@ -1204,7 +1226,7 @@ export function solveTerms(debtsIn: SolverDebt[], cols: Column[], s: Spec, seeds
     const keep = new Set(Object.entries(seed.terms).map(([f, y]) => `${f}|${y}`));
     const sc = cols.filter((c) => keep.has(`${famKey(c)}|${c.years}`));
     if (!sc.length) continue;
-    const p = solveOnce(debts, sc, held(seed.refinance.filter((id) => movable.some((d) => d.id === id))));
+    const p = once(sc, held(seed.refinance.filter((id) => movable.some((d) => d.id === id))));
     if (better(p, best)) best = p;
   }
   for (let outer = 0; outer < rounds; outer++) {
@@ -1213,7 +1235,7 @@ export function solveTerms(debtsIn: SolverDebt[], cols: Column[], s: Spec, seeds
     for (const g of groups) {
       const on = g.every((id) => best.refinance.includes(id));
       const z = on ? best.refinance.filter((x) => !g.includes(x)) : Array.from(new Set([...best.refinance, ...g]));
-      const p = solveOnce(debts, fixedTerms(best), held(z));
+      const p = once(fixedTerms(best), held(z));
       if (better(p, best)) {
         best = p;
         changed = true;
@@ -1225,20 +1247,20 @@ export function solveTerms(debtsIn: SolverDebt[], cols: Column[], s: Spec, seeds
       for (let i = 0; i < groups.length; i++)
         for (let j = i + 1; j < groups.length; j++) {
           const flip = (z: string[], g: string[]) => (g.every((id) => z.includes(id)) ? z.filter((x) => !g.includes(x)) : Array.from(new Set([...z, ...g])));
-          const p = solveOnce(debts, fixedTerms(best), held(flip(flip(best.refinance, groups[i]), groups[j])));
+          const p = once(fixedTerms(best), held(flip(flip(best.refinance, groups[i]), groups[j])));
           if (better(p, best)) {
             best = p;
             changed = true;
           }
         }
     // 4) every term move in the neighbourhood at once, decisions held
-    const nb = solveOnce(debts, neighbourhood(best), held(best.refinance), false, true, FIRST_CAP);
+    const nb = once(neighbourhood(best), held(best.refinance), false, true, FIRST_CAP);
     if (better(nb, best) && single(nb)) {
       best = nb;
       changed = true;
     }
     // 5) everything free on these terms
-    const free = solveOnce(debts, fixedTerms(best), s);
+    const free = once(fixedTerms(best), s);
     if (better(free, best)) {
       best = free;
       changed = true;
