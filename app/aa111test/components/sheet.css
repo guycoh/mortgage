@@ -127,6 +127,9 @@
 }
 .mx-input:hover { border-color: var(--edge); }
 .mx-input:focus-within { border-color: var(--focus); box-shadow: 0 0 0 2px var(--focus-ring-strong); }
+/* Empty, and the איחוד waits for it: the field carries the mark, the line in the list names it. */
+.mx-field[data-need] > .mx-input { border-color: var(--primary); background: var(--primary-tint); }
+.mx-field[data-need] > span:first-child { color: var(--primary-deep); }
 .mx-input > i { font-style: normal; font-size: 12px; font-weight: 500; color: var(--lgr-3); }
 .mx-input > input {
   width: 100%;
@@ -419,6 +422,9 @@
 .mx-none { grid-column: 3 / -1; display: grid; gap: 2px; justify-items: start; min-width: 0; font-size: 12px; font-weight: 500; color: var(--lgr-2); }
 .mx-goal-name + .mx-none[title] { cursor: help; }
 .mx-none-st { font-size: 12px; font-weight: 650; color: var(--lgr-2); }
+.mx-goal[data-needs] { cursor: pointer; }
+.mx-goal[data-needs] .mx-none { cursor: pointer; }
+.mx-goal[data-needs] .mx-none-st { color: var(--primary-deep); }
 .mx-none-why { max-width: 72ch; line-height: 1.45; color: var(--lgr-2); text-wrap: pretty; }
 
 .mx-bar { display: flex; gap: 2px; height: 8px; min-width: 0; border-radius: 3px; overflow: hidden; direction: rtl; }

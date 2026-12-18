@@ -297,6 +297,7 @@ const SECTION_HEAD: Record<NonNullable<Proposal["section"]>, { title: string; su
  *  violet with the bank glyph, איחוד in the loan orange with the coins glyph,
  *  and the two together with both. */
 type Sect = NonNullable<Proposal["section"]>;
+const NEED_LABEL = { propertyValue: "שווי הנכס", income: "הכנסה נטו", age: "גיל" } as const;
 const PROD_LABEL: Record<Sect, string> = { refi: "מחזור משכנתא", consolidate: "איחוד הלוואות", together: "מחזור + איחוד", cash: "גיוס" };
 function ProdGlyph({ sect, size = 13 }: { sect: Sect; size?: number }) {
   return (
@@ -368,6 +369,8 @@ function NumField({
   unit,
   width,
   max,
+  field,
+  need,
 }: {
   label: string;
   value: number | null;
@@ -376,11 +379,15 @@ function NumField({
   unit?: string;
   width: number;
   max?: number;
+  /** The profile field this is, for the line that sends the advisor here (toNeed). */
+  field?: string;
+  /** Still empty, and an איחוד cannot be built without it (AutoMixResult.consolidationNeeds). */
+  need?: boolean;
 }) {
   // Typed as text so thousands separators can be shown; parsed on every key.
   const shown = value === null ? "" : unit === "₪" ? Math.round(value).toLocaleString("en-US") : String(value);
   return (
-    <label className="mx-field">
+    <label className="mx-field" data-field={field} data-need={need || undefined} title={need ? "נדרש לחישוב איחוד הלוואות" : undefined}>
       <span>{label}</span>
       <span className="mx-input" style={{ width }}>
         {/* The ₪ belongs to a figure: an empty field shows none. */}
@@ -895,7 +902,8 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
   const unadvised = useMemo(() => {
     if (!result?.ok || result.provisional || result.recommended || usable.length === 0) return null;
     const dearer = (p: Proposal) => (p.stress[0] ? p.stress[0].totalPaid - p.stress[0].todayTotalPaid : 0) > 0;
-    return usable.every(dearer) ? "dearer" : "payment";
+    if (usable.every(dearer)) return "dearer";
+    return usable.some((p) => !dearer(p) && p.pace && !p.pace.sound) ? "pace" : "payment";
   }, [result, usable]);
   /** Goals that reached the same mix as the line shown — named on that line. */
   const twins = (p: Proposal) => (result?.proposals ?? []).filter((q) => q.sameAs === p.goal).map((q) => q.label);
@@ -1112,6 +1120,11 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
     });
   };
 
+  // WHAT AN איחוד STILL LACKS (owner, 2026-12-18: always from the value, the age and the income the user gives): the empty
+  // fields are marked, and the איחוד line names them and leads to the first. A field just filled is no longer missing,
+  // whatever the answer on screen says.
+  const needs = (profile.consolidate ? result?.consolidationNeeds ?? [] : []).filter((k) => !(Number(profile[k]) > 0) && !(k === "propertyValue" && Number(profile.freeProperty) > 0));
+  const toNeed = () => sheet.current?.querySelector<HTMLInputElement>(`[data-field="${needs[0]}"] input`)?.focus();
   const hasLoans = master.some((l) => !l.is_guarantor && l.group === "loan" && (Number(l.amount) || 0) > 0);
   const today = result?.today ?? null;
 
@@ -1397,13 +1410,13 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
                 placeholder={today ? Math.round(today.monthly).toLocaleString("en-US") : ""}
                 onChange={(v) => set("budget", v)}
               />
-              <NumField label="הכנסה נטו" unit="₪" width={100} value={profile.income} onChange={(v) => set("income", v)} />
-              <NumField label="שווי הנכס" unit="₪" width={120} value={profile.propertyValue} onChange={(v) => set("propertyValue", v)} />
+              <NumField label="הכנסה נטו" field="income" need={needs.includes("income")} unit="₪" width={100} value={profile.income} onChange={(v) => set("income", v)} />
+              <NumField label="שווי הנכס" field="propertyValue" need={needs.includes("propertyValue")} unit="₪" width={120} value={profile.propertyValue} onChange={(v) => set("propertyValue", v)} />
               <NumField label="סכום גיוס נוסף" unit="₪" width={112} value={profile.cashOut ?? null} onChange={(v) => set("cashOut", v)} />
               {hasLoans && (
                 <NumField label="נכס נוסף ללא משכנתא" unit="₪" width={120} value={profile.freeProperty ?? null} onChange={(v) => set("freeProperty", v)} />
               )}
-              <NumField label="גיל הלווה הצעיר" width={52} max={99} value={profile.age} onChange={(v) => set("age", v)} />
+              <NumField label="גיל הלווה הצעיר" field="age" need={needs.includes("age")} width={52} max={99} value={profile.age} onChange={(v) => set("age", v)} />
               {/* With no comparison on screen, the switch has no toolbar to sit in: it stays with the facts. */}
               {failed && !busy && consolidateSwitch}
             </section>
@@ -1647,6 +1660,7 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
                     // every product opens under its own head, even when the file has one
                     const head = i === 0 || (offered[i - 1].section ?? "refi") !== sect ? SECTION_HEAD[sect] : null;
                     const note = p.note ?? (p.status === "no-gain" ? "אין שיפור ממשי מול המצב היום" : "לא זמין ללקוח הזה");
+                    const missing = p.goal === "consolidate" && !ok ? needs.map((k) => NEED_LABEL[k]) : [];
                     return (
                       <Fragment key={p.goal}>
                         {head && (
@@ -1661,14 +1675,15 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
                             role="radio"
                             aria-checked={on}
                             /* aria-disabled, not disabled: a disabled button swallows the hover that shows its title, and the title is where the engine says why. */
-                            aria-disabled={!ok || undefined}
+                            aria-disabled={(!ok && !missing.length) || undefined}
+                            data-needs={missing.length > 0 || undefined}
                             className="mx-grid mx-goal"
                             data-on={on || undefined}
                             data-status={p.status}
                             data-monthly={Math.round(p.metrics.monthly)}
                             data-interest={Math.round(p.metrics.totalInterest)}
                             title={ok ? p.tagline : note}
-                            onClick={() => ok && openLineAt(p.goal, false)}
+                            onClick={() => (ok ? openLineAt(p.goal, false) : missing.length ? toNeed() : undefined)}
                           >
                             <span className="mx-radio" aria-hidden />
                             <span className="mx-goal-name">
@@ -1706,7 +1721,7 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
                               </>
                             ) : (
                               <span className="mx-none" title={note}>
-                                <b className="mx-none-st">{p.status === "no-gain" ? "לא משתלם" : "לא זמין"}</b>
+                                <b className="mx-none-st">{missing.length ? `להשלמה: ${missing.join(", ")}` : p.status === "no-gain" ? "לא משתלם" : "לא זמין"}</b>
                               </span>
                             )}
                           </button>
@@ -1728,6 +1743,8 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
                   <p className="mx-unadvised">
                     {unadvised === "dearer"
                       ? `אין כאן תמהיל מומלץ: ${usable.length === 1 ? "התמהיל שמוצע עולה" : "כל תמהיל שמוצע עולה"} יותר ${reference ? "מקו ההשוואה" : "מהיום"} בסך התשלומים, לפי תחזית בנק ישראל.`
+                      : unadvised === "pace"
+                      ? "אין כאן תמהיל מומלץ: החיסכון שמוצג בא מהחזר שנשאר גבוה לאורך זמן, ואותו החזר על ההלוואות של היום חוסך יותר."
                       : "אין כאן תמהיל מומלץ: ההחזר הנמוך מומלץ רק כשמסגרת ההחזר שהוקלדה נמוכה מההחזר של היום."}
                   </p>
                 )}
