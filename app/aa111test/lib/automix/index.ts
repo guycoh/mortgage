@@ -78,6 +78,7 @@ import {
   TERM_MAX_YEARS,
   SHARE_TRACKS,
   RELIEF_PRICE_MAX,
+  LOWEST_PRICE_MAX,
   BALLOON,
   TRACK_SHARE_SLACK,
   trackCap,
@@ -298,18 +299,18 @@ const LABEL: Record<GoalId, string> = {
 };
 const TAGLINE: Record<GoalId, string> = {
   cashOut: "המשכנתא נשארת כמות שהיא, והסכום נלקח בדרך הזולה ביותר שמלווה ייתן",
-  payment: "ההחזר החודשי הנמוך ביותר שמשתלם: כל שקל הקלה בחודש עולה לכל היותר ₪360 בסך התשלומים",
+  payment: "ההחזר החודשי הנמוך ביותר שהכללים מאפשרים, גם אם משלמים יותר בסך הכול",
   years: "החוב כולו נגמר מוקדם ככל האפשר, בהחזר של היום או עד 10% יותר כשזה מקצר בשנה לפחות",
   savings: "אותו החזר חודשי לכל היותר, והכי פחות כסף משולם בסך הכול",
   balanced: "גם הקלה בהחזר וגם חיסכון בסך הכול, בסיכון מתון",
   stable: "הכי פחות חשיפה לפריים ולמדד במסגרת ההחזר",
   consolidate: "הכי הרבה הקלה בהחזר שלא עולה יותר בסך הכול",
-  consolidatePayment: "ההחזר הנמוך ביותר שמשתלם: כל שקל הקלה בחודש עולה לכל היותר ₪360 בסך התשלומים",
+  consolidatePayment: "ההחזר הנמוך ביותר שאיחוד ההלוואות מאפשר, גם אם משלמים יותר בסך הכול",
   consolidateSavings: "אותו החזר לכל היותר, וההלוואות היקרות מתחלפות בכסף זול כנגד הנכס",
   consolidateNonbank: "ההלוואות הצרכניות מאוחדות אצל מלווה חוץ בנקאי, כנגד נכס בבעלות הלקוח, והמשכנתא נשארת בבנק",
   refiNonbank: "המחזור אצל מלווה חוץ בנקאי שמקבל את הלקוח, אם הבנק יסרב בגלל מה שבדוח",
   together: "המחזור המומלץ והאיחוד המשתלם ביותר, יחד",
-  togetherPayment: "המשכנתא וההלוואות יחד, בהחזר החודשי הנמוך ביותר שמשתלם",
+  togetherPayment: "המשכנתא וההלוואות יחד, בהחזר החודשי הנמוך ביותר, גם אם משלמים יותר בסך הכול",
   togetherSavings: "המשכנתא וההלוואות יחד, באותו החזר לכל היותר: ההקלה מהאיחוד מקצרת את המשכנתא וחוסכת ריבית",
 };
 /** The product each goal is (Proposal.section). */
@@ -1192,6 +1193,8 @@ type Ctx = {
   override: boolean;
   /** The override builds past at least one block: the payment goal takes the lowest payment at any price. */
   reliefFirst: boolean;
+  /** The build behind the sheet's lowest-payment lines (AutoMixInput.lowest): the payment goal at LOWEST_PRICE_MAX. */
+  lowest: boolean;
   /**
    * "Today, honestly": the reference every goal is measured against. Without
    * debt due now it IS today's read-out. With it (override), today's החזר חודשי
@@ -1986,7 +1989,7 @@ function solvePayment(ctx: Ctx, extra: Partial<Spec> = {}): Solved {
   const materialAt = (p: Plan) => ctx.ref.monthly - shown(ctx, p).monthly >= MATERIAL.monthly(ctx.ref.monthly);
   const pricedAt = (p: Plan) => {
     const b = bookOf(rowsOf(ctx, p).rows, ctx.input, ctx.f);
-    return b.paid[0] - ctx.ref.paid <= RELIEF_PRICE_MAX * (ctx.ref.monthly - b.metrics.monthly);
+    return b.paid[0] - ctx.ref.paid <= payPrice(ctx) * (ctx.ref.monthly - b.metrics.monthly);
   };
   for (const g of guardTiers(ctx, ctx.ref.monthly)) {
     const gs = { ...s, peakCap: capOf(g) };
@@ -2004,7 +2007,7 @@ function solvePayment(ctx: Ctx, extra: Partial<Spec> = {}): Solved {
     // in total, under the same guard. N1 (Jerusalem, 2026-12-04): ₪6,949 priced against the saving, where relief
     // that costs nothing against today went further.
     let gotSpec: Spec = gs;
-    if (!ctx.reliefFirst) {
+    if (!ctx.reliefFirst && !ctx.lowest) {
       const gSpec: Spec = { ...gs, wMonthly: 1, wCost: 1e-3, lambda: 0, paidCap: ctx.ref.paid };
       const gr = solveGuarded(ctx, gSpec);
       const v = (p: Plan) => payValue(ctx, bookOf(rowsOf(ctx, p).rows, ctx.input, ctx.f));
@@ -2028,6 +2031,13 @@ function solvePayment(ctx: Ctx, extra: Partial<Spec> = {}): Solved {
     // today's mix on its own measure, and then the bar below looks for a relief that pays (out-of-sample audit
     // 2026-12-02, seed 4242 F17: under the absolute guard ₪273 a month for ₪116,985 more in the forecast, ₪428
     // per ₪1, while ₪154 a month at the bar costs ₪11,121 LESS than today).
+    if (ctx.lowest) {
+      // The lowest-payment lines: the lowest month one of the two five-year guards. The relative one still keeps the
+      // client no worse off in any economy than today's own mix would be there, so a deeper relief under it is a
+      // real one; it replaces the absolute guard's only by a material step (the stronger promise is worth a shekel).
+      if (!pick || shown(ctx, got).monthly < shown(ctx, pick.plan).monthly - MATERIAL.monthly(ctx.ref.monthly)) pick = { plan: got, spec: gotSpec, guard: g };
+      continue;
+    }
     if (ctx.reliefFirst || (materialAt(got) && pricedAt(got))) {
       pick = { plan: got, spec: gotSpec, guard: g };
       break;
@@ -2038,7 +2048,7 @@ function solvePayment(ctx: Ctx, extra: Partial<Spec> = {}): Solved {
   // ₪162 a month, ₪11,692 cheaper in total, against ₪236 for ₪14,969 more, ₪63 per ₪1, both 12,285 or so): the
   // first reads "no-gain", the second is an offer. Under the bar, the same problem with the payment held at it,
   // taken when its relief keeps to the price (RELIEF_PRICE_MAX). Each guard tier in order, as above.
-  if (!ctx.reliefFirst && pick.plan.ok && !(materialAt(pick.plan) && pricedAt(pick.plan))) {
+  if (!ctx.reliefFirst && !ctx.lowest && pick.plan.ok && !(materialAt(pick.plan) && pricedAt(pick.plan))) {
     const bar = Math.floor(ctx.ref.monthly - MATERIAL.monthly(ctx.ref.monthly)) - 3;
     for (const g of guardTiers(ctx, ctx.ref.monthly)) {
       const gs: Spec = { ...s, peakCap: capOf(g), budget: Math.min(s.budget ?? bar, bar) };
@@ -2079,15 +2089,6 @@ function solvePayment(ctx: Ctx, extra: Partial<Spec> = {}): Solved {
     PAYMENT_STAGE.saved = Math.max(PAYMENT_STAGE.saved, frontierPoint(ctx, p2, ctx.cols).saving - frontierPoint(ctx, pick.plan, ctx.cols).saving);
     addToPool(p2, ctx.cols);
   }
-  // What the payment could reach with no price on relief (rules.ts RELIEF_PRICE_MAX), for the sheet to say so.
-  let floor: { monthly: number; paid: number } | undefined;
-  if (!ctx.reliefFirst) {
-    const pure = solveTerms(ctx.debts, ctx.cols, { ...pick.spec, budget: s.budget, wCost: 1e-3, paidCap: undefined, paidHinge: undefined });
-    if (pure.ok) {
-      const b = bookOf(rowsOf(ctx, pure).rows, ctx.input, ctx.f);
-      floor = { monthly: b.metrics.monthly, paid: b.paid[0] };
-    }
-  }
   // THE GUARD IT WAS SOLVED UNDER, ON ITS OWN ROWS. The solve holds the five-year guard at sample months; rounded
   // into rows the mix can break it between them, and then it was stated as holding the weaker tier while solved for
   // the stronger: cheaper mixes of that weaker tier were never searched (Astra review F14; verification 2026-12-12,
@@ -2103,7 +2104,7 @@ function solvePayment(ctx: Ctx, extra: Partial<Spec> = {}): Solved {
       spec = fixed.spec;
     }
   }
-  return { plan, meta: { guard: pick.guard.kind, low, ...(floor ? { floorMonthly: floor.monthly, floorPaid: floor.paid } : {}) }, spec, cols: ctx.cols, guard: pick.guard };
+  return { plan, meta: { guard: pick.guard.kind, low }, spec, cols: ctx.cols, guard: pick.guard };
 }
 /**
  * The payment goal never raises the payment: with a price on relief its objective could otherwise buy a cheaper
@@ -2113,9 +2114,14 @@ function solvePayment(ctx: Ctx, extra: Partial<Spec> = {}): Solved {
 function paymentCeiling(ctx: Ctx): number | null {
   return ctx.reliefFirst ? null : ctx.ref.monthly;
 }
+/**
+ * What ₪1 a month of relief may cost in total payments on the payment goal: the owner's ₪360 wherever another goal
+ * weighs relief against saving, and no price on the lowest-payment lines themselves (rules.ts LOWEST_PRICE_MAX).
+ */
+const payPrice = (ctx: Pick<Ctx, "lowest">): number => (ctx.lowest ? LOWEST_PRICE_MAX : RELIEF_PRICE_MAX);
 /** The payment goal's cost weight: total paid at 1/RELIEF_PRICE_MAX of month one (in the solver's ₪ thousands), none under the override. */
 function paymentWCost(ctx: Ctx): number {
-  return ctx.reliefFirst ? 1e-3 : U / RELIEF_PRICE_MAX;
+  return ctx.reliefFirst ? 1e-3 : U / payPrice(ctx);
 }
 /**
  * The payment goal's own measure on a priced mix: month one, plus what it pays in total ABOVE the reference, at
@@ -2129,7 +2135,7 @@ function paymentWCost(ctx: Ctx): number {
  * files keep their answers.
  */
 function payValue(ctx: Ctx, book: Book): number {
-  return book.metrics.monthly + (ctx.reliefFirst ? 0 : Math.max(0, book.paid[0] - ctx.ref.paid) / RELIEF_PRICE_MAX);
+  return book.metrics.monthly + (ctx.reliefFirst ? 0 : Math.max(0, book.paid[0] - ctx.ref.paid) / payPrice(ctx));
 }
 /**
  * The payment goal's measure is a hinge (payValue), so one linear objective cannot carry it: its optimum is either
@@ -2138,7 +2144,7 @@ function payValue(ctx: Ctx, book: Book): number {
  */
 function paymentBoth(ctx: Ctx, spec: Spec, solve: (s: Spec) => Plan): { plan: Plan; spec: Spec } {
   const priced = solve(spec);
-  if (ctx.reliefFirst) return { plan: priced, spec };
+  if (ctx.reliefFirst || ctx.lowest) return { plan: priced, spec };
   const gSpec: Spec = { ...spec, wMonthly: 1, wCost: 1e-3, lambda: 0, paidCap: ctx.ref.paid };
   const gratis = solve(gSpec);
   const v = (p: Plan) => payValue(ctx, bookOf(rowsOf(ctx, p).rows, ctx.input, ctx.f));
@@ -3818,7 +3824,7 @@ function refineOffer(ctx: Ctx, goal: GoalId, sv: Solved, old: Proposal, peers: (
   const wins = (p: Proposal) => {
     if (goal === "years" && p.metrics.months !== best.metrics.months) return p.metrics.months < best.metrics.months;
     if (goal === "payment" || goal === "consolidate") {
-      const value = (x: Proposal) => x.metrics.monthly + (ctx.reliefFirst ? 0 : Math.max(0, x.stress[0].totalPaid - ctx.ref.paid) / RELIEF_PRICE_MAX);
+      const value = (x: Proposal) => x.metrics.monthly + (ctx.reliefFirst ? 0 : Math.max(0, x.stress[0].totalPaid - ctx.ref.paid) / payPrice(ctx));
       if (Math.abs(value(p) - value(best)) > 0.5) return value(p) < value(best);
     }
     return score(p) < score(best) - 1;
@@ -4290,7 +4296,7 @@ function judge(ctx: Ctx, goal: GoalId, solved: Solved, used: Plan, book: Book, r
     }
     // The price of relief (rules.ts RELIEF_PRICE_MAX): a relief that costs more than it can pay back, even
     // kept 30 years, leaves the client worse off than today on the goal's own measure (seed 4242 F17).
-    else if (goal === "payment" && R.due === 0 && !ctx.reliefFirst && book.paid[0] - ctx.ref.paid > RELIEF_PRICE_MAX * relief) {
+    else if (goal === "payment" && R.due === 0 && !ctx.reliefFirst && book.paid[0] - ctx.ref.paid > payPrice(ctx) * relief) {
       status = "no-gain";
       note = `ההחזר יורד ב-${nis(relief)}, אבל כל שקל הקלה בחודש עולה כ-${nis((book.paid[0] - ctx.ref.paid) / Math.max(1, relief))} בסך התשלומים בתחזית, יותר מ-₪${RELIEF_PRICE_MAX} שהקלה יכולה להחזיר גם אם תימשך 30 שנה.`;
     }
@@ -5571,16 +5577,6 @@ function caveatsOf(ctx: Ctx, goal: GoalId, book: Book, refi: Set<string>, fPaidD
   if (moved.some((d) => d.interestOnly)) out.push("מסלולי ריבית בלבד מוחלפים במסלולים שמחזירים קרן כל חודש, ולכן חלק משינוי ההחזר הוא פירעון קרן ולא ריבית.");
   if (moved.some((d) => d.group === "mortgage" && d.segment === "allPurpose")) out.push("מסלולי משכנתא שמטרתם כל מטרה ממוחזרים ככסף לכל מטרה, כפי שבנק מתמחר אותם.");
   const neutral = MATERIAL.neutral(ctx.ref.paid);
-  // The price of relief held the payment (rules.ts RELIEF_PRICE_MAX): what it could reach, and why it stops.
-  const floorM = typeof solved.meta?.floorMonthly === "number" ? solved.meta.floorMonthly : null;
-  const floorP = typeof solved.meta?.floorPaid === "number" ? solved.meta.floorPaid : null;
-  if (goal === "payment" && floorM !== null && floorP !== null && book.metrics.monthly - floorM >= SLIVER_GIVE.monthly(ctx.ref.monthly)) {
-    const price = (floorP - book.paid[0]) / (book.metrics.monthly - floorM);
-    if (price > RELIEF_PRICE_MAX)
-      out.push(
-        `ההחזר יכול לרדת עוד עד ${nis(floorM)} בחודש, אבל שם כל שקל הקלה בחודש עולה כ-${nis(price)} בסך התשלומים בתחזית, יותר מ-₪${RELIEF_PRICE_MAX} שהקלה יכולה להחזיר גם אם תימשך 30 שנה, ולכן התמהיל נעצר כאן.`
-      );
-  }
   if (goal === "payment" && fPaidDelta > neutral) {
     const relief = ctx.ref.monthly - book.metrics.monthly;
     const yearsOfRelief = relief > 0 ? fPaidDelta / (relief * 12) : Infinity;
@@ -6618,8 +6614,7 @@ function adoptAcross(ctx: Ctx, solvedBy: Map<GoalId, Solved>) {
       const ceil = paymentCeiling(sv.ctx ?? ctx);
       if (ceil !== null && view(sv).monthly > ceil + 0.5) continue;
       if (valueOf(sv) < valueOf(cur) - (homeward(sv) ? 0.5 : mMonthly) && keepsOffer(cur.ctx ?? ctx, cur.plan, sv.plan, sv.ctx ?? ctx)) {
-        const keep = Object.fromEntries(Object.entries(cur.meta ?? {}).filter(([k]) => k === "floorMonthly" || k === "floorPaid"));
-        solvedBy.set("payment", { ...sv, meta: { ...(sv.meta ?? {}), ...keep, guard: 0, adopted: g } });
+        solvedBy.set("payment", { ...sv, meta: { ...(sv.meta ?? {}), guard: 0, adopted: g } });
       }
     }
   const yrs = solvedBy.get("years");
@@ -7103,6 +7098,7 @@ function prepare(
     variant,
     cheapBy: new Map(cheap.map((x) => [x.id, x.by])),
     reliefFirst: false,
+    lowest: !!input.lowest,
   };
   // The override building past the client's blocks: relief comes first there, at any price (rules.ts
   // RELIEF_PRICE_MAX). On a clean file the override changes nothing, the price of relief included.
@@ -7479,7 +7475,6 @@ function buildIn(input0: AutoMixInput): AutoMixResult {
     const pay = solvedBy.get("payment");
     if (pay?.plan.ok) {
       const valueOf = (x: Solved) => payValue(x.ctx ?? ctx, bookOf(rowsOf(x.ctx ?? ctx, x.plan).rows, (x.ctx ?? ctx).input, (x.ctx ?? ctx).f));
-      const keep = Object.fromEntries(Object.entries(pay.meta ?? {}).filter(([k]) => k === "floorMonthly" || k === "floorPaid"));
       for (const [g, sv] of Array.from(solvedBy.entries())) {
         const cur = solvedBy.get("payment")!;
         if (g === "payment" || !sv.plan.ok || crosses(ctx, "payment", g) || lockedIn(sv.ctx ?? ctx, sv.plan, eligibilityIds(sv.ctx ?? ctx))) continue;
@@ -7491,7 +7486,7 @@ function buildIn(input0: AutoMixInput): AutoMixResult {
         const offers = refused && paysMaterially(sv.ctx ?? ctx, sv.plan) && quickJudge(sv.ctx ?? ctx, "payment", sv).status === "ok";
         const curOffers = !refused;
         if ((offers && (!curOffers || valueOf(sv) < valueOf(cur) - 0.5)) || (!refused && valueOf(sv) < valueOf(cur) - 0.5 && keepsOffer(cur.ctx ?? ctx, cur.plan, sv.plan, sv.ctx ?? ctx)))
-          solvedBy.set("payment", { ...sv, meta: { ...(sv.meta ?? {}), ...keep, guard: 0, adopted: g } });
+          solvedBy.set("payment", { ...sv, meta: { ...(sv.meta ?? {}), guard: 0, adopted: g } });
       }
     }
   }
@@ -7617,9 +7612,13 @@ function buildIn(input0: AutoMixInput): AutoMixResult {
   // recommendation, so none is named until the whole build has weighed them all. Nothing offered yet: no
   // provisional (a non-bank line may still come, and "nothing" must not flash first).
   // (Only the מחזור lines and גיוס הסכום: separate() replaces the bank's own איחוד lines. Astra speed review 2, P2.)
-  const firstLines = (cashLine ? [cashLine, ...proposals] : [...proposals]).filter((p) => p.section === "refi" || p.section === "cash");
-  if (onPartial && !input.goals && input.scope !== "all" && !bounds && firstLines.some((p) => p.status === "ok")) {
-    onPartial({
+  const ownLowest = !input.goals && input.scope !== "all" && !input.lowest && wanted.has("payment");
+  const partial = !!onPartial && !input.goals && input.scope !== "all" && !bounds;
+  // (On a copy: the lines themselves keep the priced payment goal until the sections are built from them.)
+  const early = partial && ownLowest ? adoptLowest(ctx, proposals.map((p) => ({ ...p })), lowestOf(inputH, "goal")) : proposals;
+  const firstLines = (cashLine ? [cashLine, ...early] : [...early]).filter((p) => p.section === "refi" || p.section === "cash");
+  if (partial && firstLines.some((p) => p.status === "ok")) {
+    onPartial!({
       ok: true,
       provisional: true,
       today: today.metrics,
@@ -7634,11 +7633,15 @@ function buildIn(input0: AutoMixInput): AutoMixResult {
       ms: now() - t0,
     });
   }
-  if (!input.goals && input.scope !== "all" && !bounds) separate(inputH, ctx, proposals);
+  const sections = (!input.goals || input.lowest === "section") && input.scope !== "all" && !bounds;
+  // (A build behind the lowest-payment lines hands its own nested builds the goal alone, never the section again.)
+  const inputN: AutoMixInput = input.lowest ? { ...inputH, lowest: "goal" } : inputH;
+  if (sections) separate(inputN, ctx, proposals);
   // WHO LENDS (/aa111test, owner 2026-12-12: "whether he will be accepted on בנקאי or it should be offered on חוץ
   // בנקאי"): a מחזור goal the bank refuses is solved at the lenders of the book that take this client.
-  const fallback = !input.goals && input.scope !== "all" && !bounds ? nonbankFallback(inputH, ctx, proposals) : [];
+  const fallback = sections ? nonbankFallback(inputN, ctx, proposals) : [];
   if (!input.goals && input.scope !== "all" && !bounds) refiNonbankOf(inputH, ctx, proposals, fallback);
+  if (ownLowest) adoptLowest(ctx, proposals, lowestOf(inputH, bounds ? "goal" : "section"));
   if (cashLine) proposals.unshift(cashLine);
   const recommended = recommendationOf(ctx, proposals);
   const mostSaving = mostSavingOf(ctx, proposals, recommended);
@@ -7927,7 +7930,11 @@ function separate(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): void {
   const neutral = MATERIAL.neutral(ctx.ref.paid);
   const relief = (p: Proposal) => ctx.ref.monthly - p.metrics.monthly;
   /** The payment goal's measure (payValue): month one, and what it pays above the reference at ₪360 per ₪1 of relief. */
-  const payWorth = (p: Proposal) => p.metrics.monthly + Math.max(0, fP(p)) / RELIEF_PRICE_MAX;
+  const payWorth = (p: Proposal) => p.metrics.monthly + Math.max(0, fP(p)) / payPrice(ctx);
+  // The pass behind the lowest-payment lines (AutoMixInput.lowest) builds those lines only.
+  const low = ctx.lowest;
+  const GOALS: Cand["goal"][] = low ? ["payment"] : ["consolidate", "payment", "savings"];
+  const SOLVED: Cand["goal"][] = low ? ["payment"] : ["payment", "savings"];
   /** The savings goal's measure (its λ): the forecast's total paid and the worst economy's, 3 to 1. */
   const savJ = (p: Proposal) => (p.stress.length ? (1 - LAMBDA.savings) * p.stress[0].totalPaid + LAMBDA.savings * Math.max(...p.stress.map((x) => x.totalPaid)) : Infinity);
   const monthlyMargin = MATERIAL.monthly(ctx.ref.monthly);
@@ -7968,14 +7975,14 @@ function separate(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): void {
   const mainCons = proposals.find((p) => p.goal === "consolidate");
   if (mainCons) cands.push({ goal: "consolidate", p: mainCons, kind: ownKind, onFree: false });
   // The client's own lender kind: the payment and savings goals with the mortgage held.
-  take(buildAutoMix({ ...input, goals: ["payment", "savings"], scope: "loans" }), ownKind, ["payment", "savings"]);
+  take(buildAutoMix({ ...input, goals: SOLVED, scope: "loans" }), ownKind, SOLVED);
   // A non-bank lender behind the bank mortgage, beside a bank client (a lender kind the advisor fixed is respected).
   // מאוזן is solved on its own, as the build before solved it: solved beside the payment and savings goals, the
   // polish across them moved it (r01+r02 at 65% LTV: ₪1,724 a month for ₪100,232 became ₪3,444 for ₪771,025).
   if (bankTier && auto) {
     const nbProfile = { ...input.profile, tier: "nonbank" as const, override };
-    take(buildAutoMix({ ...input, goals: ["consolidate"], profile: nbProfile, lenderAlts: true }), "nonbank", ["consolidate"]);
-    take(buildAutoMix({ ...input, goals: ["payment", "savings"], scope: "loans", profile: nbProfile, lenderAlts: true }), "nonbank", ["payment", "savings"]);
+    if (!low) take(buildAutoMix({ ...input, goals: ["consolidate"], profile: nbProfile, lenderAlts: true }), "nonbank", ["consolidate"]);
+    take(buildAutoMix({ ...input, goals: SOLVED, scope: "loans", profile: nbProfile, lenderAlts: true }), "nonbank", SOLVED);
   }
   // AGAINST THE CLIENT'S OTHER, MORTGAGE-FREE PROPERTY (ClientProfile.freeProperty): the same goals on a first
   // lien there, solved on the loans alone with that property's value; the mortgage rows stand as they are.
@@ -7995,8 +8002,8 @@ function separate(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): void {
       const profile = { ...input.profile, propertyValue: free, freeProperty: null, income, budget, tier: k.tier, override };
       const lift = (p: Proposal): Proposal => ({ ...liftOf(ctx, p, mortRows, proposals), onFreeProperty: true, structure: k.kind === "nonbank" ? "firstLien" : "bank" });
       // (מאוזן on its own, as above.)
-      take(buildAutoMix({ ...input, master: loansOnly, goals: ["consolidate"], profile }), k.kind, ["consolidate"], lift);
-      take(buildAutoMix({ ...input, master: loansOnly, goals: ["payment", "savings"], scope: "loans", profile }), k.kind, ["payment", "savings"], lift);
+      if (!low) take(buildAutoMix({ ...input, master: loansOnly, goals: ["consolidate"], profile }), k.kind, ["consolidate"], lift);
+      take(buildAutoMix({ ...input, master: loansOnly, goals: SOLVED, scope: "loans", profile }), k.kind, SOLVED, lift);
     }
   }
   /*
@@ -8009,12 +8016,15 @@ function separate(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): void {
    * two read as one line. A saving is held to the household's budget; relief and מאוזן to the bank part's payment.
    */
   const secondFloor = Math.min(...NONBANK_LENDERS.tracks.filter((t) => t.lien === "second").map((t) => lenderRate(t, "A")));
+  // (A loan cheaper than any second lien is left out of a split, except on the lowest-payment lines: a short cheap loan
+  // spread over a long second lien relieves the payment most of all, and the solve decides.)
+  const leftWorth = (d: Debt) => low || d.rate > secondFloor;
   if (bankTier && auto && ctx.debts.some((d) => d.group === "mortgage" && !d.forced))
-    for (const goal of ["consolidate", "payment", "savings"] as Cand["goal"][]) {
+    for (const goal of GOALS) {
       const b = cands.find((c) => c.goal === goal && c.kind === "bank" && !c.onFree && c.p.status === "ok");
       if (!b) continue;
       const moved = new Set(b.p.moves.filter((m) => m.action !== "keep").map((m) => m.id));
-      if (!loans.some((d) => !moved.has(d.id) && d.rate > secondFloor)) continue;
+      if (!loans.some((d) => !moved.has(d.id) && leftWorth(d))) continue;
       const sp = splitOf(ctx, input, b.p, goal, override);
       if (sp) cands.push({ goal, p: sp, kind: "nonbank", onFree: false, split: true });
     }
@@ -8030,14 +8040,20 @@ function separate(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): void {
       if (c.p.status === "ok" && (c.goal === "payment" && !cashHere ? relief(c.p) <= 0.5 : c.goal === "consolidate" || c.goal === "payment" ? relief(c.p) < -0.5 : false))
         c.p = { ...c.p, status: "no-gain", note: `ההחזר ${nis(c.p.metrics.monthly)} ${relief(c.p) < -0.5 ? "גבוה מ" : "אינו נמוך מ"}-${nis(ctx.ref.monthly)}, הדרך הזולה ביותר לסלק את החוב שעומד לפירעון.` };
   const costsNoMore = (p: Proposal) => fP(p) <= neutral;
-  /** Does x beat the incumbent materially on the goal's own measure? */
-  const beats = (goal: Cand["goal"], x: Proposal, inc: Proposal): boolean => {
-    if (goal === "payment") return payWorth(x) < payWorth(inc) - monthlyMargin;
-    if (goal === "savings") return savJ(x) < savJ(inc) - loansMargin;
+  /** On the lowest-payment lines: the lower month one, and between payments within the tie (SLIVER_GIVE) the cheaper. */
+  const lowerPay = (x: Proposal, inc: Proposal, margin: number): boolean => {
+    const d = inc.metrics.monthly - x.metrics.monthly;
+    return margin === 0 && Math.abs(d) <= SLIVER_GIVE.monthly(ctx.ref.monthly) ? fP(x) < fP(inc) - 1 : d > margin;
+  };
+  /** Does x beat the incumbent on the goal's own measure, materially (against the bank) or plainly (`plain`, between the others)? */
+  const beats = (goal: Cand["goal"], x: Proposal, inc: Proposal, plain = false): boolean => {
+    const [mm, lm] = plain ? [0, 0] : [monthlyMargin, loansMargin];
+    if (goal === "payment") return low ? lowerPay(x, inc, mm) : payWorth(x) < payWorth(inc) - mm;
+    if (goal === "savings") return savJ(x) < savJ(inc) - lm;
     // מאוזן: a relief that costs nothing more beats one that costs, then the deeper relief, then the value test.
     if (costsNoMore(x) !== costsNoMore(inc)) return costsNoMore(x) && relief(x) >= monthlyMargin;
-    if (costsNoMore(x)) return relief(x) > relief(inc) + monthlyMargin;
-    return payWorth(x) < payWorth(inc) - monthlyMargin;
+    if (costsNoMore(x)) return relief(x) > relief(inc) + mm;
+    return payWorth(x) < payWorth(inc) - mm;
   };
   const where = (c: Cand): string => {
     const lender = c.p.lender?.name;
@@ -8073,7 +8089,7 @@ function separate(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): void {
   const LINE: Record<Cand["goal"], GoalId> = { consolidate: "consolidate", payment: "consolidatePayment", savings: "consolidateSavings" };
   const lines: Proposal[] = [];
   const chosen: Cand[] = [];
-  for (const goal of ["consolidate", "payment", "savings"] as Cand["goal"][]) {
+  for (const goal of GOALS) {
     const ok = cands.filter((c) => c.goal === goal && c.p.status === "ok");
     if (!ok.length) {
       // מאוזן keeps its own line when nothing is offered, with the bank's reason (no-gain or unavailable, and why).
@@ -8099,8 +8115,14 @@ function separate(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): void {
       }
       continue;
     }
-    let best = ok.find((c) => c.kind === "bank" && !c.onFree) ?? ok[0];
-    for (const c of ok) if (c !== best && beats(goal, c.p, best.p)) best = c;
+    // The home's bank is the incumbent; the best of the other ways, chosen among themselves with no head start, must
+    // beat it materially. (Each was weighed in turn against the leader by the bank's margin, so the first non-bank
+    // way kept its place: 2026-12-18, a new file's lowest payment stood at ₪12,612 at one lender beside the split's
+    // ₪12,123, which also cost ₪342,441 less.)
+    const bankOwn = ok.find((c) => c.kind === "bank" && !c.onFree);
+    const others = ok.filter((c) => c !== bankOwn);
+    const rival = others.length ? others.reduce((b, c) => (c !== b && beats(goal, c.p, b.p, true) ? c : b)) : undefined;
+    const best = !bankOwn ? rival! : rival && beats(goal, rival.p, bankOwn.p) ? rival : bankOwn;
     chosen.push(best);
     const id = LINE[goal];
     const line = relabel(withMine(best.p), id, best.p.status === "ok" ? leadOf(best) : undefined);
@@ -8127,7 +8149,7 @@ function separate(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): void {
   if (bankTier && !chosen.some((c) => c.kind === "nonbank")) {
     const nb = (g: Cand["goal"]) => cands.find((c) => c.goal === g && c.kind === "nonbank" && !c.onFree);
     const c = [nb("consolidate"), nb("payment")].find((x) => x?.p.status === "ok") ?? nb("consolidate");
-    if (c) lines.push({ ...relabel(withMine(c.p), "consolidateNonbank", c.p.status === "ok" ? leadOf(c) : undefined), ...(c.p.status === "ok" ? { tagline: `${where(c)}. החלופה כשהבנק אינו מאשר: יחס ההחזר ושיעור המימון הם מדיניות המלווה` } : {}) });
+    if (c) lines.push({ ...relabel(withMine(c.p), "consolidateNonbank", c.p.status === "ok" ? leadOf(c) : undefined), ...(c.goal === "payment" ? { basis: "payment" as const } : {}), ...(c.p.status === "ok" ? { tagline: `${where(c)}. החלופה כשהבנק אינו מאשר: יחס ההחזר ושיעור המימון הם מדיניות המלווה` } : {}) });
   }
   // The section's lines replace the main build's own איחוד line, in the section's order.
   const at = proposals.findIndex((p) => p.goal === "consolidate");
@@ -8163,14 +8185,24 @@ function separate(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): void {
   // The value test on the line's relief and saving together (the old line's measure, kept for מאוזן).
   const worth = (p: Proposal) => p.metrics.monthly + fP(p) / RELIEF_PRICE_MAX;
   const joint: Proposal[] = [];
+  const jointSplits: Proposal[] = [];
   let jointRec: Proposal | undefined;
   // A separate lender offering consolidation says nothing about the feasibility
   // of one bank file sharing setup costs and payment room across both debts.
   if (bankTier && ctx.debts.some((d) => d.group === "mortgage" && !d.lock)) {
-    const j = buildAutoMix({ ...input, goals: undefined, scope: "all" });
+    const j = buildAutoMix({ ...input, goals: low ? ["payment"] : undefined, scope: "all" });
     const both = j.ok ? j.proposals.filter((x) => x.status === "ok" && x.section === "refi" && movesBoth(x)) : [];
     jointRec = both.find((x) => x.goal === j.recommended) ?? both.reduce<Proposal | undefined>((b, x) => (!b || worth(x) < worth(b) ? x : b), undefined);
     joint.push(...both);
+    // THE SPLIT, for both together (the lowest-payment line): the bank's one deal takes the mortgage and the loans its
+    // rules allow, and the dear loans it leaves go to a non-bank lender behind it, as the איחוד's own split does.
+    if (low && auto && !(ctx.ref.due > 0))
+      for (const b of both) {
+        const moved = new Set(b.moves.filter((m) => m.action !== "keep").map((m) => m.id));
+        if (!loans.some((d) => !moved.has(d.id) && leftWorth(d))) continue;
+        const sp = splitOf(ctx, input, b, "payment", override);
+        if (sp) jointSplits.push({ ...sp, goal: "together", basis: b.goal, label: LABEL.together, tagline: TAGLINE.together, section: "together" });
+      }
   }
   const jointLine = (p: Proposal): Proposal => ({ ...relabel(p, "together", `מחזור ואיחוד בעסקה אחת בבנק: ${LABEL[p.goal]} של המשכנתא, ועד ${loansText} בתוכו.`), basis: p.goal });
   // Two loans, read as one line, only where each stays a deal of its own: no debt due now (the reference clears
@@ -8184,7 +8216,7 @@ function separate(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): void {
     return all ? sum(on.filter((l) => isLinkedPath(Number(l.path_id))).map((l) => Number(l.amount) || 0)) / all : 0;
   };
   const linkedToday = linkedShare(input.master);
-  const unions: Proposal[] = [];
+  const unions: Proposal[] = jointSplits.filter((p) => p.status === "ok" && linkedShare(p.rows) <= Math.max(LINKED_MAX, linkedToday) + 0.005);
   if (!(ctx.ref.due > 0))
     for (const c of cands.filter((x) => x.p.status === "ok" && (x.onFree || (x.kind === "nonbank" && x.p.structure === "secondLien"))))
       // (The מחזור at a bank: behind a non-bank first lien that just took the whole mortgage, a second non-bank
@@ -8200,7 +8232,7 @@ function separate(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): void {
   // are, so it never spends the relief the איחוד frees. The איחוד at a separate lender with the most relief that
   // is worth its price is set in place, and the savings goal is solved again on the mortgage at the household's
   // budget: the freed payment goes into shorter, cheaper mortgage money (one bank deal does this in its own solve).
-  if (!(ctx.ref.due > 0) && bankTier) {
+  if (!(ctx.ref.due > 0) && bankTier && !low) {
     const sep = cands.filter((c) => c.p.status === "ok" && (c.onFree || c.split || (c.kind === "nonbank" && c.p.structure === "secondLien")) && relief(c.p) >= monthlyMargin && fP(c.p) <= relief(c.p) * RELIEF_PRICE_MAX);
     const most = (xs: Cand[]) => xs.reduce<Cand | null>((b, x) => (!b || relief(x.p) > relief(b.p) ? x : b), null);
     // The override lifts the cost share, so lifting it must never take a line away: the איחוד with the most relief
@@ -8218,31 +8250,36 @@ function separate(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): void {
   }
   // Only a combined line that gives the client something: relief at no higher cost than the price of relief,
   // or a saving at no higher a payment (a two-lender pair can be worse than today: ltv-binds).
-  const gives = (p: Proposal) => p.status === "ok" && ((relief(p) > 0.5 && fP(p) <= relief(p) * RELIEF_PRICE_MAX) || (fP(p) < 0 && relief(p) >= -0.5));
+  const gives = (p: Proposal) => p.status === "ok" && ((relief(p) > 0.5 && fP(p) <= relief(p) * payPrice(ctx)) || (fP(p) < 0 && relief(p) >= -0.5));
   const all = [...joint.map(jointLine), ...unions].filter(gives);
   const out: Proposal[] = [];
   // מאוזן, as before: the joint build's recommendation and every union, the best by the value test.
   // (A line with no material relief is the saving's, not a balance: it is offered there, below.)
   const balancedAll = [...(jointRec ? [jointLine(jointRec)] : []), ...unions].filter(gives);
   const balancedCands = balancedAll.some((p) => relief(p) >= monthlyMargin) ? balancedAll.filter((p) => relief(p) >= monthlyMargin) : balancedAll;
-  if (balancedCands.length) out.push(balancedCands.reduce((b, p) => (worth(p) < worth(b) ? p : b)));
+  if (balancedCands.length && !low) out.push(balancedCands.reduce((b, p) => (worth(p) < worth(b) ? p : b)));
   // The lowest payment: the payment goal's measure; one bank deal is the incumbent a pair must beat materially.
-  const pickBy = (ps: Proposal[], better: (x: Proposal, inc: Proposal) => boolean) => {
-    const inc = ps.find((p) => p.structure === "bank" && !p.onFreeProperty) ?? ps[0];
-    return ps.reduce((b, x) => (x !== b && better(x, b) ? x : b), inc);
+  // (The two-lender ways among themselves first, with no head start, then the best of them against the bank's deal.)
+  const pickBy = (ps: Proposal[], better: (x: Proposal, inc: Proposal, plain: boolean) => boolean) => {
+    const bankDeal = (p: Proposal) => p.structure === "bank" && !p.onFreeProperty;
+    const best = (xs: Proposal[]) => (xs.length ? xs.reduce((b, x) => (x !== b && better(x, b, true) ? x : b)) : undefined);
+    const inc = ps.find(bankDeal);
+    const own = inc && ps.filter(bankDeal).reduce((b, x) => (x !== b && better(x, b, false) ? x : b), inc);
+    const rival = best(ps.filter((p) => !bankDeal(p)));
+    return !own ? rival! : rival && better(rival, own, false) ? rival : own;
   };
   const payC = all.filter((p) => relief(p) >= monthlyMargin);
   if (payC.length) {
     const jp = payC.filter((p) => p.basis === "payment" && p.structure === "bank" && !p.onFreeProperty);
-    const best = pickBy(jp.length ? [...jp, ...payC.filter((p) => !jp.includes(p))] : payC, (x, inc) => payWorth(x) < payWorth(inc) - monthlyMargin);
+    const best = pickBy(jp.length ? [...jp, ...payC.filter((p) => !jp.includes(p))] : payC, (x, inc, plain) => (low ? lowerPay(x, inc, plain ? 0 : monthlyMargin) : payWorth(x) < payWorth(inc) - (plain ? 0 : monthlyMargin)));
     out.push({ ...best, goal: "togetherPayment", label: LABEL.togetherPayment, tagline: TAGLINE.togetherPayment, section: "together" });
   }
   // The saving: no higher a payment than the budget, the least paid on savings' measure; a material saving only.
   // (And the board's typed read-out no dearer than today's, as the savings goal holds it.)
-  const savC = all.filter((p) => p.metrics.monthly <= ctx.budget + 0.5 && fP(p) < -costMargin && p.metrics.totalPaid - ctx.ref.typedPaid <= neutral);
+  const savC = (low ? [] : all).filter((p) => p.metrics.monthly <= ctx.budget + 0.5 && fP(p) < -costMargin && p.metrics.totalPaid - ctx.ref.typedPaid <= neutral);
   if (savC.length) {
     const js = savC.filter((p) => p.basis === "savings" && p.structure === "bank" && !p.onFreeProperty);
-    const best = pickBy(js.length ? [...js, ...savC.filter((p) => !js.includes(p))] : savC, (x, inc) => savJ(x) < savJ(inc) - costMargin);
+    const best = pickBy(js.length ? [...js, ...savC.filter((p) => !js.includes(p))] : savC, (x, inc, plain) => savJ(x) < savJ(inc) - (plain ? 0 : costMargin));
     out.push({ ...best, goal: "togetherSavings", label: LABEL.togetherSavings, tagline: TAGLINE.togetherSavings, section: "together" });
   }
   // The same test between the combined lines (r03: a two-lender מאוזן ₪6,708 lower for ₪207,883 beside one bank
@@ -8463,7 +8500,8 @@ function splitOf(ctx: Ctx, input: AutoMixInput, bank: Proposal, goal: "consolida
   const bankNew = sum(bank.tranches.map((x) => x.amount));
   const nbMoved = np.moves.filter((m) => m.action !== "keep" && m.group === "loan");
   const lender = np.lender?.name ?? "מלווה חוץ בנקאי";
-  const why = `שתי הלוואות כנגד הנכס: בבנק לכל מטרה ${nis(bankNew)}, עד גבול הכללים של הבנק, ואצל ${lender} בשעבוד שני ${nis(nbNew)} ${nbMoved.length === 1 ? "להלוואה שנשארה" : `ל-${nbMoved.length} ההלוואות שנשארו`}, היקרות מהמחיר שלו.`;
+  const withMortgage = bank.moves.some((m) => m.action !== "keep" && m.group === "mortgage");
+  const why = `שתי הלוואות כנגד הנכס: ${withMortgage ? `בבנק ${nis(bankNew)}, המשכנתא והלוואות בתוכה` : `בבנק לכל מטרה ${nis(bankNew)}`}, עד גבול הכללים של הבנק, ואצל ${lender} בשעבוד שני ${nis(nbNew)} ${nbMoved.length === 1 ? "להלוואה שנשארה" : `ל-${nbMoved.length} ההלוואות שנשארו`}, היקרות מהמחיר שלו.`;
   const line = composeLine(ctx, rows, [bank, np], { reasons: [] }, ["הבנק", lender]);
   return {
     ...line,
@@ -8797,6 +8835,60 @@ function nonbankFallback(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): 
 }
 
 /**
+ * THE LOWEST-PAYMENT LINES (owner, 2026-12-18: "drop the החזר חודשי as much as possible … in expense of paying more in
+ * general"): החזר חודשי נמוך, איחוד בהחזר נמוך and מחזור ואיחוד בהחזר נמוך, built again with no price on relief
+ * (rules.ts LOWEST_PRICE_MAX) under every other rule: 329, the client's value, age and income, the lenders' own
+ * limits, the five-year payment guard. A pass of its own beside the main build, not a change in it: the priced payment
+ * goal also weighs מאוזן and funds the combined savings, and pricing it at nothing moved those lines (2026-12-18: one
+ * savings line lost and one ₪308k worse on 36 new files).
+ */
+const LOWEST_LINES: GoalId[] = ["payment", "consolidatePayment", "togetherPayment"];
+function lowestOf(input: AutoMixInput, lowest: "goal" | "section"): Proposal[] {
+  const r = buildAutoMix({ ...input, goals: ["payment"], lowest });
+  return r.ok ? r.proposals : [];
+}
+/**
+ * The lowest-payment lines take their place where they relieve more than the priced line (never less: the priced one
+ * stays where the pass found nothing lower), or as much for less. What the last shekels of relief cost is said on the
+ * line, against the priced answer it replaced. Changes `proposals` in place, and returns it.
+ */
+function adoptLowest(ctx: Ctx, proposals: Proposal[], lines: Proposal[]): Proposal[] {
+  const changed = new Set<GoalId>();
+  const total = (p: Proposal) => p.stress[0]?.totalPaid ?? p.metrics.totalPaid;
+  for (const id of [...LOWEST_LINES, "consolidateNonbank"] as GoalId[]) {
+    const i = proposals.findIndex((p) => p.goal === id);
+    const old = i >= 0 ? proposals[i] : undefined;
+    if (id === "consolidateNonbank" && old?.basis !== "payment") continue;
+    const line = lines.find((p) => p.goal === id && p.status === "ok");
+    if (!line) continue;
+    const gain = old?.status === "ok" ? old.metrics.monthly - line.metrics.monthly : Infinity;
+    if (!(gain > 0.5 || (gain >= -0.5 && old && total(line) < total(old) - 1))) continue;
+    const next: Proposal = { ...line, sameAs: undefined, caveats: line.caveats.slice() };
+    if (old?.status === "ok" && total(line) - total(old) >= MATERIAL.cost(todayCostOf(ctx)))
+      next.caveats.push(`ההחזר כאן הוא הנמוך ביותר שהכללים מאפשרים. בהחזר של ${nis(old.metrics.monthly)}, ${nis(gain)} יותר בחודש, משלמים ${nis(total(line) - total(old))} פחות בסך הכול.`);
+    if (i >= 0) proposals[i] = next;
+    else {
+      // In the section's order: after its מאוזן, before its saving; a section of its own at the end.
+      const at = proposals.findIndex((p) => p.section === next.section && p.goal !== "consolidate" && p.goal !== "together");
+      const last = proposals.reduce((b, p, k) => (p.section === next.section ? k : b), -1);
+      proposals.splice(at >= 0 ? at : last >= 0 ? last + 1 : proposals.length, 0, next);
+    }
+    changed.add(id);
+  }
+  // Fold again among the lines this changed: identical answers of one section point at the first.
+  if (changed.size) {
+    for (const p of proposals) if (p.sameAs && (changed.has(p.sameAs) || changed.has(p.goal))) p.sameAs = undefined;
+    for (let i = 0; i < proposals.length; i++)
+      for (let j = i + 1; j < proposals.length; j++) {
+        const [a, b] = [proposals[i], proposals[j]];
+        if (a.sameAs || b.sameAs || a.status !== "ok" || b.status !== "ok" || a.section !== b.section) continue;
+        if (sameMix(a, b) && a.structure === b.structure && a.lender?.name === b.lender?.name && !!a.onFreeProperty === !!b.onFreeProperty) b.sameAs = a.goal;
+      }
+  }
+  return proposals;
+}
+
+/**
  * מחזור חוץ בנקאי BESIDE THE BANK (owner, 2026-12-12, via the "דרגה ראשונה/שניה" session): a client a bank lends to,
  * whose report carries signals a bank may refuse on (TierInfo.signals), keeps every bank line and gets one more: the
  * best מחזור at the lenders of the book that take them (מאוזן; else the lowest payment), so the advisor holds the
@@ -8808,8 +8900,13 @@ function refiNonbankOf(input: AutoMixInput, ctx: Ctx, proposals: Proposal[], fal
   if (input.profile.tier !== "auto" || tier.tier === "nonbank" || !tier.signals?.length || fallback.length) return;
   const r = buildAutoMix({ ...input, goals: ["balanced", "payment"], profile: { ...input.profile, tier: "nonbank" } });
   if (!r.ok) return;
-  const pick = (["balanced", "payment"] as GoalId[]).map((g) => r.proposals.find((p) => p.goal === g)).find((p) => p?.status === "ok" && p.lender);
+  let pick = (["balanced", "payment"] as GoalId[]).map((g) => r.proposals.find((p) => p.goal === g)).find((p) => p?.status === "ok" && p.lender);
   if (!pick) return;
+  // (The lowest payment is shown as every lowest-payment line is: as low as the lender's rules let it go.)
+  if (pick.goal === "payment") {
+    const deeper = buildAutoMix({ ...input, goals: ["payment"], lowest: "goal", profile: { ...input.profile, tier: "nonbank" } }).proposals.find((p) => p.goal === "payment");
+    if (deeper?.status === "ok" && deeper.lender && deeper.metrics.monthly < pick.metrics.monthly) pick = deeper;
+  }
   const where = `אצל ${pick.lender!.name}, ${pick.structure === "secondLien" ? "בשעבוד שני מאחורי המשכנתא" : "בשעבוד ראשון במקום המשכנתא בבנק"}`;
   const lead = `בדוח ${tier.signals.join(", ")}, ובנק עלול להקשיח או לסרב. אם יסרב: ${LABEL[pick.goal]} ${where}, בהחזר ${nis(pick.metrics.monthly)} בחודש, לפי כללי המלווה בספר גופי המימון. המחיר הערכה, ויש לקבל הצעה בפועל לפני ההגשה.`;
   const line: Proposal = { ...pick, goal: "refiNonbank", label: LABEL.refiNonbank, tagline: `${where}. ${TAGLINE.refiNonbank}`, section: "refi", sameAs: undefined, basis: pick.goal, reasons: withLead(pick.reasons, lead) };

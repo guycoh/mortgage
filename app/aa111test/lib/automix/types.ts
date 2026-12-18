@@ -201,6 +201,12 @@ export type AutoMixInput = {
    */
   scope?: "refi" | "all" | "loans";
   /**
+   * Internal: the build behind the sheet's lowest-payment lines (index.ts lowestOf). The payment goal alone, with no
+   * price on relief (rules.ts LOWEST_PRICE_MAX). "goal": that goal only; "section": the איחוד and מחזור ואיחוד
+   * lowest-payment lines too.
+   */
+  lowest?: "goal" | "section";
+  /**
    * The board's analysis of the credit report(s) behind the master
    * (analyseReports, the same object the analysis modal reads). Optional — a
    * bank letter has none. It is the only place arrears, enforcement,

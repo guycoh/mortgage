@@ -116,6 +116,15 @@ export const trackCap = (today: number) => Math.max(TRACK_SHARE_MAX, today);
  * override changes nothing, this included.
  */
 export const RELIEF_PRICE_MAX = 360;
+/**
+ * The same price on the lowest-payment LINES (החזר חודשי נמוך, alone, with the איחוד and with both): in effect none.
+ * Owner, 2026-12-18: "for החזר חודשי נמוך we want to lower the החזר חודשי in expense of paying more in general, that
+ * is ok as long as we drop the החזר חודשי as much as possible to relief at that point in time". At ₪360 the lines
+ * stopped short of it on 30 of 36 new files (median ₪580 of total per further ₪1, nearly all of it the term from 23-25
+ * years to 30). Cost only breaks ties: ₪1,000,000 is the weight the override's relief-first build always had. The
+ * price of ₪360 stays where relief is weighed against saving (מאוזן, the recommendation, the combined lines).
+ */
+export const LOWEST_PRICE_MAX = 1_000_000;
 
 /**
  * Balloon money: בלון חלקי (interest only, the principal at the end) and בלון מלא (nothing paid until
