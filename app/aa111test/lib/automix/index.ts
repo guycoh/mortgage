@@ -8691,7 +8691,9 @@ function fundedOf(ctx: Ctx, input: AutoMixInput, cons: Proposal, onFree: boolean
     ...(onFree ? { onFreeProperty: true } : {}),
     ...(cons.lender ? { lender: cons.lender } : {}),
     structureWhy: why,
-    reasons: figureReasons(ctx, line, why, [...sp.reasons.slice(0, 1), ...sp.reasons.filter((x) => ELIGIBILITY_REASON.test(x))]),
+    // (On the lowest payment the part's own sentence states the part's relief and its price, not the pair's: left out, as
+    // splitOf leaves it. fuzz 2026 F4: ₪554,588 quoted on a line that costs ₪807,260.)
+    reasons: figureReasons(ctx, line, why, [...sp.reasons.slice(0, 1).filter((x) => goal === "savings" || !/ההחזר|בתחזית|סך התשלומים/.test(x)), ...sp.reasons.filter((x) => ELIGIBILITY_REASON.test(x))]),
   };
 }
 
