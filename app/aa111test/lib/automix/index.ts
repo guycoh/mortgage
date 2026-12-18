@@ -7918,7 +7918,7 @@ function paceOn(ctx: Ctx, p: Proposal): void {
   };
   const keep = race(today);
   const move = race(offer);
-  const diff = Math.round(move.total - keep.total);
+  const diff = Math.round(move.total) - Math.round(keep.total);
   const five = Math.min(60, H);
   const lasting = five ? sum(a.slice(0, five).map((x, m) => x - b[m])) / five : 0;
   const worse = diff > MATERIAL.cost(todayCostOf(ctx));

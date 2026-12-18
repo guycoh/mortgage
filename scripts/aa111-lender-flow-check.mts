@@ -197,7 +197,7 @@ for (const s of sets) {
 // proof's invariants (automix-verify), and the tier's own rules said again here:
 //   the grade from the flags · a restricted account gets no lender of the book · a bank tier's signals get their
 //   card and a non-bank מחזור beside the bank's · every line at a named lender holds that lender's product.
-const V = verifier(market, forecast);
+const V = verifier(market, forecast, { lowest: true });
 {
   let st = SEED >>> 0;
   const rnd = () => {

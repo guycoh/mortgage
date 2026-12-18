@@ -11,7 +11,14 @@ import type { MarketSnapshot } from "../app/aa107test/lib/market";
 import type { Forecast } from "../app/aa102test/lib/forecast";
 void __test;
 
-export function verifier(market: MarketSnapshot, forecast: Forecast | null) {
+/**
+ * `lowest` (/aa111test, 2026-12-18): its lowest-payment lines carry no price on relief (rules.ts LOWEST_PRICE_MAX), and
+ * its recommendation passes over an offer that the same payment on today's loans beats (Proposal.pace). The other
+ * engines keep the owner's ₪360 on every line.
+ */
+export function verifier(market: MarketSnapshot, forecast: Forecast | null, { lowest = false }: { lowest?: boolean } = {}) {
+  const LINE_PRICE = lowest ? 1_000_000 : RELIEF_PRICE_MAX;
+  const sound = (p: Proposal) => !lowest || (p as { pace?: { sound: boolean } }).pace?.sound !== false;
   const fmt = (x: number) => Math.round(x).toLocaleString("en-US");
   let passed = 0;
   const failures: string[] = [];
@@ -508,12 +515,12 @@ export function verifier(market: MarketSnapshot, forecast: Forecast | null) {
           // The איחוד lines (2026-12-10): the lowest payment worth its price, and a saving at no higher a payment.
           // (/aa111test: with a request for more money, the lowest-payment raise is the request itself, no worse than its
           // cheapest way: the reference.)
-          consolidatePayment: (r.dueNow?.items ?? []).some((x) => (x.kind as string) === "cash") ? relief > -0.5 : relief > 0.5 && (fP <= relief * RELIEF_PRICE_MAX + neutral || !!input.profile.override),
+          consolidatePayment: (r.dueNow?.items ?? []).some((x) => (x.kind as string) === "cash") ? relief > -0.5 : relief > 0.5 && (fP <= relief * LINE_PRICE + neutral || !!input.profile.override),
           consolidateSavings: fP < 0 && tP <= neutral,
           consolidateNonbank: relief > -0.5 && (ref ? true : d.monthly < 0),
           // מחזור ואיחוד יחד: relief, or a saving at no higher a payment.
           together: (relief > -0.5 && (ref ? true : d.monthly < 0)) || (fP < 0 && tP <= neutral && relief >= -0.5),
-          togetherPayment: relief > 0.5 && (fP <= relief * RELIEF_PRICE_MAX + neutral || !!input.profile.override),
+          togetherPayment: relief > 0.5 && (fP <= relief * LINE_PRICE + neutral || !!input.profile.override),
           togetherSavings: fP < 0 && tP <= neutral,
           // קיצור שנים never costs more than the reference, forecast or typed.
           years: (ref ? p.metrics.months < ref.months : d.months < 0) && fP <= neutral && tP <= neutral,
@@ -649,7 +656,7 @@ export function verifier(market: MarketSnapshot, forecast: Forecast | null) {
     const pay = by("payment");
     // (Relief first, at any price, only where the override builds past a block: index.ts Ctx.reliefFirst.)
     const reliefFirst = !!input.profile.override && r.blocks.length > 0;
-    const payValue = (p: Proposal) => p.metrics.monthly + (reliefFirst || !p.stress[0] ? 0 : Math.max(0, p.stress[0].totalPaid - p.stress[0].todayTotalPaid) / RELIEF_PRICE_MAX);
+    const payValue = (p: Proposal) => p.metrics.monthly + (reliefFirst || !p.stress[0] ? 0 : Math.max(0, p.stress[0].totalPaid - p.stress[0].todayTotalPaid) / LINE_PRICE);
     // Only where the payment goal offers a mix: a no-gain answer is shown as not offered, and another goal's
     // budget repair in proposalOf runs after the payment goal's last ordering pass (L46 tight: years repaired from
     // ₪3,843 to ₪3,748 while payment, no-gain on ₪58 of relief, read ₪5 worse on value).
@@ -756,7 +763,7 @@ export function verifier(market: MarketSnapshot, forecast: Forecast | null) {
     {
       const fP = (p: Proposal) => (p.stress[0] ? p.stress[0].totalPaid - p.stress[0].todayTotalPaid : 0);
       const nt = MATERIAL.neutral(r.proposals[0]?.stress[0]?.todayTotalPaid ?? 0);
-      const offered = (g: GoalId) => r.proposals.find((p) => p.goal === g && p.status === "ok" && !p.sameAs);
+      const offered = (g: GoalId) => r.proposals.find((p) => p.goal === g && p.status === "ok" && !p.sameAs && sound(p));
       const first = (["balanced", "savings", "stable", "years", "consolidate", "consolidateSavings", "consolidateNonbank"] as GoalId[]).find((g) => {
         const p = offered(g);
         return p && fP(p) <= nt;

@@ -101,4 +101,60 @@ const single = __test.prepare({ ...nb, forceLender: chosen.lender.key }, forecas
 if ("fail" in single) throw new Error(single.fail);
 assert.equal(single.ctx.lender?.key, chosen.lender.key);
 assert.equal(single.ctx.peers.length, 0);
+
+// THE LOWEST-PAYMENT LINES (2026-12-18): never above the goal solved at the owner's price of relief, no other line moved
+// by them, and no line of their section lower.
+{
+  const loans = [consumer(60), { ...consumer(30), id: "loan2", amount: 45000, rate: 9, source_monthly: undefined, source_monthly_basis: undefined }];
+  const whole: AutoMixInput = { ...input([home, ...loans]), scope: undefined, profile: { ...DEFAULT_PROFILE, income: 22000, age: 45, propertyValue: 1500000 } };
+  const r = buildAutoMix(whole);
+  const line = (g: string) => r.proposals.find((p) => p.goal === g && p.status === "ok");
+  const pricedPay = buildAutoMix({ ...whole, goals: ["payment"] }).proposals.find((p) => p.goal === "payment" && p.status === "ok");
+  const lowestPay = line("payment");
+  assert(pricedPay && lowestPay && lowestPay.metrics.monthly <= pricedPay.metrics.monthly);
+  for (const [goal, section] of [["payment", "refi"], ["consolidatePayment", "consolidate"], ["togetherPayment", "together"]]) {
+    const low = line(goal);
+    assert(low, `${goal} is offered`);
+    for (const p of r.proposals) if (p.status === "ok" && p.section === section && p.goal !== "refiNonbank") assert(low.metrics.monthly <= p.metrics.monthly + Math.max(10, 0.002 * r.today.monthly) + 0.5, `${p.goal} under ${goal}`);
+  }
+  for (const p of r.proposals) if (p.status === "ok") assert(p.checks.every((c) => c.ok), p.goal);
+
+  // איחוד from the client's own value, income and age only.
+  const sect = (profile: Partial<typeof whole.profile>) => {
+    const x = buildAutoMix({ ...whole, profile: { ...whole.profile, ...profile } });
+    return { needs: x.consolidationNeeds ?? [], lines: x.proposals.filter((p) => p.section === "consolidate" || p.section === "together") };
+  };
+  for (const [profile, needs] of [
+    [{ propertyValue: null }, ["propertyValue"]],
+    [{ income: null }, ["income"]],
+    [{ age: null }, ["age"]],
+    [{ propertyValue: null, income: null, age: null }, ["propertyValue", "income", "age"]],
+  ] as const) {
+    const s = sect(profile);
+    assert.deepEqual(s.needs, needs);
+    assert.deepEqual(s.lines.map((p) => [p.goal, p.status]), [["consolidate", "unavailable"]]);
+  }
+  assert.deepEqual(sect({}).needs, []);
+  // A value typed for the other, mortgage-free property only: every איחוד stands on that one.
+  const free = sect({ propertyValue: null, freeProperty: 1200000 });
+  assert.deepEqual(free.needs, []);
+  assert(free.lines.some((p) => p.status === "ok") && free.lines.every((p) => p.status !== "ok" || p.onFreeProperty));
+}
+// THE SAME PAYMENT ON TODAY'S LOANS: half the payment is a loan about to end, and the rest is cheap. Whatever a line
+// "saves" by holding the payment, it is neither recommended nor the most saving when that payment on today's loans beats it.
+{
+  const cheap = { ...home, amount: 500000, rate: 2.2, months: 280 } as ImportedLoan;
+  const ending = { ...home, id: "ending", amount: 52000, rate: 2, months: 9 } as ImportedLoan;
+  const dear = { ...home, id: "dear", amount: 160000, rate: 12, months: 320 } as ImportedLoan;
+  const r = buildAutoMix({ ...input([cheap, ending, dear]), scope: undefined, profile: { ...DEFAULT_PROFILE, tier: "nonbank" } });
+  for (const p of r.proposals) {
+    if (p.status !== "ok") continue;
+    if (p.goal === "payment") assert.equal(p.pace, undefined);
+    else if (p.pace) {
+      assert.equal(p.pace.diff, p.pace.offer - p.pace.keep);
+      if (p.pace.worse) assert.notEqual(r.mostSaving, p.goal);
+      if (!p.pace.sound) assert.notEqual(r.recommended, p.goal);
+    }
+  }
+}
 console.log("aa111 optimizer checks passed");
