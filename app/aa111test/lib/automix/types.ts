@@ -508,6 +508,13 @@ export type Proposal = {
     breakEvenMonths: number | null;
   };
 
+  /**
+   * The offer against today's loans paid at the same monthly sum (index.ts paceOn), ₪ in the BoI forecast: both pay
+   * `payment` a month or more, the spare prepays the dearest loan. `diff` = offer − keep (negative = a real saving);
+   * `months` = when today's loans would end that way; `lasting` = the average monthly relief over the next five years;
+   * `sound` = fit to be recommended. Absent on the lowest-payment lines and where debt is due now.
+   */
+  pace?: { payment: number; keep: number; offer: number; diff: number; months: number; lasting: number; sound: boolean };
   moves: DebtMove[];
   /**
    * `moves` for a short list: every move under SMALL_MOVE (rules.ts, ₪20,000) of

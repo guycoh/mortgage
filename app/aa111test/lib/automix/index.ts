@@ -7643,6 +7643,7 @@ function buildIn(input0: AutoMixInput): AutoMixResult {
   if (!input.goals && input.scope !== "all" && !bounds) refiNonbankOf(inputH, ctx, proposals, fallback);
   if (ownLowest) adoptLowest(ctx, proposals, lowestOf(inputH, bounds ? "goal" : "section"));
   if (cashLine) proposals.unshift(cashLine);
+  if (!input.goals && input.scope !== "all") for (const p of proposals) paceOn(ctx, p);
   const recommended = recommendationOf(ctx, proposals);
   const mostSaving = mostSavingOf(ctx, proposals, recommended);
   // (What opens a saving, and the reverse mortgage, answer the build without bounds; a bounded build is compared with it.)
@@ -7828,7 +7829,8 @@ function boundedLines(ctx: Ctx, bounds: NonNullable<Spec["bounds"]>, proposals: 
  * another offered goal saved money (L14: +₪248,298 while years saved ₪67,658);
  * in the back-test all 23 payment fallbacks cost more than keeping (mean +₪249,347).
  */
-function recommendationOf(ctx: Ctx, proposals: Proposal[]): GoalId | null {
+function recommendationOf(ctx: Ctx, proposals0: Proposal[]): GoalId | null {
+  const proposals = proposals0.filter((p) => !p.pace || p.pace.sound);
   const neutral = MATERIAL.neutral(ctx.ref.paid);
   const offered = (g: GoalId) => proposals.find((p) => p.goal === g && p.status === "ok" && !p.sameAs);
   const costsNoMoreThanRef = (p: Proposal) => (p.stress[0] ? p.stress[0].totalPaid - p.stress[0].todayTotalPaid : 0) <= neutral;
@@ -7855,6 +7857,73 @@ function recommendationOf(ctx: Ctx, proposals: Proposal[]): GoalId | null {
 }
 
 /**
+ * THE SAME PAYMENT ON TODAY'S LOANS (Proposal.pace). An offer's total is read against today's loans paid as they are
+ * scheduled, and there the payment falls each time a loan ends: an offer that holds it high for years pays less in
+ * total even at dearer money, and read as a saving (2026-12-18, a new file: ₪11,465 a month, half of it a loan with 9
+ * months left; the recommended refinance took 1.55–4.15% loans to 7.7–9.7%, "saved" ₪585k and cost ₪277k more than the
+ * same money paid on today's loans). So the two are raced: every month both households pay the same sum, the highest
+ * of the two schedules and of month one today, whatever is left after the instalments prepays the dearest loan, until
+ * each is free. `diff` = what the offer pays more (+) or less (−) in all; the fees of prepaying today's loans are left
+ * out, so a small difference is no verdict (MATERIAL.cost).
+ *   sound — fit to be recommended: it does no worse than that, or it relieves the payment for real: over the next five
+ *   years, not in month one only, on average by what the payment goal calls material.
+ * The lowest-payment lines are left out: they buy relief now and say its price (owner, 2026-12-18).
+ */
+function paceOn(ctx: Ctx, p: Proposal): void {
+  if (p.status !== "ok" || ctx.ref.due > 0 || p.section === "cash" || (LOWEST_LINES as string[]).includes(p.goal) || p.basis === "payment") return;
+  type Leg = { pay: number[]; bal: number[]; lump: number };
+  const legs = (rows: ImportedLoan[]): Leg[] =>
+    owedOnly(rows)
+      .filter((l) => Number(l.amount) > 0 && Number(l.months) > 0)
+      .map((l) => ({ ...scheduleIn(l, ctx.f, ECON[0]), lump: lumpMonth(l) ?? 0 }));
+  const today = legs(ctx.input.master);
+  const offer = legs(p.rows);
+  const H = Math.max(0, ...today.map((x) => x.pay.length), ...offer.map((x) => x.pay.length));
+  const regular = (xs: Leg[]) => Array.from({ length: H }, (_, m) => sum(xs.map((x) => (m + 1 === x.lump ? 0 : x.pay[m] ?? 0))));
+  const a = regular(today);
+  const b = regular(offer);
+  const floor = Math.max(ctx.today.metrics.monthly, p.metrics.monthly);
+  const stream = a.map((x, m) => Math.max(floor, x, b[m]));
+  const race = (xs: Leg[]): { total: number; months: number } => {
+    const left = xs.map(() => 1);
+    let total = 0;
+    let m = 0;
+    for (; m < H; m++) {
+      const open = xs.map((_, i) => i).filter((i) => left[i] > 1e-9 && m < xs[i].pay.length);
+      if (!open.length) break;
+      let paid = sum(open.map((i) => left[i] * xs[i].pay[m]));
+      let spare = stream[m] - paid;
+      // The dearest first: what a shekel of it costs over the next month, indexation included.
+      const dear = open
+        .filter((i) => m + 1 < xs[i].pay.length && left[i] * xs[i].bal[m] > 0.5)
+        .map((i) => ({ i, cost: (xs[i].bal[m + 1] + xs[i].pay[m + 1]) / xs[i].bal[m] }))
+        .sort((x, y) => y.cost - x.cost);
+      for (const { i } of dear) {
+        if (spare <= 0) break;
+        const owed = left[i] * xs[i].bal[m];
+        const put = Math.min(spare, owed);
+        left[i] *= 1 - put / owed;
+        paid += put;
+        spare -= put;
+      }
+      total += paid;
+    }
+    return { total, months: m };
+  };
+  const keep = race(today);
+  const move = race(offer);
+  const diff = Math.round(move.total - keep.total);
+  const five = Math.min(60, H);
+  const lasting = five ? sum(a.slice(0, five).map((x, m) => x - b[m])) / five : 0;
+  const worse = diff > MATERIAL.cost(todayCostOf(ctx));
+  p.pace = { payment: Math.round(floor), keep: Math.round(keep.total), offer: Math.round(move.total), diff, months: keep.months, lasting: Math.round(lasting), sound: !worse || lasting >= MATERIAL.monthly(ctx.ref.monthly) };
+  if (worse && (p.stress[0]?.totalPaid ?? 0) < (p.stress[0]?.todayTotalPaid ?? 0))
+    p.caveats.unshift(
+      `החיסכון כאן בא מהחזר שנשאר גבוה לאורך זמן, ולא מכסף זול יותר. מי שימשיך לשלם ${nis(floor)} בחודש על ההלוואות של היום, ויפנה כל סכום שמתפנה לפירעון ההלוואה היקרה ביותר, ישלם כ-${nis(diff)} פחות מאשר בתמהיל הזה ויסיים בעוד ${yrs(keep.months)} (לפני עמלות פירעון מוקדם על ההלוואות של היום).`
+    );
+}
+
+/**
  * The offer that saves the most, when it is not the recommendation and saves
  * materially more than it: a second badge on the sheet ("הכי חוסך"), so a
  * mix that pays for a much larger saving with a higher payment is shown as the
@@ -7870,7 +7939,7 @@ function mostSavingOf(ctx: Ctx, proposals: Proposal[], recommended: GoalId | nul
   const cap = typed && typed > 0 ? typed + 0.5 : Infinity;
   const extra = (p: Proposal) => (p.stress[0] ? p.stress[0].totalPaid - p.stress[0].todayTotalPaid : 0);
   // (The lowest-payment lines of every product buy relief, not saving.)
-  const ok = proposals.filter((p) => p.status === "ok" && !p.sameAs && p.goal !== "payment" && p.goal !== "consolidatePayment" && p.goal !== "togetherPayment" && p.goal !== "refiNonbank" && extra(p) <= neutral && p.metrics.monthly <= cap);
+  const ok = proposals.filter((p) => p.status === "ok" && !p.sameAs && p.goal !== "payment" && p.goal !== "consolidatePayment" && p.goal !== "togetherPayment" && p.goal !== "refiNonbank" && extra(p) <= neutral && p.metrics.monthly <= cap && !(p.pace && p.pace.diff > neutral));
   const best = ok.reduce<Proposal | null>((b, p) => (!b || extra(p) < extra(b) ? p : b), null);
   if (!best || best.goal === recommended) return null;
   const rec = ok.find((p) => p.goal === recommended);
