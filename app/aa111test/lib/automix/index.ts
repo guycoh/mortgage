@@ -7665,6 +7665,7 @@ function buildIn(input0: AutoMixInput): AutoMixResult {
     proposals,
     recommended,
     mostSaving,
+    ...(proposals.some((p) => p.goal === "consolidate" && p.status === "unavailable") && sections && consolidationNeeds(profile).length ? { consolidationNeeds: consolidationNeeds(profile) } : {}),
     ...(unlock ? { unlock } : {}),
     ...(reverse ? { reverse } : {}),
     ...(bankFit ? { bankFit } : {}),
@@ -7918,6 +7919,26 @@ function separate(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): void {
   // (A client with no consumer loans: גיוס הסכום is the request's own line, every route in it; this section has
   // nothing to consolidate.)
   if (!loansHere || input.profile.consolidate === false) return;
+  // THE CLIENT'S OWN THREE FACTS FIRST (consolidationNeeds): without them there is no איחוד to show, and the section is
+  // one line that says which are missing.
+  const needs = consolidationNeeds(input.profile);
+  if (needs.length) {
+    const at = proposals.findIndex((p) => p.goal === "consolidate");
+    if (at >= 0) proposals.splice(at, 1);
+    if (ctx.lowest) return;
+    const words = needs.map((x) => NEED_WORDS[x]);
+    proposals.push({
+      ...proposalOf(ctx, "consolidate", { plan: { ok: false, status: "needs", refinance: [], amounts: {}, objective: NaN, setupHousing: 0, setupAp: 0 } }),
+      status: "unavailable",
+      label: "איחוד הלוואות",
+      section: "consolidate",
+      sameAs: undefined,
+      note: `איחוד הלוואות מחושב לפי שווי הנכס, ההכנסה נטו וגיל הלווה. ${needs.length === 1 ? "חסר" : "חסרים"}: ${words.length > 1 ? `${words.slice(0, -1).join(", ")} ו${words[words.length - 1]}` : words[0]}.`,
+    });
+    return;
+  }
+  // (A value typed only for the client's other, mortgage-free property: the איחוד is built against that one alone.)
+  const homeOk = !!input.profile.propertyValue && input.profile.propertyValue > 0;
   // The line's own explanation leads its reasons (the caveats lead with what the override and the blocks say).
   // The override builds past the CLIENT'S blocks; on a clean file it changes nothing, so the nested builds of
   // other lender kinds carry it only where this file has blocks (Ctx.reliefFirst).
@@ -7972,14 +7993,14 @@ function separate(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): void {
     }
   };
   const ownKind: Kind = bankTier ? "bank" : "nonbank";
-  const mainCons = proposals.find((p) => p.goal === "consolidate");
+  const mainCons = homeOk ? proposals.find((p) => p.goal === "consolidate") : undefined;
   if (mainCons) cands.push({ goal: "consolidate", p: mainCons, kind: ownKind, onFree: false });
   // The client's own lender kind: the payment and savings goals with the mortgage held.
-  take(buildAutoMix({ ...input, goals: SOLVED, scope: "loans" }), ownKind, SOLVED);
+  if (homeOk) take(buildAutoMix({ ...input, goals: SOLVED, scope: "loans" }), ownKind, SOLVED);
   // A non-bank lender behind the bank mortgage, beside a bank client (a lender kind the advisor fixed is respected).
   // מאוזן is solved on its own, as the build before solved it: solved beside the payment and savings goals, the
   // polish across them moved it (r01+r02 at 65% LTV: ₪1,724 a month for ₪100,232 became ₪3,444 for ₪771,025).
-  if (bankTier && auto) {
+  if (homeOk && bankTier && auto) {
     const nbProfile = { ...input.profile, tier: "nonbank" as const, override };
     if (!low) take(buildAutoMix({ ...input, goals: ["consolidate"], profile: nbProfile, lenderAlts: true }), "nonbank", ["consolidate"]);
     take(buildAutoMix({ ...input, goals: SOLVED, scope: "loans", profile: nbProfile, lenderAlts: true }), "nonbank", SOLVED);
@@ -8019,7 +8040,7 @@ function separate(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): void {
   // (A loan cheaper than any second lien is left out of a split, except on the lowest-payment lines: a short cheap loan
   // spread over a long second lien relieves the payment most of all, and the solve decides.)
   const leftWorth = (d: Debt) => low || d.rate > secondFloor;
-  if (bankTier && auto && ctx.debts.some((d) => d.group === "mortgage" && !d.forced))
+  if (homeOk && bankTier && auto && ctx.debts.some((d) => d.group === "mortgage" && !d.forced))
     for (const goal of GOALS) {
       const b = cands.find((c) => c.goal === goal && c.kind === "bank" && !c.onFree && c.p.status === "ok");
       if (!b) continue;
@@ -8189,7 +8210,7 @@ function separate(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): void {
   let jointRec: Proposal | undefined;
   // A separate lender offering consolidation says nothing about the feasibility
   // of one bank file sharing setup costs and payment room across both debts.
-  if (bankTier && ctx.debts.some((d) => d.group === "mortgage" && !d.lock)) {
+  if (homeOk && bankTier && ctx.debts.some((d) => d.group === "mortgage" && !d.lock)) {
     const j = buildAutoMix({ ...input, goals: low ? ["payment"] : undefined, scope: "all" });
     const both = j.ok ? j.proposals.filter((x) => x.status === "ok" && x.section === "refi" && movesBoth(x)) : [];
     jointRec = both.find((x) => x.goal === j.recommended) ?? both.reduce<Proposal | undefined>((b, x) => (!b || worth(x) < worth(b) ? x : b), undefined);
@@ -8833,6 +8854,25 @@ function nonbankFallback(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): 
       if (out.includes(proposals[j].goal) && !proposals[j].sameAs && proposals[i].status === "ok" && proposals[j].status === "ok" && sameMix(proposals[i], proposals[j])) proposals[j].sameAs = proposals[i].goal;
   return out;
 }
+
+/**
+ * WHAT AN איחוד IS BUILT FROM (owner, 2026-12-18: "איחוד הלוואות should always be calculated with the input that will be
+ * given from the user regarding value of property, age, income"): the value of a property of the client's (the home, or
+ * the other, mortgage-free one), the household's net income and the youngest borrower's age, as typed or read from the
+ * client's card. They set what a lender may lend against the property, the payment it may carry and the longest term;
+ * with one of them missing its rule went unchecked and the line promised what no lender had agreed to. The value the
+ * report states (the bank's, from the day the mortgage was given) is not the client's word on it: the מחזור lines still
+ * read it, the איחוד does not stand on it.
+ */
+export function consolidationNeeds(profile: ClientProfile): NonNullable<AutoMixResult["consolidationNeeds"]> {
+  const has = (x: number | null | undefined) => !!x && x > 0;
+  return [
+    ...(has(profile.propertyValue) || has(profile.freeProperty) ? [] : ["propertyValue" as const]),
+    ...(has(profile.income) ? [] : ["income" as const]),
+    ...(has(profile.age) ? [] : ["age" as const]),
+  ];
+}
+const NEED_WORDS: Record<ReturnType<typeof consolidationNeeds>[number], string> = { propertyValue: "שווי הנכס", income: "הכנסה נטו", age: "גיל הלווה הצעיר" };
 
 /**
  * THE LOWEST-PAYMENT LINES (owner, 2026-12-18: "drop the החזר חודשי as much as possible … in expense of paying more in

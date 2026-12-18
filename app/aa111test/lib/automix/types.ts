@@ -590,6 +590,12 @@ export type AutoMixResult = {
    */
   mostSaving?: GoalId | null;
   /**
+   * What the client's own facts still lack for an איחוד (index.ts consolidationNeeds): it is built only from a property
+   * value, a net income and an age the advisor gave. Present only where the file has loans to consolidate; the section
+   * is then one "unavailable" line that names them, and the sheet points at the fields.
+   */
+  consolidationNeeds?: ("propertyValue" | "income" | "age")[];
+  /**
    * Nothing offered inside today's payment because part of the mortgage is a
    * bullet or balloon (interest only): the lowest probed budget at which the
    * savings goal has an offer, its payment, and what it saves in the forecast
