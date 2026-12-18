@@ -8366,7 +8366,15 @@ function separate(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): void {
   }
   // Only a combined line that gives the client something: relief at no higher cost than the price of relief,
   // or a saving at no higher a payment (a two-lender pair can be worse than today: ltv-binds).
-  const gives = (p: Proposal) => p.status === "ok" && ((relief(p) > 0.5 && fP(p) <= relief(p) * payPrice(ctx)) || (fP(p) < 0 && relief(p) >= -0.5));
+  // (And within the home: both liens together under the second lender's cap, its own or the table's where no lender of
+  // the book is named. Two deals solved side by side each held it alone, and the מחזור's financed costs took the pair
+  // to 80.8% of the value against 80%: the independent check of 2026-12-18, a new file.)
+  const withinHome = (p: Proposal) => {
+    if (!ctx.propertyValue || p.onFreeProperty || p.structure !== "secondLien") return true;
+    const on = sum(owedOnly(p.rows).filter((r) => r.group !== "loan" || r.source_type === AUTOMIX_SOURCE).map((r) => Number(r.amount) || 0));
+    return on / ctx.propertyValue <= (p.lender?.ltv ?? NONBANK_LTV.combined) + 0.005;
+  };
+  const gives = (p: Proposal) => p.status === "ok" && withinHome(p) && ((relief(p) > 0.5 && fP(p) <= relief(p) * payPrice(ctx)) || (fP(p) < 0 && relief(p) >= -0.5));
   const all = [...joint.map(jointLine), ...unions].filter(gives);
   const out: Proposal[] = [];
   // מאוזן, as before: the joint build's recommendation and every union, the best by the value test.
@@ -8992,16 +9000,18 @@ const LOWEST_LINES: GoalId[] = ["payment", "consolidatePayment", "togetherPaymen
 /**
  * מחזור ואיחוד בהחזר נמוך is the lowest payment of the two products TOGETHER: where one of them alone already pays less,
  * the mortgage's part raises the payment (a client of 68 refinances to 12 years at most; 2026-12-18, a new file:
- * ₪20,868 together beside ₪13,749 for the איחוד alone), and the name is not true of it. The mix keeps its place as the
- * section's balanced line when that one is missing, which is what it is (its relief at the owner's price, or a saving);
- * else it goes, and the single product's line stands as the lowest.
+ * ₪20,868 together beside ₪13,749 for the איחוד alone), and the name is not true of it. (Within a material step of the
+ * single product and cheaper in total, it stands: as low, for less.) The mix keeps its place as the section's balanced
+ * line when that one is missing, which is what it is (its relief at the owner's price, or a saving); else it goes, and
+ * the single product's line stands as the lowest.
  */
-function honestTogether(proposals: Proposal[]): void {
+function honestTogether(ctx: Ctx, proposals: Proposal[]): void {
   const i = proposals.findIndex((p) => p.goal === "togetherPayment" && p.status === "ok");
   if (i < 0) return;
   const line = proposals[i];
-  const single = Math.min(...proposals.filter((p) => p.status === "ok" && (p.goal === "payment" || p.goal === "consolidatePayment")).map((p) => p.metrics.monthly));
-  if (!(line.metrics.monthly > single + 0.5)) return;
+  const total = (p: Proposal) => p.stress[0]?.totalPaid ?? p.metrics.totalPaid;
+  const lower = proposals.filter((p) => p.status === "ok" && (p.goal === "payment" || p.goal === "consolidatePayment") && p.metrics.monthly < line.metrics.monthly - 0.5);
+  if (!lower.some((p) => p.metrics.monthly < line.metrics.monthly - MATERIAL.monthly(ctx.ref.monthly) || total(p) <= total(line))) return;
   if (proposals.some((p) => p.goal === "together" && p.status === "ok")) {
     proposals.splice(i, 1);
     for (const p of proposals) if (p.sameAs === "togetherPayment") p.sameAs = undefined;
@@ -9042,7 +9052,7 @@ function adoptLowest(ctx: Ctx, proposals: Proposal[], lines: Proposal[]): Propos
     }
     changed.add(id);
   }
-  honestTogether(proposals);
+  honestTogether(ctx, proposals);
   // Fold again among the lines this changed: identical answers of one section point at the first.
   if (changed.size) {
     for (const p of proposals) if (p.sameAs && (changed.has(p.sameAs) || changed.has(p.goal))) p.sameAs = undefined;
