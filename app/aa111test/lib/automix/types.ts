@@ -206,6 +206,10 @@ export type AutoMixInput = {
    * lowest-payment lines too.
    */
   lowest?: "goal" | "section";
+  /** Internal (with `lowest` "section"): the household's own מחזור lines, which the lowest איחוד is paired with beside the lowest מחזור. */
+  pairWith?: Proposal[];
+  /** Internal (index.ts fundedOf): another lender's new loan on the property, for the CPI-linked share both deals stand in (Spec.beside). */
+  beside?: { balance: number; linked: number };
   /**
    * The board's analysis of the credit report(s) behind the master
    * (analyseReports, the same object the analysis modal reads). Optional — a

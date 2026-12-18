@@ -322,6 +322,11 @@ export type Spec = {
    * the proposal's checks count it.
    */
   secured?: { balance: number; fixed: number; linked: number; tracks?: Partial<Record<TrackKey, number>> };
+  /**
+   * Another lender's new loan on the same property, set in place beside this solve (index.ts fundedOf): counted in the
+   * CPI-linked share of the property's credit alone, the one limit the two deals share and neither sees on its own.
+   */
+  beside?: { balance: number; linked: number };
   /** Today's fixed share of the property's credit (for 329 §9). */
   fixedToday: number;
   /** Today's CPI-linked share of it — the mix after the move may not be more linked than max(⅓, this). */
@@ -610,7 +615,7 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
   // (Lifted by a minimum on a CPI-linked track in the advisor's bounds, Spec.bounds: bounds.ts linkedCap.)
   const psi = linkedCap(s.bounds, s.linkedToday, LINKED_MAX);
   const mortgageLinked = sum(debts.filter((d) => d.group === "mortgage" && d.linked).map((d) => d.balance)) + (s.secured?.linked ?? 0);
-  C.set("link_all", { max: -(mortgageLinked - psi * mortgageBal) / U + SHARE_SLACK / U });
+  C.set("link_all", { max: -(mortgageLinked + (s.beside?.linked ?? 0) - psi * (mortgageBal + (s.beside?.balance ?? 0))) / U + SHARE_SLACK / U });
   // Practice: one track's share of the property's credit after the move (rules.ts
   // TRACK_SHARE_MAX), every goal but stable. Same form as link_all: today's
   // balance on the track, less what is refinanced off it, plus the new money on it.

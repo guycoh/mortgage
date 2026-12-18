@@ -7039,6 +7039,7 @@ function prepare(
     fixedToday,
     linkedToday,
     ...(secured.balance > 0 ? { secured } : {}),
+    ...(input.beside ? { beside: input.beside } : {}),
     // A non-bank's opening fee is its file fee (the ₪360 cap binds banks), and a
     // second lien adds the first bank's consent fee.
     // A lender's fixed file fee is charged once, with the file it opens (Astra review F03: spread over every debt's
@@ -7645,7 +7646,7 @@ function buildIn(input0: AutoMixInput): AutoMixResult {
   // בנקאי"): a מחזור goal the bank refuses is solved at the lenders of the book that take this client.
   const fallback = sections ? nonbankFallback(inputN, ctx, proposals) : [];
   if (!input.goals && input.scope !== "all" && !bounds) refiNonbankOf(inputH, ctx, proposals, fallback);
-  if (ownLowest) adoptLowest(ctx, proposals, lowestOf(inputH, bounds ? "goal" : "section"));
+  if (ownLowest) adoptLowest(ctx, proposals, lowestOf({ ...inputH, pairWith: proposals.filter((p) => p.section === "refi" && p.status === "ok" && !p.sameAs) }, bounds ? "goal" : "section"));
   if (cashLine) proposals.unshift(cashLine);
   if (!input.goals && input.scope !== "all") for (const p of proposals) paceOn(ctx, p);
   const recommended = recommendationOf(ctx, proposals);
@@ -8009,6 +8010,8 @@ function separate(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): void {
       label: "איחוד הלוואות",
       section: "consolidate",
       sameAs: undefined,
+      // (Under the override every line leads with what it would be built past, this one too.)
+      caveats: (proposals.find((x) => x.caveats.some((c) => c.startsWith("נבנה למרות")))?.caveats ?? []).filter((c) => c.startsWith("נבנה למרות")),
       note: `איחוד הלוואות מחושב לפי שווי הנכס, ההכנסה נטו וגיל הלווה. ${needs.length === 1 ? "חסר" : "חסרים"}: ${words.length > 1 ? `${words.slice(0, -1).join(", ")} ו${words[words.length - 1]}` : words[0]}.`,
     });
     return;
@@ -8326,7 +8329,9 @@ function separate(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): void {
       // Each lender's איחוד, not only the one that won the איחוד goal (Proposal.alts): the combined line is chosen on
       // its own value test (r01+r02: now on's lowest payment pairs better with the bank's מחזור than פמה's).
       for (const cp of [c.p, ...(c.onFree ? [] : (c.p.alts ?? []).filter((a) => a.structure === "secondLien"))])
-        for (const r of proposals.filter((p) => p.section === "refi" && p.status === "ok" && !p.sameAs && p.structure === "bank" && p.tranches.every((t) => t.segment === "housing"))) {
+        // (On the lowest-payment lines a מחזור of כל מטרה mortgage rows, like for like, pairs with a non-bank second lien
+        // too: that lien already stands behind those rows when they are kept. 2026-12-18: ₪1,600 a month on a new file.)
+        for (const r of [...proposals, ...(input.pairWith ?? [])].filter((p) => p.section === "refi" && p.status === "ok" && !p.sameAs && p.structure === "bank" && ((low && c.kind === "nonbank" && !c.split) || p.tranches.every((t) => t.segment === "housing")))) {
           const u = unionOf(ctx, r, c.onFree ? { ...cp, onFreeProperty: true } : cp);
           if (movesBoth(u) && (c.onFree || linkedShare(u.rows) <= Math.max(LINKED_MAX, linkedToday) + 0.005)) unions.push(u);
         }
@@ -8349,6 +8354,15 @@ function separate(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): void {
         const syn = fundedOf(ctx, way, c.p, !!c.onFree);
         if (syn && (c.onFree || linkedShare(syn.rows) <= Math.max(LINKED_MAX, linkedToday) + 0.005)) unions.push(syn);
       }
+  }
+  // THE LOWEST OF BOTH: the two deepest איחוד answers at a separate lender, each set in place, and the mortgage solved
+  // for its own lowest payment beside it (fundedOf).
+  if (low && !(ctx.ref.due > 0) && bankTier) {
+    const sep = cands.filter((c) => c.p.status === "ok" && (c.onFree || c.split || (c.kind === "nonbank" && c.p.structure === "secondLien")) && relief(c.p) >= monthlyMargin);
+    for (const c of sep.sort((a, b) => a.p.metrics.monthly - b.p.metrics.monthly).slice(0, 2)) {
+      const syn = fundedOf(ctx, input, c.p, !!c.onFree, "payment");
+      if (syn && (c.onFree || linkedShare(syn.rows) <= Math.max(LINKED_MAX, linkedToday) + 0.005)) unions.push(syn);
+    }
   }
   // Only a combined line that gives the client something: relief at no higher cost than the price of relief,
   // or a saving at no higher a payment (a two-lender pair can be worse than today: ltv-binds).
@@ -8628,15 +8642,20 @@ function splitOf(ctx: Ctx, input: AutoMixInput, bank: Proposal, goal: "consolida
  * THE MORTGAGE THAT SPENDS THE איחוד'S RELIEF (separate, מחזור ואיחוד): the איחוד at its separate lender is set in
  * place (its loans stand as ordinary consumer debt to the bank: another lender's lien, or another home), and the
  * savings goal is solved on the mortgage at the household's budget. null when that is no saving of its own.
+ * With `goal` "payment" (the lowest-payment lines) the mortgage is solved for its own lowest payment beside that איחוד,
+ * inside the CPI-linked share the two make together: solved apart, each filled the share, and the pair broke it
+ * (2026-12-18, a new file: ₪13,056 where the two solved in turn reach ₪11,472).
  */
-function fundedOf(ctx: Ctx, input: AutoMixInput, cons: Proposal, onFree: boolean): Proposal | null {
+function fundedOf(ctx: Ctx, input: AutoMixInput, cons: Proposal, onFree: boolean, goal: "savings" | "payment" = "savings"): Proposal | null {
   const moved = new Set(cons.moves.filter((m) => m.action !== "keep").map((m) => m.id));
   const consRows = cons.rows.filter((r) => r.source_type === AUTOMIX_SOURCE);
   // As the bank's solve should read them: consumer debt it does not hold, not new money on its property.
   const set = consRows.map((r) => ({ ...r, group: "loan" as const, source_type: "report", purpose: "any", [PART]: "cons" as const }) as Marked);
   const master = [...input.master.filter((l) => !moved.has(String(l.id))), ...set];
-  const sub = buildAutoMix({ ...input, master, goals: ["savings"], scope: "refi", profile: { ...input.profile, budget: ctx.budget } });
-  const sp = sub.ok ? sub.proposals.find((x) => x.goal === "savings" && x.status === "ok") : undefined;
+  const fresh = sum(consRows.map((r) => Number(r.amount) || 0));
+  const beside = goal === "payment" && !onFree ? { balance: fresh, linked: sum(consRows.filter((r) => isLinkedPath(Number(r.path_id))).map((r) => Number(r.amount) || 0)) } : undefined;
+  const sub = buildAutoMix({ ...input, master, goals: [goal], scope: "refi", ...(beside ? { beside } : {}), profile: { ...input.profile, ...(goal === "savings" ? { budget: ctx.budget } : {}) } });
+  const sp = sub.ok ? sub.proposals.find((x) => x.goal === goal && x.status === "ok") : undefined;
   if (!sp || !sp.moves.some((m) => m.action !== "keep" && m.group === "mortgage")) return null;
   const rows = sp.rows.map((r) => {
     if ((r as Marked)[PART] !== "cons") return r;
@@ -8646,7 +8665,9 @@ function fundedOf(ctx: Ctx, input: AutoMixInput, cons: Proposal, onFree: boolean
   const lender = cons.lender?.name ?? "מלווה חוץ בנקאי";
   const consNew = nis(sum(cons.tranches.map((x) => x.amount)));
   const refiNew = nis(sum(sp.tranches.map((x) => x.amount)));
-  const why = onFree
+  const why = goal === "payment"
+    ? `${onFree ? `שתי הלוואות: ההלוואות הצרכניות מאוחדות כנגד הנכס הנוסף של הלקוח (${consNew}), בשעבוד ראשון${cons.structure === "bank" ? " בבנק" : ` אצל ${lender}`}` : `שני מלווים: ההלוואות הצרכניות מאוחדות ${cons.twoLenders ? `בבנק ואצל ${lender}` : `אצל ${lender}`} בשעבוד שני (${consNew})`}, והמשכנתא ממוחזרת בבנק (${refiNew}) להחזר הנמוך ביותר לצדן.`
+    : onFree
     ? `שתי הלוואות: ההלוואות הצרכניות מאוחדות כנגד הנכס הנוסף של הלקוח (${consNew}), בשעבוד ראשון${cons.structure === "bank" ? " בבנק" : ` אצל ${lender}`}, וההקלה שהאיחוד נותן מקצרת את המשכנתא בבנק (${refiNew}) באותו החזר.`
     : `שני מלווים: ההלוואות הצרכניות מאוחדות אצל ${lender} בשעבוד שני (${consNew}), וההקלה שהאיחוד נותן מקצרת את המשכנתא בבנק (${refiNew}) באותו החזר.`;
   const line = composeLine(ctx, rows, [sp, cons], { reasons: [] }, ["המחזור", onFree ? "הנכס הנוסף" : lender]);
@@ -8654,7 +8675,7 @@ function fundedOf(ctx: Ctx, input: AutoMixInput, cons: Proposal, onFree: boolean
     ...line,
     twoLenders: true,
     goal: "together",
-    basis: "savings",
+    basis: goal,
     label: LABEL.together,
     tagline: TAGLINE.together,
     section: "together",
@@ -8968,6 +8989,27 @@ const NEED_WORDS: Record<ReturnType<typeof consolidationNeeds>[number], string> 
  * savings line lost and one ₪308k worse on 36 new files).
  */
 const LOWEST_LINES: GoalId[] = ["payment", "consolidatePayment", "togetherPayment"];
+/**
+ * מחזור ואיחוד בהחזר נמוך is the lowest payment of the two products TOGETHER: where one of them alone already pays less,
+ * the mortgage's part raises the payment (a client of 68 refinances to 12 years at most; 2026-12-18, a new file:
+ * ₪20,868 together beside ₪13,749 for the איחוד alone), and the name is not true of it. The mix keeps its place as the
+ * section's balanced line when that one is missing, which is what it is (its relief at the owner's price, or a saving);
+ * else it goes, and the single product's line stands as the lowest.
+ */
+function honestTogether(proposals: Proposal[]): void {
+  const i = proposals.findIndex((p) => p.goal === "togetherPayment" && p.status === "ok");
+  if (i < 0) return;
+  const line = proposals[i];
+  const single = Math.min(...proposals.filter((p) => p.status === "ok" && (p.goal === "payment" || p.goal === "consolidatePayment")).map((p) => p.metrics.monthly));
+  if (!(line.metrics.monthly > single + 0.5)) return;
+  if (proposals.some((p) => p.goal === "together" && p.status === "ok")) {
+    proposals.splice(i, 1);
+    for (const p of proposals) if (p.sameAs === "togetherPayment") p.sameAs = undefined;
+    return;
+  }
+  proposals[i] = { ...line, goal: "together", label: LABEL.together, tagline: TAGLINE.together, sameAs: undefined };
+  for (const p of proposals) if (p.sameAs === "togetherPayment") p.sameAs = "together";
+}
 function lowestOf(input: AutoMixInput, lowest: "goal" | "section"): Proposal[] {
   const r = buildAutoMix({ ...input, goals: ["payment"], lowest });
   return r.ok ? r.proposals : [];
@@ -9000,6 +9042,7 @@ function adoptLowest(ctx: Ctx, proposals: Proposal[], lines: Proposal[]): Propos
     }
     changed.add(id);
   }
+  honestTogether(proposals);
   // Fold again among the lines this changed: identical answers of one section point at the first.
   if (changed.size) {
     for (const p of proposals) if (p.sameAs && (changed.has(p.sameAs) || changed.has(p.goal))) p.sameAs = undefined;
