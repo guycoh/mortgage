@@ -545,7 +545,8 @@ export function verifier(market: MarketSnapshot, forecast: Forecast | null) {
         const newMoney = p.tranches.reduce((a, t) => a + t.amount, 0);
         // …unless the refinance plainly pays for them (rules.ts COST_EARNED, the engine's own test since 8abdc4e).
         const costs = p.costs.prepaymentFees + p.costs.setup;
-        const pvToday = input.forecastOn ? r.today.outlook?.pv : r.today.pv;
+        // A cash request must be funded on both sides of the comparison.
+        const pvToday = input.forecastOn ? (due?.reference.pv ?? r.today.outlook?.pv) : r.today.pv;
         const pvMix = input.forecastOn ? p.metrics.outlook?.pv : p.metrics.pv;
         const earned = pvToday !== undefined && pvMix !== undefined && pvToday - pvMix >= COST_EARNED.pvMultiple * costs && p.costs.breakEvenMonths !== null && p.costs.breakEvenMonths <= COST_EARNED.months;
         check(earned || costs <= REFI_COST_MAX * newMoney + 0.5, `${tag(p.goal)}: "ok" with one-off costs ${fmt(costs)} over ${REFI_COST_MAX * 100}% of ${fmt(newMoney)} new money`);
@@ -658,6 +659,12 @@ export function verifier(market: MarketSnapshot, forecast: Forecast | null) {
         // The payment goal is the lowest payment of the מחזור lines (Proposal.section): איחוד and the combined
         // row move other debts, and are their own products.
         if ((p.section ?? "refi") !== "refi") continue;
+        // A separately labelled fallback if the bank refuses is not a bank quote.
+        // The bank must still beat every other bank refinance on its own measure.
+        if (String(p.goal) === "refiNonbank" && pay.structure === "bank") {
+          check(!!p.lender && p.structure !== "bank", `${name}: missing lender on the separate non-bank alternative`);
+          continue;
+        }
         // A rival under the relief bar does not count against a payment line over it (index.ts keepsOffer: an offer
         // is not replaced by a better-valued mix that is no offer, L02).
         if (!reliefFirst && refMonthly - pay.metrics.monthly >= MATERIAL.monthly(refMonthly) && refMonthly - p.metrics.monthly < MATERIAL.monthly(refMonthly)) continue;
@@ -808,7 +815,8 @@ export function verifier(market: MarketSnapshot, forecast: Forecast | null) {
         }
         check(p.reasons.some((x) => x.includes(`₪${due.total.toLocaleString("en-US")}`)), `${name}/${p.goal}: no reason names the ${due.total} due now`);
         check(p.caveats.some((x) => x.includes("מכתב סילוק")), `${name}/${p.goal}: no caveat on the growth of debt due now`);
-        if (r.today.outlook) check(p.stress[0].todayTotalPaid > r.today.outlook.totalPaid, `${name}/${p.goal}: stress "today" leaves the due debt out`);
+        // Funding the amount due can replace a more expensive outstanding schedule.
+        if (r.today.outlook) check(p.stress[0].todayTotalPaid === due.reference.outlookPaid, `${name}/${p.goal}: stress "today" differs from the funded reference`);
       }
     }
     // A bank tier forced on a client the engine would send to a non-bank.

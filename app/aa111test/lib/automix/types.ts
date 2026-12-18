@@ -91,7 +91,7 @@ export type PropertyType = "single" | "replacement" | "investment";
 
 /** What no credit report states. Every field optional; null = unknown. */
 export type ClientProfile = {
-  /** Net disposable household income, ₪ a month — enables the PTI rule. */
+  /** Net household income, ₪/month, before deducting loans on this board. */
   income: number | null;
   /** Value of the mortgaged property, ₪ — enables LTV and all-purpose headroom. */
   propertyValue: number | null;

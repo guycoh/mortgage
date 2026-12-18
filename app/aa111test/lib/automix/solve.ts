@@ -79,6 +79,8 @@ export type SolverDebt = {
   bullet?: boolean;
   /** Typed month-one payment (the board's figure). */
   monthly: number;
+  /** Bank affordability charge while kept, including the income effect of a consumer loan. */
+  bankCharge?: number;
   /** Every future payment, per economy, ₪. */
   paid: Vec;
   /** Every future payment on the board's typed read-out, ₪. */
@@ -104,6 +106,8 @@ export type SolverDebt = {
 };
 
 export type Column = {
+  /** Monthly interest per shekel for a fully deferred balloon. */
+  bankInterest?: number;
   key: string;
   track: TrackKey;
   segment: Segment;
@@ -236,6 +240,8 @@ export type Spec = {
   floor?: number | null;
   /** Caps on everything still to be paid: under the forecast, and on the typed read-out, ₪. */
   paidCap?: number | null;
+  /** Upper bound on total payments in every stress economy, in shekels. */
+  worstPaidCap?: number;
   /**
    * The payment goal's measure, exactly (index.ts payValue): month one, plus what the mix pays in total ABOVE
    * `at` (₪, the reference's forecast total) at `w` in the objective's cost units (as wCost: per ₪1,000 paid).
@@ -439,7 +445,7 @@ export const SHARE_SLACK = 100;
 /** The opening solve's cap (solveTerms): enough for a normal file, short of proving a hard one has no point. */
 export const FIRST_CAP = Math.round(500 * EFFORT);
 
-function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed: boolean, oneTerm: boolean, cap: number): Plan {
+function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed: boolean, oneTerm: boolean, cap: number, includeExpenses = false): Plan {
   // A deadline binds new money too: no column may end after it.
   const cols = s.finish === null ? colsIn : colsIn.filter((c) => c.years * 12 <= s.finish!);
   const C = new Map<string, { min?: number; max?: number; equal?: number }>();
@@ -468,7 +474,10 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
   const keptEarly = stressK.map((k) => EARLY.map((_, i) => sum(debts.map((d) => d.early[k][i]))));
   const mortgageBal = sum(debts.filter((d) => d.group === "mortgage").map((d) => d.balance)) + (s.secured?.balance ?? 0);
   const mortgageFixed = sum(debts.filter((d) => d.group === "mortgage" && d.fixed).map((d) => d.balance)) + (s.secured?.fixed ?? 0);
-  const mortgageMonthly = sum(debts.filter((d) => d.group === "mortgage").map((d) => d.monthly));
+  // H <= cap * (income - retained obligations). Move the obligations
+  // to the left. Refinancing a loan releases its deduction exactly once.
+  const charge = (d: SolverDebt) => includeExpenses && d.bankCharge != null ? d.bankCharge : d.group === "mortgage" ? d.monthly : 0;
+  const mortgageMonthly = sum(debts.map(charge));
 
   const needH = movable.some((d) => d.segment === "housing");
   const needAp = movable.some((d) => d.segment === "allPurpose") || cureAll > 0;
@@ -483,10 +492,15 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
   const costW = s.wCost;
   const lam = Math.min(1, Math.max(0, s.lambda));
   let objConst = s.wMonthly * keptMonthly + costW * (1 - lam) * (keptPaid[0] / U);
-  if (costW && lam > 0) {
+  const modelWorst = (costW && lam > 0) || s.worstPaidCap != null;
+  if (modelWorst) {
     for (const k of stressK) C.set(`wc${k}`, { min: keptPaid[k] / U });
     add("t", "obj", costW * lam);
     for (const k of stressK) add("t", `wc${k}`, 1);
+    if (s.worstPaidCap != null) {
+      C.set("worstCap", { max: s.worstPaidCap / U });
+      add("t", "worstCap", 1);
+    }
   }
   if (s.budget !== null) C.set("budget", { max: s.budget + (s.budgetSlack ?? 0) - keptMonthly });
   if (s.floor != null) C.set("floor", { min: s.floor - keptMonthly });
@@ -639,7 +653,7 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
     const seg = c.segment === "housing" ? "h" : "ap";
     add(v, `fund_${seg}`, 1);
     add(v, "obj", s.wMonthly * c.monthly * U + costW * (1 - lam) * c.paid[0]);
-    if (costW && lam > 0) for (const k of stressK) add(v, `wc${k}`, -c.paid[k]);
+    if (modelWorst) for (const k of stressK) add(v, `wc${k}`, -c.paid[k]);
     if (s.budget !== null) add(v, "budget", c.monthly * U);
     if (s.floor != null) add(v, "floor", c.monthly * U);
     if (s.paidCap != null) add(v, "paid0", c.paid[0]);
@@ -653,7 +667,7 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
     if (s.typedPaidCap != null) add(v, "tpaid", c.typedPaid);
     if (s.typedInterestCap != null) add(v, "tint", c.typedInterest);
     if (s.typedCostCap != null) add(v, "tcost", c.typedPaid - 1);
-    if (s.ptiCap !== null) add(v, "pti", c.monthly * U);
+    if (s.ptiCap !== null) add(v, "pti", (bankLaw ? c.bankInterest ?? c.monthly : c.monthly) * U);
     if (s.peakCap !== null) for (const k of stressK) EARLY.forEach((_, i) => pkRows.has(`pk${k}_${i}`) && add(v, `pk${k}_${i}`, c.early[k][i] * U));
     if (aheadCap) aheadCap.forEach((_, j) => add(v, `ah${j}`, c.ahead?.[j] ?? 0));
     guardAt.forEach((g, j) => add(v, `ga${j}`, (g.col[c.key] ?? 0) * U));
@@ -825,7 +839,7 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
     const o = -(s.wMonthly * d.monthly + costW * (1 - lam) * (d.paid[0] / U));
     if (k === null) add(z, "obj", o);
     else if (k === 1) fixedObj += o;
-    if (costW && lam > 0) for (const kk of stressK) put(`wc${kk}`, d.paid[kk] / U);
+    if (modelWorst) for (const kk of stressK) put(`wc${kk}`, d.paid[kk] / U);
     if (s.budget !== null) put("budget", -d.monthly);
     if (s.floor != null) put("floor", -d.monthly);
     if (s.paidCap != null) put("paid0", -d.paid[0] / U);
@@ -839,7 +853,7 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
     if (s.typedPaidCap != null) put("tpaid", -d.typedPaid / U);
     if (s.typedInterestCap != null) put("tint", -d.typedInterest / U);
     if (s.typedCostCap != null) put("tcost", -costOfDebt(d) / U);
-    if (s.ptiCap !== null && d.group === "mortgage") put("pti", -d.monthly);
+    if (s.ptiCap !== null) put("pti", -charge(d));
     if ((s.lendMin ?? 0) > 0 && cureAll === 0) put(seg === "h" ? "sz_h" : "sz_ap", -1);
     if (s.peakCap !== null) for (const kk of stressK) EARLY.forEach((_, i) => pkRows.has(`pk${kk}_${i}`) && put(`pk${kk}_${i}`, -d.early[kk][i]));
     if (aheadCap) aheadCap.forEach((_, j) => put(`ah${j}`, -(d.ahead?.[j] ?? 0) / U));
@@ -997,6 +1011,16 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
     return k === null ? val.get(`z:${d.id}`) ?? 0 : k;
   };
   const refinance = movable.filter((d) => zOf(d) > 0.5).map((d) => d.id);
+  // Separate the tighter income constraint only when violated. A redundant
+  // row can change the branching order (and the winner at a node limit).
+  // The first problem is a relaxation: charges can only increase. Check
+  // unrounded amounts and fractional decisions too, before any plan escapes.
+  if (bankLaw && s.ptiCap !== null && !includeExpenses && debts.some((d) => (d.bankCharge ?? 0) > charge(d))) {
+    const held = sum(debts.map((d) => (d.bankCharge ?? charge(d)) * (movable.includes(d) ? 1 - zOf(d) : 1)));
+    const fresh = sum(use.map((c) => (val.get(`x:${c.key}`) ?? 0) * U * (c.bankInterest ?? c.monthly)));
+    if (held + fresh + ROUNDING * Object.keys(amounts).length > s.ptiCap + 1e-6)
+      return solveOnceInner(debts, colsIn, s, relaxed, oneTerm, cap, true);
+  }
   const anyH = refinance.some((id) => debts.find((d) => d.id === id)!.segment === "housing");
   // An all-purpose file is opened for refinanced consumer debt, or to bring a kept debt current.
   const anyAp = refinance.some((id) => debts.find((d) => d.id === id)!.segment === "allPurpose") || debts.some((d) => !refinance.includes(d.id) && cureOf(d) > 0);
