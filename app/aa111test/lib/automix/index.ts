@@ -7926,7 +7926,10 @@ function paceOn(ctx: Ctx, p: Proposal): void {
   const now = ctx.ref.monthly - p.metrics.monthly;
   p.pace = { payment: Math.round(floor), keep: Math.round(keep.total), offer: Math.round(move.total), diff, months: keep.months, lasting: Math.round(lasting), worse, sound: !worse || now >= RELIEF_NOW * ctx.ref.monthly || lasting >= MATERIAL.monthly(ctx.ref.monthly) };
   if (worse && (p.stress[0]?.totalPaid ?? 0) < (p.stress[0]?.todayTotalPaid ?? 0))
-    p.caveats.unshift(
+    // (First, but after what the line is built past: the override's own caveat leads every line.)
+    p.caveats.splice(
+      p.caveats.filter((c) => c.startsWith("נבנה למרות")).length,
+      0,
       `החיסכון כאן בא מהחזר שנשאר גבוה לאורך זמן, ולא מכסף זול יותר. מי שימשיך לשלם ${nis(floor)} בחודש על ההלוואות של היום, ויפנה כל סכום שמתפנה לפירעון ההלוואה היקרה ביותר, ישלם כ-${nis(diff)} פחות מאשר בתמהיל הזה ויסיים בעוד ${yrs(keep.months)} (לפני עמלות פירעון מוקדם על ההלוואות של היום).`
     );
 }
@@ -8205,10 +8208,16 @@ function separate(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): void {
           cands.find((c) => c.goal === goal && c.kind === mineKind && !c.onFree) ??
           cands.find((c) => c.goal === goal);
         if (why) {
-          const m = why.p.metrics;
           const t = ctx.today.metrics;
+          // (Refused against the other property alone: that build read the loans without the mortgage or the guarantees.
+          // Nothing moves on this line, so it stands on the household as it is. Fuzz 31 Z13.)
+          let n = 0;
+          const said: Proposal = why.onFree
+            ? { ...why.p, rows: input.master.filter((l) => l.is_guarantor || (Number(l.amount) || 0) > 0).map((l) => keptRow(l, `keep-r${++n}`)), metrics: t, target: Math.round(t.balance), moves: [], moveGroups: undefined, tranches: [], stress: stressOf(ctx.ref.book ?? ctx.today, ctx.today), reasons: [], caveats: [] }
+            : why.p;
+          const m = said.metrics;
           lines.push({
-            ...relabel(withMine(why.p), LINE[goal]),
+            ...relabel(withMine(said), LINE[goal]),
             delta: { monthly: m.monthly - t.monthly, months: m.months - t.months, totalPaid: m.totalPaid - t.totalPaid, totalCost: m.totalCost - t.totalCost, totalInterest: m.totalInterest - t.totalInterest, pv: m.pv - t.pv },
           });
         }
@@ -9054,6 +9063,20 @@ function adoptLowest(ctx: Ctx, proposals: Proposal[], lines: Proposal[]): Propos
     }
     changed.add(id);
   }
+  // Never above another mortgage line on the same terms: the cost stage may stop a few shekels over the floor
+  // (SLIVER_GIVE) where another goal's mix stands under it, and that mix is then this line's too (fuzz 7 Z59: ₪4).
+  {
+    const i = proposals.findIndex((p) => p.goal === "payment" && p.status === "ok");
+    const pay = proposals[i];
+    if (pay) {
+      const under = proposals.filter((p) => p !== pay && p.status === "ok" && p.section === "refi" && p.goal !== "refiNonbank" && p.structure === pay.structure && !!p.bankRefused === !!pay.bankRefused && p.metrics.monthly < pay.metrics.monthly - 0.5);
+      if (under.length) {
+        const low = under.reduce((b, p) => (p.metrics.monthly < b.metrics.monthly ? p : b));
+        proposals[i] = { ...low, goal: "payment", label: LABEL.payment, tagline: TAGLINE.payment, sameAs: undefined, caveats: low.caveats.slice() };
+        changed.add("payment");
+      }
+    }
+  }
   honestTogether(ctx, proposals);
   // Fold again among the lines this changed: identical answers of one section point at the first.
   if (changed.size) {
@@ -9062,7 +9085,11 @@ function adoptLowest(ctx: Ctx, proposals: Proposal[], lines: Proposal[]): Propos
       for (let j = i + 1; j < proposals.length; j++) {
         const [a, b] = [proposals[i], proposals[j]];
         if (a.sameAs || b.sameAs || a.status !== "ok" || b.status !== "ok" || a.section !== b.section) continue;
-        if (sameMix(a, b) && a.structure === b.structure && a.lender?.name === b.lender?.name && !!a.onFreeProperty === !!b.onFreeProperty) b.sameAs = a.goal;
+        if (sameMix(a, b) && a.structure === b.structure && a.lender?.name === b.lender?.name && !!a.onFreeProperty === !!b.onFreeProperty) {
+          // (The lowest-payment line is the one folded: the other goal's line also carries the recommendation and the saving.)
+          if (LOWEST_LINES.includes(a.goal)) a.sameAs = b.goal;
+          else b.sameAs = a.goal;
+        }
       }
   }
   return proposals;
