@@ -132,7 +132,9 @@ for (let i = 0; i < N; i++) {
   if (h.profile.tier === "auto" && liens.length) {
     const alone = run({ tier: "nonbank" }, { goals: ["payment"], onlyVariant: "firstLien", lowest: "goal", scope: "mortgage" });
     const a = alone.ok ? alone.proposals.find((p) => p.goal === "payment" && p.status === "ok" && p.lender) : undefined;
-    ok(!a || a.metrics.monthly >= lowest - MATERIAL.monthly(ref) - 1 || a.metrics.monthly >= ref - 0.5, `${at}: a first lien at ${a?.lender?.name} pays ₪${Math.round(a?.metrics.monthly ?? 0)}, the sheet's lowest is ₪${Math.round(lowest)}`);
+    // (A mortgage whose rate the report does not state stays until it is known: no offer stands on it.)
+    const blind = liens.some((l) => !(Number(l.rate) > 0));
+    ok(!a || blind || a.metrics.monthly >= Math.min(lowest, ref) - MATERIAL.monthly(ref) - 1, `${at}: a first lien at ${a?.lender?.name} pays ₪${Math.round(a?.metrics.monthly ?? 0)}, the sheet's lowest is ₪${Math.round(lowest)}`);
   }
   // 3. No two lines of one section are the same answer unsaid.
   const key = (p: (typeof good)[number]) => JSON.stringify([p.structure, p.lender?.key ?? "", p.tranches.map((x) => [x.track, x.amount, x.years, x.rate, x.schedule ?? 1]), p.moves.filter((x) => x.action !== "keep").map((x) => x.id).sort()]);

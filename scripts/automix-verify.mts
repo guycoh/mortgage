@@ -513,7 +513,8 @@ export function verifier(market: MarketSnapshot, forecast: Forecast | null, { lo
         const relief = (ref ? ref.monthly : r.today.monthly) - p.metrics.monthly;
         const own: Record<GoalId, boolean> = {
           // (Against a solved reference the two are rounded apart: each tranche to the shekel.)
-          payment: relief > (ref ? -1.5 : -0.5) && (ref ? true : d.monthly < 0),
+          // (And with a request no named lender raises beside the mortgage, the reference is an estimate nobody offers.)
+          payment: (relief > (ref ? -1.5 : -0.5) && (ref ? true : d.monthly < 0)) || (!!ref && r.proposals.some((x) => (x.goal as string) === "cashOut" && x.status === "unavailable")),
           consolidate: relief > -0.5 && (ref ? true : d.monthly < 0),
           // The איחוד lines (2026-12-10): the lowest payment worth its price, and a saving at no higher a payment.
           // (/aa111test: with a request for more money, the lowest-payment raise is the request itself, no worse than its

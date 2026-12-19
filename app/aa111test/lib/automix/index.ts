@@ -9206,6 +9206,24 @@ function bankWhy(ctx: Ctx, p: Proposal): string {
 }
 
 /**
+ * These goals at the NAMED lenders of the book. Where no lender fits behind the mortgage the book's market estimate is
+ * solved there instead, and it could win the goal (a structure keeps it within a material step) and then be left out as
+ * nobody's offer, with a lender that takes the first lien never asked (a made-up household, 2026-12-19: freesbe's
+ * ₪25,874 under the request's ₪26,452). So a goal answered by the estimate is asked again on the first lien alone.
+ */
+function namedOffers(input: AutoMixInput, goals: GoalId[]): Proposal[] {
+  const at = { ...input, goals, profile: { ...input.profile, tier: "nonbank" as const } };
+  const good = (p: Proposal) => p.status === "ok" && !!p.lender;
+  const r = buildAutoMix(at);
+  const first = r.ok ? r.proposals : [];
+  const unnamed = first.filter((p) => p.status === "ok" && !p.lender && p.structure === "secondLien").map((p) => p.goal);
+  if (!unnamed.length) return first;
+  const again = buildAutoMix({ ...at, goals: unnamed, onlyVariant: "firstLien" });
+  const swap = again.ok ? again.proposals.filter(good) : [];
+  return first.map((p) => (unnamed.includes(p.goal) ? swap.find((x) => x.goal === p.goal) ?? p : p));
+}
+
+/**
  * A מחזור GOAL THE BANK REFUSES, AT A LENDER THAT WOULD WRITE IT (/aa111test, owner 2026-12-12). A client of a bank
  * tier keeps every line the bank can write: the bank is the incumbent and stays where it answers. Where a מחזור goal
  * is unavailable at the bank (329's payment-to-income or LTV, the bank's age practice, no mix within its rules), the
@@ -9223,11 +9241,10 @@ function nonbankFallback(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): 
   // (A goal folded onto another, sameAs, is solved too: its primary may be replaced.)
   const refused = proposals.filter((p) => REFI_GOALS.includes(p.goal) && (p.status === "unavailable" || (limited && p.status === "no-gain")) && p.section === "refi");
   if (!refused.length) return [];
-  const r = buildAutoMix({ ...input, goals: refused.map((p) => p.goal), profile: { ...input.profile, tier: "nonbank" } });
-  if (!r.ok) return [];
+  const named = namedOffers(input, refused.map((p) => p.goal));
   const out: GoalId[] = [];
   for (const p of refused) {
-    const np = r.proposals.find((x) => x.goal === p.goal);
+    const np = named.find((x) => x.goal === p.goal);
     // Only an offer at a NAMED lender of the book stands in a bank line (Astra review F05: the ladder's estimate,
     // when no product fits, is no lender's offer).
     if (!np || np.status !== "ok" || !np.lender) continue;
@@ -9245,20 +9262,28 @@ function nonbankFallback(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): 
     proposals[i] = { ...np, section: "refi", sameAs: undefined, bankRefused: why, reasons: withLead(np.reasons, lead) };
     out.push(p.goal);
   }
-  // קיצור שנים promises the soonest end. Where a line that took a refused goal's place ends a year or more before the
-  // bank's own, for no more in total, the goal is solved at those lenders too, and the bank's answer is said (a
-  // made-up household, 2026-12-19: 11 years at the bank beside a stability line of 8).
-  const end = proposals.findIndex((p) => p.goal === "years" && p.status === "ok" && p.structure === "bank");
-  const months = MATERIAL.months;
+  // קיצור שנים promises the soonest end, and חיסכון מקסימלי the least paid. Where a line that took a refused goal's place
+  // beats the bank's own line at its own promise by a material step, the goal is solved at those lenders too, and the
+  // bank's answer is said (made-up households, 2026-12-19: 11 years at the bank beside a stability line of 8; ₪37,000
+  // more on the saving line than on the stability one).
   const total = (p: Proposal) => p.stress[0]?.totalPaid ?? p.metrics.totalPaid;
-  if (end >= 0 && proposals.some((p) => out.includes(p.goal) && p.metrics.months <= proposals[end].metrics.months - months && total(p) <= total(proposals[end]))) {
-    const own = proposals[end];
-    const y = buildAutoMix({ ...input, goals: ["years"], profile: { ...input.profile, tier: "nonbank" } }).proposals.find((p) => p.goal === "years" && p.status === "ok" && !!p.lender);
-    if (y && y.metrics.months <= own.metrics.months - months) {
-      const where = `אצל ${y.lender!.name}, ${y.structure === "secondLien" ? "בשעבוד שני מאחורי המשכנתא" : "בשעבוד ראשון במקום המשכנתא הקיימת"}`;
-      proposals[end] = { ...y, section: "refi", sameAs: undefined, reasons: withLead(y.reasons, `בבנק החוב נגמר בעוד ${yrs(own.metrics.months)}, בהחזר של ${nis(own.metrics.monthly)} בחודש. ${where} הוא נגמר בעוד ${yrs(y.metrics.months)}. המחיר הערכה, ויש לקבל הצעה מהמלווה.`) };
-      out.push("years");
-    }
+  const step = MATERIAL.cost(todayCostOf(ctx));
+  const beats: Partial<Record<GoalId, (x: Proposal, own: Proposal) => boolean>> = {
+    years: (x, own) => x.metrics.months <= own.metrics.months - MATERIAL.months && total(x) <= total(own),
+    savings: (x, own) => total(x) <= total(own) - step && x.metrics.monthly <= ctx.budget + 0.5,
+  };
+  for (const goal of ["years", "savings"] as const) {
+    const at = proposals.findIndex((p) => p.goal === goal && p.status === "ok" && p.structure === "bank");
+    const own = proposals[at];
+    if (!own || !proposals.some((p) => out.includes(p.goal) && p.status === "ok" && beats[goal]!(p, own))) continue;
+    const y = namedOffers(input, [goal]).find((p) => p.status === "ok" && !!p.lender);
+    if (!y || !(goal === "years" ? y.metrics.months <= own.metrics.months - MATERIAL.months : beats.savings!(y, own))) continue;
+    const where = `אצל ${y.lender!.name}, ${y.structure === "secondLien" ? "בשעבוד שני מאחורי המשכנתא" : "בשעבוד ראשון במקום המשכנתא הקיימת"}`;
+    const lead = goal === "years"
+      ? `בבנק החוב נגמר בעוד ${yrs(own.metrics.months)}, בהחזר של ${nis(own.metrics.monthly)} בחודש. ${where} הוא נגמר בעוד ${yrs(y.metrics.months)}.`
+      : `בבנק משלמים בסך הכול ${nis(total(own))}. ${where} משלמים ${nis(total(y))}.`;
+    proposals[at] = { ...y, section: "refi", sameAs: undefined, reasons: withLead(y.reasons, `${lead} המחיר הערכה, ויש לקבל הצעה מהמלווה.`) };
+    out.push(goal);
   }
   // Fold again among the lines this changed (Astra review F06): identical answers point at the first.
   for (const p of proposals) if (p.sameAs && (out.includes(p.sameAs) || out.includes(p.goal))) p.sameAs = undefined;
@@ -9373,9 +9398,12 @@ function lowestAnywhere(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): b
   const own = i >= 0 ? proposals[i] : undefined;
   if (!own || (own.status === "ok" && own.lender)) return false;
   const bar = own.status === "ok" ? own.metrics.monthly : ctx.ref.monthly;
-  if (nonbankFloor(input, ctx, ctx.debts.filter((d) => d.group === "mortgage")) >= bar - MATERIAL.monthly(ctx.ref.monthly)) return false;
-  const np = lowestOf({ ...input, profile: { ...input.profile, tier: "nonbank" } }, "goal").find((p) => p.goal === "payment" && p.status === "ok" && !!p.lender);
-  if (!np || np.metrics.monthly >= bar - MATERIAL.monthly(ctx.ref.monthly)) return false;
+  // (Beside a bank's own line: a material step. Where the bank has none and money is due now or asked for, the line is
+  // how it is raised, and any payment under the reference is one: judge, "clearing it IS the goal's answer".)
+  const step = own.status !== "ok" && ctx.ref.due > 0 ? 0.5 : MATERIAL.monthly(ctx.ref.monthly);
+  if (nonbankFloor(input, ctx, ctx.debts.filter((d) => d.group === "mortgage")) >= bar - step) return false;
+  const np = namedOffers({ ...input, lowest: "goal" }, ["payment"]).find((p) => p.status === "ok" && !!p.lender);
+  if (!np || np.metrics.monthly >= bar - step) return false;
   const where = `אצל ${np.lender!.name}, ${np.structure === "secondLien" ? "בשעבוד שני מאחורי המשכנתא" : "בשעבוד ראשון במקום המשכנתא הקיימת"}`;
   const limit = bankLimits(ctx)[0];
   const lead = own.status === "ok"
