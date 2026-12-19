@@ -206,9 +206,12 @@ for (const [at, master, profile, flag] of [
 
 {
   // A lender whose minimum is met only with the state loan it would repay too is still looked at.
-  const r = build([row({ amount: 246_000, rate: 8, path_id: 3, months: 200 }), row({ amount: 60_000, rate: 3, path_id: 3, months: 200, source_eligibility: true, purpose: "housing" } as never)], { age: 40, income: 25_000, propertyValue: 1_400_000 });
-  const pay = r.proposals.find((p) => p.goal === "payment" && p.status === "ok");
-  ok(!!pay && pay.metrics.monthly < 1_700, `G a locked state loan: the lowest payment is ₪${Math.round(pay?.metrics.monthly ?? 0)}`);
+  const state = [row({ amount: 246_000, rate: 8, path_id: 1, months: 200 }), row({ amount: 60_000, rate: 3, path_id: 3, months: 200, source_eligibility: true, purpose: "housing" } as never)];
+  const pf0 = { age: 40, income: 25_000, propertyValue: 1_400_000 };
+  const low = (x: ReturnType<typeof build>) => x.proposals.find((p) => p.goal === "payment" && p.status === "ok")?.metrics.monthly ?? Infinity;
+  const alone = low(buildAutoMix({ master: state, market, forecast, forecastOn: true, inflation: 2, discountRate: 4.5, profile: { ...DEFAULT_PROFILE, ...pf0, tier: "nonbank" }, goals: ["payment"], onlyVariant: "firstLien", lowest: "goal" } as never as AutoMixInput));
+  ok(Number.isFinite(alone), "G a locked state loan: no lender takes the first lien whole");
+  ok(low(build(state, pf0)) <= alone + 150, `G a locked state loan: the lowest payment is ₪${Math.round(low(build(state, pf0)))}, a first lien alone ₪${Math.round(alone)}`);
   // The lowest combined line is never above the lowest refinance.
   const big = build([row({ amount: 3_980_000, rate: 6.2, path_id: 3, months: 240 }), row({ group: "loan", amount: 40_000, rate: 9, months: 48, source_monthly: 995 } as never)], { age: 59, income: 60_000, propertyValue: 9_000_000 });
   const m = (g: string) => big.proposals.find((p) => p.goal === g && p.status === "ok")?.metrics.monthly ?? Infinity;

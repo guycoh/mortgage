@@ -8548,12 +8548,6 @@ function separate(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): void {
   // (A line with no material relief is the saving's, not a balance: it is offered there, below.)
   const balancedAll = [...(jointRec ? [jointLine(jointRec)] : []), ...unions, ...oneDeals.filter((p) => p.basis !== "payment" || !joint.length)].filter(gives);
   const balancedCands = balancedAll.some((p) => relief(p) >= monthlyMargin) ? balancedAll.filter((p) => relief(p) >= monthlyMargin) : balancedAll;
-  // (Chosen among those the lowest-payment line does not outdo: the best by value could be one that is dropped for it
-  // below, and the line went with it while another balanced deal stood: 2026-12-19, two new files.)
-  const lowestOfAll = all.filter((p) => relief(p) >= monthlyMargin).reduce<Proposal | null>((b, p) => (!b || payWorth(p) < payWorth(b) ? p : b), null);
-  const standing = lowestOfAll ? balancedCands.filter((p) => !outdone(p, lowestOfAll)) : balancedCands;
-  const balancedFrom = standing.length ? standing : balancedCands;
-  if (balancedFrom.length && !low) out.push(balancedFrom.reduce((b, p) => (worth(p) < worth(b) ? p : b)));
   // The lowest payment: the payment goal's measure; one bank deal is the incumbent a pair must beat materially.
   const pickBy = (ps: Proposal[], better: (x: Proposal, inc: Proposal, plain: boolean) => boolean) => {
     if (!low) {
@@ -8568,12 +8562,20 @@ function separate(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): void {
     const rival = best(ps.filter((p) => !bankDeal(p)));
     return !own ? rival! : rival && better(rival, own, false) ? rival : own;
   };
+  let paying: Proposal | null = null;
   const payC = all.filter((p) => relief(p) >= monthlyMargin);
   if (payC.length) {
     const jp = payC.filter((p) => p.basis === "payment" && p.structure === "bank" && !p.onFreeProperty);
     const best = pickBy(jp.length ? [...jp, ...payC.filter((p) => !jp.includes(p))] : payC, (x, inc, plain) => (low ? lowerPay(x, inc, plain ? 0 : monthlyMargin) : payWorth(x) < payWorth(inc) - (plain ? 0 : monthlyMargin)));
-    out.push({ ...best, goal: "togetherPayment", label: LABEL.togetherPayment, tagline: TAGLINE.togetherPayment, section: "together" });
+    paying = { ...best, goal: "togetherPayment", label: LABEL.togetherPayment, tagline: TAGLINE.togetherPayment, section: "together" };
   }
+  // מאוזן, chosen among those that very line does not outdo (the last test below): the best by value could be one that is
+  // dropped for it, and the line went with it while another balanced deal stood. (Against the line shown, not the best
+  // by value: that one could be the balanced deal itself, left out for being no better than itself. N14, 2026-12-19:
+  // ₪6,918 of relief for ₪183,000 went, and nothing stood in its place.)
+  const standing = paying ? balancedCands.filter((p) => !outdone(p, paying!)) : balancedCands;
+  if (standing.length && !low) out.push(standing.reduce((b, p) => (worth(p) < worth(b) ? p : b)));
+  if (paying) out.push(paying);
   // The saving: no higher a payment than the budget, the least paid on savings' measure; a material saving only.
   // (And the board's typed read-out no dearer than today's, as the savings goal holds it.)
   const savC = (low ? [] : all).filter((p) => p.metrics.monthly <= ctx.budget + 0.5 && fP(p) < -costMargin && p.metrics.totalPaid - ctx.ref.typedPaid <= neutral);
