@@ -65,6 +65,13 @@ export const APPROVALS = {
   bankAgeEnd: 83,
   /** Above this age some banks still stop: the line says the bank has to confirm it. */
   bankAgeAsk: 80,
+  /**
+   * Balloon loans a BANK granted (nothing or interest only each month, the principal at the end): none in 76 bank
+   * documents of 33 households, four of those households over 60, all four with regular loans. Leumi publishes one from
+   * 60 ("משכנתא זהב"); until an approval shows it, no mix stands on it. (A balloon the bank already holds may still be
+   * replaced by another: rules.ts BALLOON.)
+   */
+  bankBalloons: { granted: 0, documents: 76 } as { granted: number; documents: number },
 
   /**
    * All-purpose money at a bank: approved less what the engine priced at that same bank and term, points. A bank

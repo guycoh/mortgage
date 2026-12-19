@@ -379,16 +379,16 @@ const V = verifier(market, forecast, {lowest: true, bankAge: AGE_AT_END });
         unavailable.push(`${at}: ${(line.note ?? "").slice(0, 160)}`);
       }
     }
-  // A split that wins, held fixed (Astra review 4: the suite never produced one): r01's mortgage alone, ₪600,000 on
-  // ₪3.2M at 50 and ₪40,000: the bank to its all-purpose cap, a second lien the rest, money conserved on its rows.
+  // A split that wins, held fixed (Astra review 4: the suite never produced one): r01's mortgage alone, ₪900,000 on
+  // ₪3.6M at 50 and ₪40,000: the bank to its all-purpose cap, a second lien the rest, money conserved on its rows.
   {
     const s0 = FIXTURE_SETS.find((x) => x.id === "r01")!;
     const h0 = await household(s0.id, s0.files);
     const master = h0.master.filter((l) => l.group === "mortgage");
-    const profile = { ...DEFAULT_PROFILE, cashOut: 600_000, propertyValue: 3_200_000, age: 50, income: 40_000 };
+    const profile = { ...DEFAULT_PROFILE, cashOut: 900_000, propertyValue: 3_600_000, age: 50, income: 40_000 };
     const input0 = { master, market, forecast, forecastOn: true, inflation: 2, discountRate: 4.5, analysis: h0.analysis, profile } as never as Parameters<typeof buildAutoMix>[0];
     const res = buildAutoMix(input0);
-    const at = "G split r01 mortgage-only ₪600,000 on ₪3,200,000";
+    const at = "G split r01 mortgage-only ₪900,000 on ₪3,600,000";
     if (res.ok) {
       V.verify(at, input0 as never, res as never);
       lines += checkLines(at, res, profile as Profile);
@@ -399,7 +399,7 @@ const V = verifier(market, forecast, {lowest: true, bankAge: AGE_AT_END });
         const nbPart = line.tranches.filter((t) => t.lender).reduce((a, t) => a + t.amount, 0);
         ok(bankPart > 0 && nbPart > 0, `${at}: parts ₪${bankPart} bank / ₪${nbPart} non-bank`);
         const cashMove = line.moves.find((m) => m.id === "cash-out");
-        ok(!!cashMove && Math.abs(cashMove.balance - 600_000) <= 1, `${at}: the request moves ₪${cashMove?.balance}`);
+        ok(!!cashMove && Math.abs(cashMove.balance - 900_000) <= 1, `${at}: the request moves ₪${cashMove?.balance}`);
         ok(!!res.dueNow && Math.abs(line.metrics.monthly - res.dueNow.reference.monthly) <= 1, `${at}: line ₪${Math.round(line.metrics.monthly)} vs reference ₪${Math.round(res.dueNow?.reference.monthly ?? 0)}`);
       }
     } else ok(false, `${at}: no build`);

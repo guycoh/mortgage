@@ -3655,8 +3655,8 @@ function structureText(ctx: Ctx, solved: Solved, book: Book): string | null {
   if (!mortgageBal) return null;
   const here =
     ctx.variant === "secondLien"
-      ? `המשכנתא בבנק, ${nis(mortgageBal)}, נשארת, וההלוואה החדשה נרשמת בשעבוד שני מאחוריה`
-      : `המשכנתא בבנק, ${nis(mortgageBal)}, נפרעת, וכל החוב עובר לשעבוד ראשון אצל המלווה`;
+      ? `המשכנתא של היום, ${nis(mortgageBal)}, נשארת, וההלוואה החדשה נרשמת בשעבוד שני מאחוריה`
+      : `המשכנתא של היום, ${nis(mortgageBal)}, נפרעת, וכל החוב עובר לשעבוד ראשון אצל המלווה`;
   if (solved.alt?.plan.ok && solved.alt.ctx) {
     const a = bookOf(rowsOf(solved.alt.ctx, solved.alt.plan).rows, solved.alt.ctx.input, solved.alt.ctx.f);
     const there = solved.alt.ctx.variant === "secondLien" ? "בשעבוד שני לצד המשכנתא" : "בהעברת הכול לשעבוד ראשון";
@@ -4118,7 +4118,10 @@ function proposalOf(ctx: Ctx, goal: GoalId, solved: Solved): Proposal {
       caveats.push(
         within(be)
           ? `עמלות הפירעון הן הערכה, ${range}. בהערכה עצמה העלויות חוזרות תוך ${be} חודשים, ובקצה העליון של הטווח ${band.high === null ? "הן לא חוזרות" : `רק אחרי ${band.high} חודשים`}. יש לבקש מכתב יתרה לפני ההגשה.`
-          : `עמלות הפירעון הן הערכה, ${range}, והעלויות חוזרות תוך ${BREAK_EVEN_MAX / 12} שנים רק אם הבנק גובה את הנמוך שבטווח: אז הן חוזרות תוך ${band.low} חודשים, ובהערכה עצמה ${be === null ? "הן לא חוזרות" : `רק אחרי ${be} חודשים`}. יש לבקש מכתב יתרה לפני ההגשה.`
+          : within(band.low)
+            ? `עמלות הפירעון הן הערכה, ${range}, והעלויות חוזרות תוך ${BREAK_EVEN_MAX / 12} שנים רק אם הבנק גובה את הנמוך שבטווח: אז הן חוזרות תוך ${band.low} חודשים, ובהערכה עצמה ${be === null ? "הן לא חוזרות" : `רק אחרי ${be} חודשים`}. יש לבקש מכתב יתרה לפני ההגשה.`
+            : // (יציבות מרבית alone may cost more than it returns, by design: judge.)
+              `עמלות הפירעון הן הערכה, ${range}, וגם בנמוך שבטווח העלויות ${band.low === null ? "לא חוזרות" : `חוזרות רק אחרי ${band.low} חודשים`}: כאן משלמים על היציבות. יש לבקש מכתב יתרה לפני ההגשה.`
       );
   }
   // Under the override, the proposal the cost-share gate would have refused says so.
@@ -4852,7 +4855,8 @@ function sliverWhy(ctx: Ctx, goal: GoalId, solved: Solved, plan: Plan, x: NewTra
   if (known) return known;
   if (!solved.spec) return null;
   const r = sliverTest(ctx, goal, solved.spec, solved.cols ?? ctx.cols, plan, x.track, x.segment, plan.objective, x.schedule);
-  return r.plan ? null : r.why;
+  // (It could go within the allowance, and stayed because the rows were solved again after the pass: said as it is.)
+  return r.plan ? "מסלול קטן שאפשר לוותר עליו: בלעדיו התמהיל כמעט זהה" : r.why;
 }
 
 /**
@@ -5546,6 +5550,8 @@ function caveatsOf(ctx: Ctx, goal: GoalId, book: Book, refi: Set<string>, fPaidD
   const balloonOut = balloonCaveat(ctx, rows);
   const out: string[] = [];
   if (balloonOut) out.push(balloonOut);
+  else if ((LOWEST_LINES as string[]).includes(goal) && isBankVariant(ctx.variant) && (ctx.input.profile.age ?? 0) >= BALLOON.ageMin && APPROVALS.bankBalloons.granted === 0)
+    out.push(`הלוואת בלון, שבה הקרן נפרעת בסוף, הייתה מורידה את ההחזר עוד. יש בנק שמפרסם אותה מגיל ${BALLOON.ageMin}, אבל אף אחד מ-${APPROVALS.bankBalloons.documents} האישורים של בנקים במשרד לא כלל אותה, ולכן היא לא בחישוב.`);
   const moved = ctx.debts.filter((d) => refi.has(d.id));
   const tier = ctx.pricing.tier;
   if (tier.tier !== "bank") out.push(`תמחור ${tier.tier === "nonbank" ? "של גוף חוץ־בנקאי" : `של בנק בתוספת סיכון של ${tier.premium.toFixed(2)} נק׳`}. ${tier.why} יש לאמת מול המלווה.`);
@@ -5659,7 +5665,7 @@ function caveatsOf(ctx: Ctx, goal: GoalId, book: Book, refi: Set<string>, fPaidD
   if (ctx.lender?.exit) out.push(`עמלת פירעון מוקדם אצל ${ctx.lender.lender}: ${ctx.lender.exit}.`);
   if (ctx.lender?.minValue && !ctx.propertyValue) out.push(`${ctx.lender.lender} מלווה על נכס בשווי ${nis(ctx.lender.minValue)} לפחות, והשווי לא הוזן.`);
   if (ctx.lender && isSenior(ctx.lender) && ctx.lender.conditions) out.push(`משכנתא לגיל השלישי אצל ${ctx.lender.lender}: ${ctx.lender.conditions}.`);
-  if (ctx.variant === "secondLien") out.push(`לפני הגשה: ${SECOND_LIEN_CONDITION}.`);
+  if (ctx.variant === "secondLien") out.push(`לפני הגשה: ${ctx.homeNonbank ? "הסכמת המלווה שמחזיק בשעבוד הראשון לרישום שעבוד מדרגה שנייה" : SECOND_LIEN_CONDITION}.`);
   else if (ctx.variant === "firstLien" && moved.some((d) => d.group === "mortgage")) out.push(`לפני הגשה: ${FIRST_LIEN_CONDITION}.`);
   else if (ctx.moveWhole && moved.some((d) => d.group === "mortgage"))
     out.push(
@@ -5789,7 +5795,17 @@ function findingsOf(ctx: Ctx, analysis: AutoMixInput["analysis"]): Finding[] {
       detail: "ריבית מסובסדת בחוק וללא עמלת פירעון, ומחזור מבטל את הזכאות.",
       rows: zak.map((d) => d.id),
     });
-  const pastDue = owedOnly(ctx.input.master).filter((l) => !(Number(l.months) > 0) && (Number(l.amount) || 0) > 0);
+  const noMonths = owedOnly(ctx.input.master).filter((l) => !(Number(l.months) > 0) && (Number(l.amount) || 0) > 0);
+  const ending = new Set(noMonths.filter((l) => finishing({ id: l.id, label: "", balance: Number(l.amount) || 0, kind: "past-due", rowId: l.id, uid: null }, ctx.input.master, ctx.input.analysis)).map((l) => l.id));
+  const pastDue = noMonths.filter((l) => !ending.has(l.id));
+  if (ending.size)
+    out.push({
+      id: "ending",
+      severity: "info",
+      title: `${nis(sum(noMonths.filter((l) => ending.has(l.id)).map((l) => Number(l.amount) || 0)))} בהלוואות בתשלום האחרון`,
+      detail: "הן מסתיימות בימים אלה, ולכן הן לא נחשבות חוב שלא שולם.",
+      rows: Array.from(ending),
+    });
   if (pastDue.length)
     out.push({
       id: "past-due",
@@ -5911,7 +5927,7 @@ function blocksOf(ctx: BlockCtx, proposals: Proposal[]): Block[] {
       law: false,
     });
   }
-  const pastDue = c.due.filter((d) => d.kind === "past-due");
+  const pastDue = c.due.filter((d) => d.kind === "past-due" && !finishing(d, ctx.input.master, ctx.input.analysis));
   if (pastDue.length)
     out.push({
       id: "past-due",
@@ -6814,6 +6830,11 @@ function sourcesOf(l: LenderTrack): string[] {
 }
 
 /** The lender's price for this client in one sentence, for pricing.tierWhy: each track it quotes, and where each figure comes from. */
+/** Is every mortgage on the home a non-bank lender's today? */
+function homeAtNonbank(master: ImportedLoan[]): boolean {
+  const home = owedOnly(master).filter((l) => l.group === "mortgage" && (Number(l.amount) || 0) > 0);
+  return home.length > 0 && home.every((l) => isNonbankLender(l.source_bank));
+}
 /**
  * A row with no months left and at most two of its own payments owed is a loan on its last instalment, not an unpaid
  * debt: the report is dated between the last payment and its end. It is still cleared by the mix, and it no longer
@@ -6827,8 +6848,10 @@ function finishing(d: DueDebt, master: ImportedLoan[], analysis: AutoMixInput["a
   if (!row || !(pay > 0) || d.balance > 2 * pay) return false;
   // (And only just over: a balance left from a loan that ended long before the report is a debt that was not paid.)
   const end = row.loan_end_date ?? row.end_date ? parseDate(String(row.loan_end_date ?? row.end_date)) : null;
-  const dates = (analysis?.clients ?? []).map((c) => (c.reportDate ? parseDate(c.reportDate) : null)).filter((x): x is Date => !!x);
-  const asOf = dates.length ? Math.min(...dates.map(Number)) : startOfToday().getTime();
+  // (As of the report the row came from: a household's two reports can be years apart.)
+  const own = /\|(\d{2}\/\d{2}\/\d{4})#/.exec(String(row.source_refs?.[0] ?? ""))?.[1];
+  const dates = [own, ...(own ? [] : (analysis?.clients ?? []).map((c) => c.reportDate))].map((x) => (x ? parseDate(x) : null)).filter((x): x is Date => !!x);
+  const asOf = dates.length ? Math.max(...dates.map(Number)) : startOfToday().getTime();
   return !!end && end.getTime() >= asOf - FINISHING_DAYS * 86_400_000;
 }
 const FINISHING_DAYS = 45;
@@ -6895,6 +6918,18 @@ function prepare(
   // structure may refinance (every debt that is not locked in place).
   const newMoney = sum(debts.filter((d) => !d.lock).map((d) => d.balance));
   let tier = resolveTier(input.master, input.analysis, profile, { override, pastDue: cond.due.some((d) => !finishing(d, input.master, input.analysis)), size: newMoney });
+  const homeNonbank = homeAtNonbank(input.master);
+  // A bank lends on a home only from the first lien. Where every lien there is a non-bank lender's, its deal repays all
+  // of them, whatever the goal: the two-lender mortgage whole, a track with no stated rate, and with a request for more
+  // money too. (Held on the debts themselves, as a non-bank first lien's are above, so no goal, route or nested build
+  // can leave one behind. Independent review 2, 2026-12-19.) The איחוד alone is refused below, with the reason.
+  if (variant === "bank" && homeNonbank && tier.tier !== "nonbank" && input.scope !== "loans")
+    for (const d of debts)
+      if (d.group === "mortgage") {
+        d.forced = true;
+        d.lock = null;
+        d.cure = 0;
+      }
   if (!debts.length)
     return {
       fail: "אין בתמהיל הנוכחי חובות עם סכום ותקופה, ואין ממה לבנות.",
@@ -6917,9 +6952,6 @@ function prepare(
   const bankIdOf = (name: string) => (Object.keys(BANK_WORDS) as BankId[]).find((id) => BANK_WORDS[id].test(name)) ?? null;
   const ids = new Set(Array.from(bankNames).map(bankIdOf));
   const incumbent = ids.size === 1 ? Array.from(ids)[0] : null;
-  // A mortgage whose every lien is a non-bank lender's: a bank lends on this home only by repaying all of it. Moving
-  // some of its tracks, or lending behind it, leaves the old first lien where the bank's should be (review, 2026-12-19).
-  const homeNonbank = mortgages.length > 0 && mortgages.every((d) => isNonbankLender(d.row.source_bank));
   const moveWhole = variant === "bankMove" || (variant === "bank" && homeNonbank) || (!!target && Array.from(bankNames).some((n) => !BANK_WORDS[target]?.test(n)));
   // Whose prices. A bank the advisor picked: its own. Otherwise, on a bank tier:
   //  - an internal refinance at the bank that holds the mortgage: that bank's
@@ -7052,7 +7084,9 @@ function prepare(
       : ["housing"];
   // Balloon money (rules.ts BALLOON), at a bank: from 60 any balloon up to half the home's value; otherwise a
   // partial balloon only in place of the balloons the bank already holds.
-  const ageOk = !nonbankLaw && (profile.age ?? 0) >= BALLOON.ageMin;
+  // (The age route only if the office's approvals ever show a bank granting one: approvals.ts bankBalloons. They show
+  // none, and 4 in 10 lowest payments of a 68-year-old stood on it, some at ₪0 a month: no offer anybody gets.)
+  const ageOk = !nonbankLaw && APPROVALS.bankBalloons.granted > 0 && (profile.age ?? 0) >= BALLOON.ageMin;
   const bulletsHere = !nonbankLaw && !moveWhole && !!incumbent && debts.some((d) => d.group === "mortgage" && d.interestOnly && !d.lock);
   const balloon: Spec["balloon"] =
     ageOk || bulletsHere ? { ltvCap: ageOk && propertyValue ? BALLOON.ltvMax * propertyValue : null, likeForLike: !ageOk, endCap: ageOk && propertyValue ? BALLOON.endLtvMax * propertyValue : null } : null;
@@ -7257,7 +7291,7 @@ function buildIn(input0: AutoMixInput): AutoMixResult {
   // each nested build measuring its own lines against a yardstick of its own (seed 23 Z29: an איחוד ₪6,147 a month
   // above the household's). None of the lenders writes it: the ladder's, as before the book.
   const handed = input.householdRef;
-  let shared: Ctx["ref"] | null = handed && handed.master === input.master && handed.override === !!profile.override ? (handed.ref as Ctx["ref"]) : null;
+  let shared: Ctx["ref"] | null = handed && handed.master === input.master && (handed.override === !!profile.override || handed.clean) ? (handed.ref as Ctx["ref"]) : null;
   // סכום גיוס נוסף: every way a lender would write the money the client asks for, the mortgage kept: the bank on the
   // first lien (הוראה 329's all-purpose caps), and for a client the advisor left to the report, each non-bank lender
   // behind the mortgage or on the first lien, each within its own LTV, payment-to-income and size. The cheapest is
@@ -7270,7 +7304,7 @@ function buildIn(input0: AutoMixInput): AutoMixResult {
     // גיוס הסכום keeps the mortgage as it is: the bank beside it, or a non-bank lender behind it (a first lien at a
     // non-bank lender repays the mortgage: a refinance, which the goal lines offer with the request in them; r03 at
     // ₪590,000: a first lien at פמה, ₪9,198, called "the cheapest way" beside the bank's ₪4,648 refinance).
-    const pool = prepared.filter(({ p }) => p.ctx.pricing.tier.tier !== "nonbank").map(({ v, p }) => ({ v, ctx: p.ctx }));
+    const pool = prepared.filter(({ p }) => p.ctx.pricing.tier.tier !== "nonbank" && !p.ctx.homeNonbank).map(({ v, p }) => ({ v, ctx: p.ctx }));
     // (No mortgage on the home: the request is a first lien at a non-bank lender, nothing to stand behind. Astra 6.)
     const mortgaged = prepared[0].p.ctx.debts.some((d) => d.group === "mortgage" && d.balance > 0);
     // Every product of the book that writes this lien, not the four picks a mix is solved at (Astra speed review, B1:
@@ -7403,6 +7437,12 @@ function buildIn(input0: AutoMixInput): AutoMixResult {
       }
     }
   }
+  // (A non-bank home no lender would lend more beside: measured against today and the money behind the mortgage that
+  // stands, at the market's estimate, never against a bank that would repay it.)
+  if (!shared && ctx.homeNonbank && tier.tier !== "nonbank" && prepared[0]?.p.ctx.ref.due > 0) {
+    const at = prepare({ ...input, profile: { ...profile, tier: "nonbank" } }, f, [], "secondLien", -1);
+    if (!("fail" in at)) shared = referenceOf(at.ctx);
+  }
   // (Only the structures with something due compete: a first lien that repays the whole mortgage owes no separate
   // cure for its arrears, and its "nothing due" is no clearing of the household's arrears: mortgage-30-days.)
   if (!shared) {
@@ -7443,7 +7483,7 @@ function buildIn(input0: AutoMixInput): AutoMixResult {
   } else if (!input.goals && cashRoute) cashLine = cashLineOf(cashRoute, routes, cashRoute.line!);
   else if (!input.goals && cashAsked) cashLine = cashNoneOf(ctx, routes);
   // The nested builds of this household (same master, same override) measure against the same reference.
-  const inputH: AutoMixInput = shared ? { ...input, householdRef: { master: input.master, override: !!profile.override, ref: shared } } : input;
+  const inputH: AutoMixInput = shared ? { ...input, householdRef: { master: input.master, override: !!profile.override, clean: !ctx.reliefFirst, ref: shared } } : input;
   const solvedBy = new Map<GoalId, Solved>();
   const altsBy = new Map<GoalId, Solved[]>();
   let unavailableConsolidate: Proposal | null = null;
@@ -7730,7 +7770,11 @@ function buildIn(input0: AutoMixInput): AutoMixResult {
   const fallback = sections ? nonbankFallback(inputN, ctx, proposals) : [];
   if (!input.goals && input.scope !== "all" && !bounds) refiNonbankOf(inputH, ctx, proposals, fallback);
   if (ownLowest) adoptLowest(ctx, proposals, lowestOf({ ...inputH, pairWith: proposals.filter((p) => p.section === "refi" && p.status === "ok" && !p.sameAs) }, bounds ? "goal" : "section"));
-  if (ownLowest && !bounds) lowestAnywhere(inputH, ctx, proposals);
+  if (ownLowest && !bounds && lowestAnywhere(inputH, ctx, proposals)) {
+    // (The line changed: the combined line is the lowest only if it still is, and identical answers fold again.)
+    honestTogether(ctx, proposals);
+    foldAgain(proposals, new Set<GoalId>(["payment"]));
+  }
   if (cashLine) proposals.unshift(cashLine);
   if (!input.goals && input.scope !== "all") for (const p of proposals) paceOn(ctx, p);
   const recommended = recommendationOf(ctx, proposals);
@@ -7746,7 +7790,7 @@ function buildIn(input0: AutoMixInput): AutoMixResult {
   const bankFit = input.goals || joint ? null : bankFitOf(input, ctx, proposals, fallback);
   const senior = input.goals || joint ? null : seniorOf(input, ctx);
 
-  const none = input.goals || joint || bounds ? null : whyNone(inputH, ctx, proposals);
+  const none = input.goals || joint || bounds || input.confirming ? null : whyNone(inputH, ctx, proposals);
   if (none) for (const p of proposals) if (p.status !== "ok" && (p.goal === "payment" || p.goal === "consolidatePayment") && NO_CAUSE.test(p.note ?? "")) p.note = none.note;
   // A nested build at a lender kind the engine chose is not one the advisor typed.
   if (profile.tier === "auto") for (const p of proposals) p.caveats = p.caveats.map((c) => c.replace("נקבע ידנית בפרופיל הלקוח. ", ""));
@@ -8261,7 +8305,7 @@ function separate(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): void {
     if (c.kind !== "nonbank" || !bankTier) return undefined;
     const bankSame = cands.find((x) => x.goal === c.goal && x.kind === "bank" && !x.onFree);
     const bankWhy = bankSame && bankSame.p.status !== "ok" && bankSame.p.note ? ` בבנק: ${bankSame.p.note.replace(/\.$/, "")}.` : "";
-    const lien = c.p.structure === "secondLien" ? "בשעבוד שני על הנכס, מאחורי המשכנתא בבנק" : "בשעבוד ראשון על הנכס, שאין עליו משכנתא";
+    const lien = c.p.structure === "secondLien" ? "בשעבוד שני על הנכס, מאחורי המשכנתא של היום" : "בשעבוד ראשון על הנכס, שאין עליו משכנתא";
     return `איחוד של עד ${loansText} אצל מלווה חוץ בנקאי, כנגד נכס בבעלות הלקוח, ${lien}. הוראה 329 אינה חלה עליו (יחס ההחזר ושיעור המימון הם מדיניות המלווה), ולכן הוא אפשרי גם כשהבנק אינו יכול.${bankWhy} המחיר הערכה, ויש לקבל הצעה בפועל לפני ההגשה.`;
   };
   /** The best other lender's figures, in one sentence (the line's structureWhy). */
@@ -8569,10 +8613,12 @@ const LOWER_LINES: GoalId[] = ["payment", "consolidatePayment", "togetherPayment
  * income or age. The cheapest deal there is (the mortgage, the loans and the money asked for in one) is solved at the
  * lender kinds THIS client has, with one fact lifted at a time, then two, then all; the first that opens an offer is
  * named, and only what was lifted and is really short of what that offer needs is said. None: that is said too, with
- * no guess at a cause. Only where no line lowers the payment: at most fourteen small builds, about a third of a
- * second each.
+ * no guess at a cause. The payment it promises is read off the sheet built with those facts (Independent review 2:
+ * a quick solve named a deal the sheet did not show). Only where no line lowers the payment.
  */
-function whyNone(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): { detail: string; note: string } | null {
+function whyNone(given: AutoMixInput, ctx: Ctx, proposals: Proposal[]): { detail: string; note: string } | null {
+  // (Its builds change the household's facts, so each finds its own reference: this one's is not handed to them.)
+  const input: AutoMixInput = { ...given, householdRef: undefined };
   if (proposals.some((p) => LOWER_LINES.includes(p.goal) && p.status === "ok" && p.metrics.monthly < ctx.ref.monthly - 0.5)) return null;
   const pf = input.profile;
   const own = ctx.pricing.tier;
@@ -8582,41 +8628,60 @@ function whyNone(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): { detail
   const tiers: ClientProfile["tier"][] = pf.tier !== "auto" ? [pf.tier] : own.tier === "nonbank" ? ["nonbank"] : [own.tier, "nonbank"];
   type Lift = { income?: boolean; age?: boolean; value?: boolean };
   const lifted = (l: Lift): Partial<ClientProfile> => ({ ...(l.income ? { income: pf.income! * 5 } : {}), ...(l.age ? { age: Math.min(pf.age!, 45) } : {}), ...(l.value ? { propertyValue: pf.propertyValue! * 1.5 } : {}) });
-  const lowest = (l: Lift): Proposal | null => {
-    let best: Proposal | null = null;
-    for (const tier of tiers) {
-      const r = buildAutoMix({ ...input, goals: ["payment"], scope: "all", lowest: "goal", onlyVariant: "firstLien", profile: { ...pf, ...lifted(l), tier } });
-      const p = r.ok ? r.proposals.find((x) => x.goal === "payment" && x.status === "ok" && (x.structure === "bank" || !!x.lender)) : undefined;
-      if (p && p.metrics.monthly < ctx.ref.monthly - 0.5 && (!best || p.metrics.monthly < best.metrics.monthly)) best = p;
-    }
-    return best;
+  const fall = (p: Proposal) => p.status === "ok" && p.metrics.monthly < ctx.ref.monthly - 0.5;
+  const least = (ps: Proposal[]) => ps.reduce<Proposal | null>((b, p) => (!b || p.metrics.monthly < b.metrics.monthly ? p : b), null);
+  // A quick look for what could open an offer: the mortgage, the loans and the money in one solve, the mortgage moved or kept.
+  const look = (l: Lift): Proposal | null =>
+    least(
+      tiers.flatMap((tier) => {
+        const r = buildAutoMix({ ...input, goals: ["payment"], scope: "all", lowest: "goal", profile: { ...pf, ...lifted(l), tier } });
+        return r.ok ? r.proposals.filter((x) => x.goal === "payment" && fall(x) && (x.structure === "bank" || !!x.lender)) : [];
+      })
+    );
+  // And the sheet itself with those facts in: what is promised is a line it shows.
+  const sheet = (facts: Partial<ClientProfile>): Proposal | null => {
+    const r = buildAutoMix({ ...input, confirming: true, profile: { ...pf, ...facts } });
+    return r.ok ? least(r.proposals.filter((p) => LOWER_LINES.includes(p.goal) && fall(p))) : null;
   };
   const needs = (p: Proposal) => {
     const { housing, expenses } = affordability(p.rows, input.inflation, pf.income!, p.structure === "bank");
     return Math.ceil((expenses + housing / (p.lender?.pti ?? PTI_MAX)) / 100) * 100;
   };
-  const steps: Lift[] = [{ income: true }, ...(pf.age > 45 ? [{ age: true }] : []), { value: true }, ...(pf.age > 45 ? [{ income: true, age: true }] : []), { income: true, value: true }, ...(pf.age > 45 ? [{ age: true, value: true }, { income: true, age: true, value: true }] : [])];
-  for (const l of steps) {
-    const p = lowest(l);
-    if (!p) continue;
-    const income = needs(p);
-    const short = !!l.income && income > pf.income;
-    const parts = [
-      ...(short ? [`הכנסה נטו של כ-${nis(income)} (הוזנה ${nis(pf.income)})`] : []),
-      ...(l.age ? [`לווה נוסף צעיר יותר (בגיל ${pf.age} התקופה קצרה)`] : []),
-      ...(l.value ? [`שווי נכס גבוה יותר (הוזן ${nis(pf.propertyValue)})`] : []),
-    ];
-    // (An offer that needs nothing the client lacks is the sections' to show, not a reason there is none.)
-    if (!parts.length) continue;
-    const hint = short ? " כדאי לבדוק הכנסות שלא הוזנו: שכר דירה, קצבה, בן או בת זוג." : "";
+  const say = (l: Lift, income: number | null, p: Proposal) => {
     const where = p.lender ? `אצל ${p.lender.name}` : "בבנק";
-    const brief = [...(short ? [`הכנסה נטו של כ-${nis(income)}`] : []), ...(l.age ? ["לווה נוסף צעיר יותר"] : []), ...(l.value ? ["שווי נכס גבוה יותר"] : [])];
+    const parts = [
+      ...(income ? [`הכנסה נטו של כ-${nis(income)} (הוזנה ${nis(pf.income!)})`] : []),
+      ...(l.age ? [`לווה נוסף צעיר יותר (בגיל ${pf.age} התקופה קצרה)`] : []),
+      ...(l.value ? [`שווי נכס גבוה יותר (הוזן ${nis(pf.propertyValue!)})`] : []),
+    ];
+    const brief = [...(income ? [`הכנסה נטו של כ-${nis(income)}`] : []), ...(l.age ? ["לווה נוסף צעיר יותר"] : []), ...(l.value ? ["שווי נכס גבוה יותר"] : [])];
+    const hint = income ? " כדאי לבדוק הכנסות שלא הוזנו: שכר דירה, קצבה, בן או בת זוג." : "";
     return {
       // (The card's one short sentence; the line's note carries what was entered and where to look.)
       detail: `חסר: ${brief.join(" ו")}, ואז ההחזר יורד לכ-${nis(p.metrics.monthly)} ${where}.`,
       note: `כדי להוריד את ההחזר חסר: ${parts.join(", וגם ")}. אז ההחזר הנמוך ביותר הוא כ-${nis(p.metrics.monthly)} בחודש ${where}, במקום ${nis(ctx.ref.monthly)}.${hint}`,
     };
+  };
+  const old = pf.age > 45;
+  const steps: Lift[] = [{ income: true }, ...(old ? [{ age: true }] : []), { value: true }, ...(old ? [{ income: true, age: true }] : []), { income: true, value: true }, ...(old ? [{ age: true, value: true }] : []), { income: true, age: old, value: true }];
+  let confirms = 0;
+  for (const l of steps) {
+    const p = look(l);
+    if (!p || confirms >= 4) continue;
+    const want = needs(p);
+    const income = l.income && want > pf.income ? want : null;
+    if (!income && !l.age && !l.value) continue;
+    confirms++;
+    // (The income the quick look found, and a little over it: the sheet's own mix may stand a shade higher.)
+    for (const at of income ? [income, Math.ceil((income * 1.05) / 100) * 100] : [null]) {
+      const shown = sheet({ ...lifted({ age: l.age, value: l.value }), ...(at ? { income: at } : {}) });
+      if (shown) return say(l, at, shown);
+    }
   }
+  // Nothing found a step at a time: said only if the sheet with all of it changed shows nothing either.
+  const all: Lift = { income: true, age: old, value: true };
+  const last = sheet(lifted(all));
+  if (last) return say(all, Math.max(needs(last), Math.ceil(pf.income / 100) * 100), last);
   const nothing = "גם הכנסה גבוהה יותר, לווה צעיר יותר ונכס יקר יותר, יחד, לא פותחים עסקה שמורידה את ההחזר.";
   return { detail: nothing, note: nothing };
 }
@@ -8846,6 +8911,8 @@ function splitOf(ctx: Ctx, input: AutoMixInput, bank: Proposal, goal: "consolida
       // (A part's own forecast sentence states that part's change, not the line's: left out. Astra/flow G r03.)
       ...bank.reasons.slice(0, 1).filter((x) => !/בתחזית|סך התשלומים/.test(x)),
       ...np.reasons.slice(0, 1).filter((x) => !/בתחזית|סך התשלומים/.test(x)),
+      // (A subsidised loan either part repays stays said, as on every composed line.)
+      ...new Set([...bank.reasons, ...np.reasons].filter((x) => ELIGIBILITY_REASON.test(x))),
     ]),
   };
 }
@@ -9001,7 +9068,7 @@ function unionOf(ctx: Ctx, refi: Proposal, cons: Proposal): Proposal {
     },
     moves: refi.moves.map((x) => (moved.has(x.id) ? own.get(x.id) ?? x : x)),
     moveGroups: undefined,
-    tranches: [...lenderTranches(refi), ...lenderTranches(cons)],
+    tranches: partTranches([refi, cons], [refi.lender?.name ?? "הבנק", cons.lender?.name ?? "הבנק"]),
     // The union's own figures only: each part's reasons and caveats quote that part's payment and totals.
     // (What the מחזור gives up stays said: a subsidised eligibility loan it repays, fuzz 2027 Z96.)
     reasons: [],
@@ -9211,6 +9278,20 @@ const LOWEST_LINES: GoalId[] = ["payment", "consolidatePayment", "togetherPaymen
  * line when that one is missing, which is what it is (its relief at the owner's price, or a saving); else it goes, and
  * the single product's line stands as the lowest.
  */
+/** Fold again among the lines a step changed: identical answers of one section point at the first. */
+function foldAgain(proposals: Proposal[], changed: Set<GoalId>): void {
+  for (const p of proposals) if (p.sameAs && (changed.has(p.sameAs) || changed.has(p.goal))) p.sameAs = undefined;
+  for (let i = 0; i < proposals.length; i++)
+    for (let j = i + 1; j < proposals.length; j++) {
+      const [a, b] = [proposals[i], proposals[j]];
+      if (a.sameAs || b.sameAs || a.status !== "ok" || b.status !== "ok" || a.section !== b.section) continue;
+      if (sameMix(a, b) && a.structure === b.structure && a.lender?.name === b.lender?.name && !!a.onFreeProperty === !!b.onFreeProperty) {
+        // (The lowest-payment line is the one folded: the other goal's line also carries the recommendation and the saving.)
+        if (LOWEST_LINES.includes(a.goal)) a.sameAs = b.goal;
+        else b.sameAs = a.goal;
+      }
+    }
+}
 function honestTogether(ctx: Ctx, proposals: Proposal[]): void {
   const i = proposals.findIndex((p) => p.goal === "togetherPayment" && p.status === "ok");
   if (i < 0) return;
@@ -9239,14 +9320,18 @@ function lowestOf(input: AutoMixInput, lowest: "goal" | "section"): Proposal[] {
  */
 function nonbankFloor(input: AutoMixInput, ctx: Ctx, movable: Debt[]): number {
   if ((input.profile.age ?? 99) >= 55) return 0;
-  const fit = lenderFit(lenderAskOf(input, ctx.debts, "firstLien", ctx.pricing.tier, sum(movable.map((d) => d.balance)), ctx.override)).filter((f) => f.ok);
+  // Every lender that could fit some build on these debts: asked for the movable money and for everything on the home
+  // (a first lien repays the locked rows too), and a loan size outside a lender's counts as in, for the sum a build
+  // ends up lending is not known here.
+  const asks = [sum(movable.map((d) => d.balance)), sum(ctx.debts.map((d) => d.balance))].map((x) => lenderAskOf(input, ctx.debts, "firstLien", ctx.pricing.tier, x, ctx.override));
+  const fit = asks.flatMap((o) => lenderFit(o)).filter((f) => f.ok || /^הלוואה (מינימלית|מרבית)/.test(f.why ?? ""));
   if (!fit.length) return Infinity;
   const rate = Math.min(NONBANK.kzRate, ...fit.flatMap((f) => Object.values(f.rates) as number[])) / 1200;
   const months = 12 * Math.max(...fit.map((f) => f.years));
   const per = rate / (1 - (1 + rate) ** -months);
-  const moved = new Set(movable.map((d) => d.id));
-  const kept = sum(ctx.debts.filter((d) => !moved.has(d.id)).map((d) => d.monthly));
-  return kept + sum(movable.map((d) => Math.min(d.due ? Infinity : d.monthly, d.balance * per)));
+  // (Any row on the home may move with a first lien, a locked one too.)
+  const moved = new Set([...movable, ...ctx.debts.filter((d) => d.group === "mortgage")].map((d) => d.id));
+  return sum(ctx.debts.map((d) => (moved.has(d.id) ? Math.min(d.due ? Infinity : d.monthly, d.balance * per) : d.monthly)));
 }
 /**
  * THE LOWEST PAYMENT OVER EVERY KIND OF LENDER. The מחזור line was the lowest at the client's own lender kind, and a
@@ -9255,23 +9340,23 @@ function nonbankFloor(input: AutoMixInput, ctx: Ctx, movable: Debt[]): number {
  * (2026-12-19, the old build against the new). Asked for every client the advisor left to the report. The bank is the
  * incumbent, and a non-bank lender takes the line only where its payment is materially lower; its bank answer is said.
  */
-function lowestAnywhere(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): void {
+function lowestAnywhere(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): boolean {
   const tier = ctx.pricing.tier;
-  if (input.profile.tier !== "auto" || tier.tier === "nonbank" || tier.grade === "D" || !ctx.debts.some((d) => d.group === "mortgage" && !d.lock)) return;
+  if (input.profile.tier !== "auto" || tier.tier === "nonbank" || tier.grade === "D" || !ctx.debts.some((d) => d.group === "mortgage" && !d.lock)) return false;
   const i = proposals.findIndex((p) => p.goal === "payment");
   const own = i >= 0 ? proposals[i] : undefined;
-  if (!own || (own.status === "ok" && own.lender)) return;
+  if (!own || (own.status === "ok" && own.lender)) return false;
   const bar = own.status === "ok" ? own.metrics.monthly : ctx.ref.monthly;
-  if (nonbankFloor(input, ctx, ctx.debts.filter((d) => d.group === "mortgage")) >= bar - MATERIAL.monthly(ctx.ref.monthly)) return;
+  if (nonbankFloor(input, ctx, ctx.debts.filter((d) => d.group === "mortgage")) >= bar - MATERIAL.monthly(ctx.ref.monthly)) return false;
   const np = lowestOf({ ...input, profile: { ...input.profile, tier: "nonbank" } }, "goal").find((p) => p.goal === "payment" && p.status === "ok" && !!p.lender);
-  if (!np || np.metrics.monthly >= bar - MATERIAL.monthly(ctx.ref.monthly)) return;
+  if (!np || np.metrics.monthly >= bar - MATERIAL.monthly(ctx.ref.monthly)) return false;
   const where = `אצל ${np.lender!.name}, ${np.structure === "secondLien" ? "בשעבוד שני מאחורי המשכנתא" : "בשעבוד ראשון במקום המשכנתא הקיימת"}`;
   const limit = bankLimits(ctx)[0];
   const lead = own.status === "ok"
     ? `בבנק ההחזר הנמוך ביותר הוא ${nis(own.metrics.monthly)} בחודש, וסך התשלומים ${nis(own.stress[0]?.totalPaid ?? own.metrics.totalPaid)}. ${where} ההחזר ${nis(np.metrics.monthly)}, וסך התשלומים ${nis(np.stress[0]?.totalPaid ?? np.metrics.totalPaid)}.${limit ? ` ${limit}.` : ""} המחיר הערכה, ויש לקבל הצעה מהמלווה.`
     : `${where} נבנתה הצעה שהבנק לא נותן.${limit ? ` ${limit}.` : ""} המחיר הערכה, ויש לקבל הצעה מהמלווה.`;
-  for (const p of proposals) if (p.sameAs === "payment") p.sameAs = undefined;
   proposals[i] = { ...np, section: "refi", sameAs: undefined, reasons: withLead(np.reasons, lead) };
+  return true;
 }
 /**
  * The lowest-payment lines take their place where they relieve more than the priced line (never less: the priced one
@@ -9316,20 +9401,7 @@ function adoptLowest(ctx: Ctx, proposals: Proposal[], lines: Proposal[]): Propos
     }
   }
   honestTogether(ctx, proposals);
-  // Fold again among the lines this changed: identical answers of one section point at the first.
-  if (changed.size) {
-    for (const p of proposals) if (p.sameAs && (changed.has(p.sameAs) || changed.has(p.goal))) p.sameAs = undefined;
-    for (let i = 0; i < proposals.length; i++)
-      for (let j = i + 1; j < proposals.length; j++) {
-        const [a, b] = [proposals[i], proposals[j]];
-        if (a.sameAs || b.sameAs || a.status !== "ok" || b.status !== "ok" || a.section !== b.section) continue;
-        if (sameMix(a, b) && a.structure === b.structure && a.lender?.name === b.lender?.name && !!a.onFreeProperty === !!b.onFreeProperty) {
-          // (The lowest-payment line is the one folded: the other goal's line also carries the recommendation and the saving.)
-          if (LOWEST_LINES.includes(a.goal)) a.sameAs = b.goal;
-          else b.sameAs = a.goal;
-        }
-      }
-  }
+  if (changed.size) foldAgain(proposals, changed);
   return proposals;
 }
 

@@ -183,7 +183,7 @@ export type AutoMixInput = {
    * nested builds it makes on the same master and the same override, so every line of the household is measured
    * against one yardstick (index.ts buildIn). A build on another master, or the other override, makes its own.
    */
-  householdRef?: { master: ImportedLoan[]; override: boolean; ref: unknown };
+  householdRef?: { master: ImportedLoan[]; override: boolean; /** The override lifts nothing on this file: both readings are one. */ clean?: boolean; ref: unknown };
   /**
    * Receives a provisional result as soon as the main (מחזור) lines are built, before the איחוד section, the
    * non-bank lines and the senior block: the panel shows it while the rest is solved (index.ts buildIn).
@@ -191,6 +191,8 @@ export type AutoMixInput = {
   onPartial?: (r: AutoMixResult) => void;
   /** Internal (the cash route search, tests): prepare() builds at this product of the book (lender-book.ts key) when it fits, else at none. */
   forceLender?: string;
+  /** Internal: the sheet built to confirm what whyNone promises (it asks no "why" of its own). */
+  confirming?: boolean;
   /** Internal: a non-bank build solves this structure alone (the one deal that repays the mortgage and the loans is a first lien: index.ts separate, whyNone). */
   onlyVariant?: "firstLien" | "secondLien";
   /** Internal: a route for סכום גיוס נוסף (index.ts buildIn): a second lien is screened on the cash alone. */

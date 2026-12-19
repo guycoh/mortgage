@@ -370,7 +370,9 @@ export function verifier(market: MarketSnapshot, forecast: Forecast | null, { lo
       }
       if (input.profile.income) {
         const housing = owed.filter((l) => l.group !== "loan" || l.source_type === "תמהיל אוטומטי").reduce((a, l) => a + Math.round(boardMonthly(l, todayPayment(priceLoan(l, typed(input.inflation))))), 0);
-        if (p.status === "ok") check(housing <= PTI_MAX * input.profile.income + 0.5, `${tag(p.goal)}: PTI ${(housing / input.profile.income).toFixed(3)} > 50%`);
+        // (A lender of the book answers to its own ratio, as it does to its own age.)
+        const pti = (p as { lender?: { pti?: number } }).lender?.pti ?? PTI_MAX;
+        if (p.status === "ok") check(housing <= pti * input.profile.income + 0.5, `${tag(p.goal)}: PTI ${(housing / input.profile.income).toFixed(3)} > ${pti}`);
       }
       // ALL the credit the property secures, recomputed from the rows: the fixed
     // share may not fall below min(⅓, today) at a bank (329 Q&A 5.1, §9), and the
@@ -510,7 +512,8 @@ export function verifier(market: MarketSnapshot, forecast: Forecast | null, { lo
         const worst = (k: "totalPaid" | "todayTotalPaid") => Math.max(...p.stress.slice(1).map((x) => x[k]));
         const relief = (ref ? ref.monthly : r.today.monthly) - p.metrics.monthly;
         const own: Record<GoalId, boolean> = {
-          payment: relief > -0.5 && (ref ? true : d.monthly < 0),
+          // (Against a solved reference the two are rounded apart: each tranche to the shekel.)
+          payment: relief > (ref ? -1.5 : -0.5) && (ref ? true : d.monthly < 0),
           consolidate: relief > -0.5 && (ref ? true : d.monthly < 0),
           // The איחוד lines (2026-12-10): the lowest payment worth its price, and a saving at no higher a payment.
           // (/aa111test: with a request for more money, the lowest-payment raise is the request itself, no worse than its

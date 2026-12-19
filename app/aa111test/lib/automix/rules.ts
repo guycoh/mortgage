@@ -131,7 +131,8 @@ export const LOWEST_PRICE_MAX = 1_000_000;
  * the end). Banks write it in two cases (practice, read 2026-12-02):
  *   · from age 60, against the home, for any purpose including paying debts, up to half the home's value:
  *     Leumi "משכנתא זהב" (https://www.leumi.co.il/he/gold_mortgage) — full balloon, partial balloon or
- *     principal and interest, combinable;
+ *     principal and interest, combinable. On /aa111test only once the office's approvals show one granted
+ *     (approvals.ts bankBalloons: none so far);
  *   · in place of a balloon the same bank already holds: a client's bullet rolled at today's price (גונן:
  *     ₪938k of 5.4% CPI-linked bullets at Leumi, worth ₪242k in the forecast as an unlinked bullet).
  * Priced as the bank's money for the purpose it replaces. Not for קיצור שנים (a balloon does not end the
