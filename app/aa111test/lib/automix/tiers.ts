@@ -30,6 +30,7 @@ import type { ClientProfile, PricingTier } from "./types";
 import history from "./history.json";
 import { BOOK, SOURCES, typicalOf, ltvAtAge, isSenior, type Product } from "./lender-book";
 import { averageRateIn } from "./fees";
+import { APPROVALS, approvedPrice } from "./approvals";
 
 /** BoI effective ("adjusted") annual → nominal annual, monthly payments. */
 const nominalOf = (eff: number) => (Math.pow(1 + eff / 100, 1 / 12) - 1) * 1200;
@@ -76,8 +77,8 @@ export const NONBANK = {
  *            banks' "about 5% linked" (CEO, Nadlan Center 23/06/2026,
  *            https://www.nadlancenter.co.il/article/14773); average lending rate
  *            8.5–9% (Comptroller); variable P+4.2 in 2024 (Bizportal 24/03/2025).
- *   B  +1.5  refused by a bank, a non-bank mortgage today, or debt past its
- *            term: Meitav Mimun's published floor for borrowers who do not meet
+ *   B  +1.5  refused by a bank or debt past its term (a non-bank mortgage
+ *            alone is no longer one: resolveTierCore, 2026-12-19): Meitav Mimun's published floor for borrowers who do not meet
  *            bank underwriting is prime + 5.5 (https://www.meitav.co.il/loans/),
  *            and the one printed ladder puts a "medium" borrower (past
  *            enforcement, liens) 1–2 points over a good one (Calcalist
@@ -165,11 +166,17 @@ export const NONBANK_LTV = { first: 0.8, combined: 0.8 };
  * never on a bridge.
  */
 export type LenderTrack = Product;
+/** A product of the book under what the office's approvals show of it (approvals.ts): the age at the end and the payment share, where two households or more went past the table's. */
+const asApproved = (p: Product): Product => {
+  const a = APPROVALS.lenders[p.key];
+  if (!a) return p;
+  return { ...p, ageEnd: a.ageEnd !== undefined ? Math.max(a.ageEnd, p.ageEnd ?? 0) : p.ageEnd, pti: a.pti !== undefined ? Math.max(a.pti, p.pti ?? 0) : p.pti };
+};
 export const NONBANK_LENDERS = {
   asOf: "2026-12-12",
   source: "ספר גופי המימון: טבלת המשרד (09–11/2026), השוואה בין גופים חוץ בנקאיים, משכנתא לגיל השלישי",
   /** What the optimizer may lend from: non-bank long-term products for money against an owned home, and senior products that amortize. */
-  tracks: BOOK.filter((p) => p.kind !== "bank" && p.purpose === "any" && (p.use === "long" || (isSenior(p) && p.amortizes))),
+  tracks: BOOK.filter((p) => p.kind !== "bank" && p.purpose === "any" && (p.use === "long" || (isSenior(p) && p.amortizes))).map(asApproved),
   /** Every senior product, banks' included (the senior block of the result). */
   senior: BOOK.filter(isSenior),
   bridges: BOOK.filter((p) => p.use === "bridge"),
@@ -211,15 +218,25 @@ export function quoteOf(t: Product, track: QuoteTrack): { typical: number; borro
 export function lenderTracks(t: Product | null): TrackKey[] {
   if (!t) return NONBANK.tracks;
   if (t.onlyTracks?.length) return t.onlyTracks as TrackKey[];
-  const quoted = (["prime", "kz", "klz"] as QuoteTrack[]).filter((k) => quoteOf(t, k));
+  const quoted = (["prime", "kz", "klz"] as QuoteTrack[]).filter((k) => quoteOf(t, k) || approvedOf(t, k)?.own);
   if (quoted.length >= 2) return quoted;
   return Array.from(new Set([...NONBANK.tracks, ...quoted]));
 }
 /** A lender's price for this client's grade on a track, %: its quote's typical price and the grade's spread. null = the lender quotes none (the ladder prices it). */
 export function lenderTrackRate(t: Product, track: QuoteTrack, grade: Grade, prime: number): number | null {
+  const a = approvedOf(t, track);
+  const base = track === "prime" ? prime : 0;
+  // Grade A at the middle approval, B at the dear end of them, C and D the ladder's own steps above B.
+  if (a) return base + (grade === "A" ? a.mid : a.high + (LADDER_SPREAD[grade] - LADDER_SPREAD.B));
   const qt = quoteOf(t, track);
   if (!qt) return null;
-  return (track === "prime" ? prime + qt.typical : qt.typical) + LADDER_SPREAD[grade];
+  return base + qt.typical + LADDER_SPREAD[grade];
+}
+/** What the office's approvals say of this product on this track (approvals.ts). A senior product is priced by its own table. */
+export function approvedOf(t: Product, track: QuoteTrack): ReturnType<typeof approvedPrice> {
+  if (t.use !== "long" || t.purpose !== "any") return null;
+  if (t.onlyTracks?.length && !(t.onlyTracks as string[]).includes(track)) return null;
+  return approvedPrice(t.key, t.kind, t.lien, track, quoteOf(t, track)?.typical ?? null);
 }
 /** A lender's price for this client's grade, on ק"צ (the ladder's where it quotes none). */
 export function lenderRate(t: LenderTrack, grade: Grade): number {
@@ -521,7 +538,7 @@ export type TierInfo = {
   events: LoanEvent[];
   /**
    * The non-bank risk grade the condition puts the client in (see LADDER):
-   * A clean · B bank refusal, a non-bank mortgage today or debts past due ·
+   * A clean · B bank refusal or debts past due ·
    * C arrears or enforcement · D insolvency. Bank tiers carry it too, for the
    * override's caveat ("a bank would normally refuse").
    */
@@ -716,7 +733,11 @@ function resolveTierCore(rows: ImportedLoan[], analysis: Analysis | null | undef
   const insolvency = flags.has("insolvency") || (analysis?.legal.insolvency.length ?? 0) > 0;
   const arrearsNow = flags.has("arrears-now");
   const enforced = flags.has("execution") || (analysis?.legal.executionOpen.length ?? 0) > 0;
-  // A non-bank lender holding the home's FIRST lien reads as a bank's refusal. Behind a bank's mortgage it is a second
+  // A non-bank lender holding the home's FIRST lien is a signal, not a refusal (owner, 2026-12-19: a client whose only
+  // mark was a mortgage at מימון ישיר was never priced at a bank, while the office sent the file to two): why the bank
+  // was not the lender then is not in the report (age, speed, a past the report no longer shows). The bank is tried,
+  // the signal is said, and a non-bank line stands beside it. A report with real marks still goes non-bank below, on
+  // those marks. Behind a bank's mortgage it is a second
   // lien, extra money a bank approved the client beside (דוד's file: מזרחי טפחות first, קרדיט 360 behind it): the bank
   // stays, and the second lien is named as a signal its underwriter will weigh.
   const owedHome = rows.filter((r) => r.group === "mortgage" && !r.is_guarantor && (Number(r.amount) || 0) > 0);
@@ -750,13 +771,14 @@ function resolveTierCore(rows: ImportedLoan[], analysis: Analysis | null | undef
     ...(stayed ? [statusFlag!.title ?? "הגבלה מעוכבת"] : []),
     ...softConduct.map((f) => f.title ?? f.id),
     ...(otherStatus ? [statusFlag!.title ?? "סטטוס לקוח שאינו רגיל"] : []),
+    ...(nonbankMortgage ? [`המשכנתא היום אצל ${Array.from(new Set(owedHome.filter((r) => isNonbankLender(r.source_bank)).map((r) => lenderOf(r.source_bank).name || "מלווה חוץ בנקאי"))).join(", ")}`] : []),
     ...(nonbankBehind.length ? [`שעבוד שני אצל ${Array.from(new Set(nonbankBehind.map((r) => lenderOf(r.source_bank).name || "מלווה חוץ בנקאי"))).join(", ")}`] : []),
   ];
   const grade: Grade = insolvency
     ? "D"
     : arrearsNow || enforced || restricted || hardRemarks.length
       ? "C"
-      : nonbankMortgage || opts.pastDue || nonpayBureau || closedFiles || stayed || highConduct.length
+      : opts.pastDue || nonpayBureau || closedFiles || stayed || highConduct.length
         ? "B"
         : "A";
   const base = (tier: PricingTier, why: string, blocked: string | null = null, short = why): TierInfo => ({
@@ -802,7 +824,6 @@ function resolveTierCore(rows: ImportedLoan[], analysis: Analysis | null | undef
       `בדוח יש ${what}, ובנק לא ממחזר אשראי ללקוח כזה.`
     );
   }
-  if (nonbankMortgage) return base("nonbank", "המשכנתא הקיימת היא מגוף חוץ־בנקאי, סימן שבנק לא אישר אותה.");
   // Under the override, debts left unpaid past their due date put the file outside a bank's appetite.
   if (opts.override && opts.pastDue)
     return base(
