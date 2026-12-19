@@ -1,0 +1,179 @@
+// What the office's approvals changed on /aa111test (approvals.ts, 2026-12-19), on made-up households only.
+// Run: npx tsx --tsconfig tsconfig.json scripts/aa111-approvals-check.mts
+import { AGE_AT_END, buildAutoMix, DEFAULT_PROFILE, __test, type AutoMixInput } from "../app/aa111test/lib/automix";
+import { APPROVALS, allPurposeShift, approvedPrice } from "../app/aa111test/lib/automix/approvals";
+import { NONBANK_LENDERS, lenderTrackRate, resolveTier } from "../app/aa111test/lib/automix/tiers";
+import { latestCurve } from "../app/aa107test/lib/market-boi";
+import { analyseReports } from "../app/aa102test/lib/analysis";
+import { AUTOMIX_SOURCE } from "../app/aa102test/lib/provenance";
+import type { ImportedLoan } from "../app/aa102test/lib/credit";
+import snapshot from "../app/aa107test/lib/market-snapshot.json" with { type: "json" };
+
+let checks = 0;
+const failures: string[] = [];
+const ok = (cond: boolean, what: string) => {
+  checks++;
+  if (!cond) failures.push(what);
+};
+
+const market = snapshot as never as AutoMixInput["market"];
+const forecast = await latestCurve();
+const NONBANK = 'מימון ישיר נדל"ן ומשכנתאות בע"מ';
+const BANK = 'בנק לאומי לישראל בע"מ';
+let n = 0;
+const row = (p: Partial<ImportedLoan> & { source_monthly?: number }): ImportedLoan =>
+  ({ id: `t${++n}`, mix_id: "m", path_id: 2, amount: 100_000, rate: 6, months: 240, amortization_schedule_id: 1, grace_type_id: 1, grace_months: 0, group: "mortgage", purpose: "any", is_guarantor: false, source_bank: BANK, anchor: null, anchor_margin: null, anchor_interval: null, ...p }) as ImportedLoan;
+const report = (reportDate: string) => {
+  const a = analyseReports([], []);
+  return { ...a, clients: [{ name: "בדיקה", idNumber: "", clientType: "", systemStatus: "", collectionStart: "", reportDate, reportType: "", fileName: "" }] };
+};
+const build = (master: ImportedLoan[], profile: Partial<typeof DEFAULT_PROFILE>, analysis?: unknown) =>
+  buildAutoMix({ master, market, forecast, forecastOn: true, inflation: 2, discountRate: 4.5, ...(analysis ? { analysis } : {}), profile: { ...DEFAULT_PROFILE, ...profile } } as AutoMixInput);
+const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+
+/* A. prices: the middle approval for a clean client, dearer for a marked one, never a track it does not lend */
+for (const p of NONBANK_LENDERS.tracks) {
+  for (const t of ["prime", "kz", "klz"] as const) {
+    const [a, b, c] = (["A", "B", "C"] as const).map((g) => lenderTrackRate(p, t, g, 4.75));
+    if (a === null) {
+      ok(b === null && c === null, `A ${p.key} ${t}: a price for a marked client only`);
+      continue;
+    }
+    ok(a <= b! + 1e-9 && b! < c!, `A ${p.key} ${t}: grades out of order ${a} ${b} ${c}`);
+    ok(a > 3.5 && c! < 17, `A ${p.key} ${t}: ${a} to ${c}`);
+    const own = APPROVALS.lenders[p.key]?.[t as "prime" | "kz"];
+    if (own && own.n >= 3 && p.use === "long") ok(Math.abs(a - (t === "prime" ? 4.75 : 0) - own.mid) < 1e-9, `A ${p.key} ${t}: ${a}, its approvals' middle is ${own.mid}`);
+  }
+}
+ok(approvedPrice("harel/first", "insurer", "first", "kz", 4.7) === null, "A an insurer without approvals keeps its table");
+ok(approvedPrice("pama/first", "nonbank", "first", "kz", 5.2)!.mid === APPROVALS.lien.first.kz.mid, "A a lender never seen is not cheaper than the middle of all");
+
+/* B. all-purpose money only, each bank its own correction */
+for (const bank of ["system", "Leumi", "Mizrahi Tefahot", "Jerusalem"] as const) {
+  const p = __test.prepare({ master: [row({ amount: 900_000, rate: 5, purpose: "housing" })], market, forecast, forecastOn: true, inflation: 2, discountRate: 4.5, profile: { ...DEFAULT_PROFILE, age: 40, income: 40_000, propertyValue: 3_000_000, tier: "bank", bank } } as AutoMixInput, forecast, [], "bank") as never as { ctx: { pricing: { rate: (t: string, y: number, s: string) => { rate: number } } } };
+  const r = (t: string, s: string) => p.ctx.pricing.rate(t, 20, s).rate;
+  const before = market.allPurposePremium as Record<string, number>;
+  // (No bank picked: the bank that holds the mortgage lends, and its own correction applies.)
+  for (const t of ["klz", "kz", "prime"] as const) ok(Math.abs(r(t, "allPurpose") - r(t, "housing") - before[t] - allPurposeShift((bank === "system" ? "Leumi" : bank) as never, t)) < 0.011, `B ${bank} ${t}: all-purpose ${r(t, "allPurpose").toFixed(2)}, housing ${r(t, "housing").toFixed(2)}`);
+}
+
+/* C. a mortgage at a non-bank lender is a signal, not a refusal; a loan on its last instalment is no debt past due */
+const atNonbank = [row({ source_bank: NONBANK, amount: 640_000, rate: 7.8, path_id: 1, months: 250, source_monthly: 5_180 } as never), row({ source_bank: NONBANK, amount: 200_000, rate: 5.4, path_id: 3, months: 250, source_monthly: 1_330 } as never), row({ group: "loan", amount: 130_000, rate: 8.5, months: 60, path_id: 1, source_monthly: 2_670 } as never), row({ group: "loan", amount: 35_000, rate: 9.6, months: 24, path_id: 1, source_monthly: 1_610 } as never)];
+{
+  const t = resolveTier(atNonbank, undefined, { ...DEFAULT_PROFILE });
+  ok(t.tier !== "nonbank" && t.grade === "A" && !!t.signals?.some((s) => s.includes("המשכנתא היום אצל")), `C tier ${t.tier}, grade ${t.grade}, signals ${t.signals?.join("; ")}`);
+}
+const profileC = { age: 59, income: 14_000, propertyValue: 1_600_000 };
+{
+  const withLast = [...atNonbank, row({ group: "loan", amount: 1_050, rate: 11, months: 0, source_monthly: 1_051, loan_end_date: new Date().toISOString().slice(0, 10) } as never)];
+  const unpaid = [...atNonbank, row({ group: "loan", amount: 21_000, rate: 11, months: 0, source_monthly: 1_051 } as never)];
+  ok(build(withLast, profileC).bankFit?.grade === "A", "C a last instalment marks the client");
+  ok(build(unpaid, profileC).bankFit?.grade === "B", "C an unpaid debt no longer marks the client");
+}
+
+/* D. one deal at a non-bank lender: everything it claims to repay is gone, once, and its lender's limits hold */
+const C = build(atNonbank, profileC);
+const one = C.proposals.filter((p) => p.status === "ok" && p.section === "together" && p.structure === "firstLien");
+ok(one.length > 0, "D no single deal at a non-bank lender for a client past the bank's term");
+for (const p of one) {
+  const lent = sum(p.tranches.map((t) => t.amount));
+  const moved = p.moves.filter((m) => m.action !== "keep");
+  ok(Math.abs(lent - sum(moved.map((m) => m.balance)) - p.costs.prepaymentFees - p.costs.setup) <= 2, `D ${p.goal}: lends ${lent}`);
+  ok(new Set(moved.map((m) => m.id)).size === moved.length, `D ${p.goal}: a debt repaid twice`);
+  ok(!p.rows.some((r) => r.group === "mortgage" && r.source_type !== AUTOMIX_SOURCE), `D ${p.goal}: a first lien beside a mortgage it was to repay`);
+  const kept = sum(p.rows.filter((r) => r.source_type !== AUTOMIX_SOURCE).map((r) => Number(r.amount)));
+  ok(Math.abs(kept + sum(moved.map((m) => m.balance)) - sum(atNonbank.map((r) => Number(r.amount)))) <= 2, `D ${p.goal}: kept and moved are not the household's debts`);
+  ok(!!p.lender && lent / 1_600_000 <= (p.lender.ltv ?? 1) + 0.005, `D ${p.goal}: LTV`);
+  ok(p.tranches.every((t) => 59 + t.years <= p.lender!.ageEnd!), `D ${p.goal}: past ${p.lender!.name}'s age`);
+  ok(p.checks.every((c) => c.ok), `D ${p.goal}: a failed check: ${p.checks.filter((c) => !c.ok).map((c) => c.label)}`);
+  ok(p.metrics.monthly < C.today.monthly, `D ${p.goal}: raises the payment`);
+}
+
+/* E. why nothing lowers the payment: said only then, and the income it names does open an offer */
+const lower = (r: ReturnType<typeof build>) => r.proposals.some((p) => p.status === "ok" && p.goal !== "savings" && p.goal !== "years" && p.goal !== "stable" && p.goal !== "togetherSavings" && p.goal !== "consolidateSavings" && p.metrics.monthly < r.today.monthly - 0.5);
+ok(!C.findings.some((f) => f.id === "no-offer") && lower(C), "E an explanation for a client who has an offer");
+for (const income of [6_000, 8_000, 9_500]) {
+  const r = build(atNonbank, { ...profileC, income });
+  const why = r.findings.find((f) => f.id === "no-offer");
+  ok(!!why === !lower(r), `E income ${income}: ${why ? "explained beside an offer" : "nothing offered, and no reason"}`);
+  const needs = why?.detail.match(/הכנסה נטו של כ-₪([\d,]+)/)?.[1];
+  ok(!why || !!needs, `E income ${income}: no figure in "${why?.detail}"`);
+  if (needs) {
+    const at = Number(needs.replace(/,/g, ""));
+    ok(at > income, `E income ${income}: told to bring ${at}`);
+    ok(lower(build(atNonbank, { ...profileC, income: at })), `E income ${income}: told ₪${at} is enough, and at ₪${at} there is still nothing`);
+  }
+}
+
+/* F. old reports, and the age past the figure banks print */
+const dmy = (days: number) => {
+  const d = new Date(Date.now() - days * 86_400_000);
+  return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
+};
+const bankMortgage = [row({ amount: 700_000, rate: 6.5, months: 280, purpose: "housing" }), row({ amount: 300_000, rate: 5.9, path_id: 4, months: 280, purpose: "housing" })];
+for (const [days, want] of [[10, null], [60, "medium"], [1_600, "high"]] as const) {
+  const f = build(bankMortgage, { age: 45, income: 25_000, propertyValue: 2_500_000 }, report(dmy(days))).findings.find((x) => x.id === "report-age");
+  ok((f?.severity ?? null) === want, `F a report ${days} days old: ${f?.severity ?? "nothing said"}`);
+}
+{
+  const r = build(bankMortgage, { age: 57, income: 25_000, propertyValue: 2_500_000 });
+  for (const p of r.proposals.filter((x) => x.status === "ok" && x.structure === "bank" && x.tranches.length)) {
+    const end = 57 + Math.max(...p.tranches.map((t) => t.years));
+    ok(end <= AGE_AT_END, `F ${p.goal}: ends at ${end}`);
+    ok(end <= APPROVALS.bankAgeAsk || p.caveats.some((c) => c.includes(`בגיל ${end}`)), `F ${p.goal}: ends at ${end}, not said`);
+  }
+  for (const p of r.proposals.filter((x) => x.lender && x.status === "ok")) ok(!p.caveats.some((c) => c.includes("אישורים שהתקבלו במשרד") && c.includes("מלווה עד גיל")) || !!APPROVALS.lenders[p.lender!.key!]?.ageEnd, `F ${p.goal}: claims approvals from ${p.lender!.name}`);
+}
+
+/* G. what the independent review of 2026-12-19 caught */
+const isOld = (r: ImportedLoan) => r.group === "mortgage" && r.source_type !== AUTOMIX_SOURCE && r.source_bank === NONBANK;
+const bankOn = (r: ReturnType<typeof build>, at: string) => {
+  for (const p of r.proposals) {
+    if (p.status !== "ok") continue;
+    const bankMoney = p.structure === "bank" || (p.twoLenders && p.tranches.some((x) => !x.lender));
+    // A bank lends on a home whose first lien is a non-bank lender's only by repaying all of it.
+    ok(!bankMoney || !p.rows.some(isOld), `G ${at} ${p.goal}: a bank's money beside a first lien of ${NONBANK}`);
+    if (p.structure === "bank") ok(p.refinance !== "internal", `G ${at} ${p.goal}: called an internal refinance`);
+  }
+};
+bankOn(build([row({ source_bank: NONBANK, amount: 500_000, rate: 4.2, months: 280 }), row({ source_bank: NONBANK, amount: 450_000, rate: 9.5, months: 280 })], { age: 40, income: 30_000, propertyValue: 2_500_000 }), "two tracks");
+bankOn(build([row({ source_bank: NONBANK, amount: 700_000, rate: 5.2, months: 260 }), row({ group: "loan", amount: 250_000, rate: 9, months: 60, source_monthly: 5_190 } as never)], { age: 40, income: 30_000, propertyValue: 2_500_000 }), "with loans");
+bankOn(C, "past the term");
+{
+  // The correction of the bank that lends, when no bank was picked by hand.
+  for (const [name, id] of [["בנק ירושלים בע\"מ", "Jerusalem"], ['בנק מזרחי טפחות בע"מ', "Mizrahi Tefahot"], [BANK, "Leumi"]] as const) {
+    const ctxOf = (bank: string) => (__test.prepare({ master: [row({ amount: 900_000, rate: 5, purpose: "housing", source_bank: name })], market, forecast, forecastOn: true, inflation: 2, discountRate: 4.5, profile: { ...DEFAULT_PROFILE, age: 40, income: 40_000, propertyValue: 3_000_000, bank } } as AutoMixInput, forecast, [], "bank") as never as { ctx: { pricing: { shiftBank: string; rate: (t: string, y: number, s: string) => { rate: number } } } }).ctx.pricing;
+    const auto = ctxOf("system");
+    ok(auto.shiftBank === id, `G ${id}: corrected as ${auto.shiftBank}`);
+    for (const t of ["prime", "klz"]) ok(Math.abs(auto.rate(t, 20, "allPurpose").rate - ctxOf(id).rate(t, 20, "allPurpose").rate) < 0.35, `G ${id} ${t}: ${auto.rate(t, 20, "allPurpose").rate.toFixed(2)} alone, ${ctxOf(id).rate(t, 20, "allPurpose").rate.toFixed(2)} picked by hand`);
+  }
+}
+{
+  // A lender seen approving one track is not priced under its own table on the other.
+  const second = NONBANK_LENDERS.tracks.find((p) => p.key === "mimunyashir/second")!;
+  ok(lenderTrackRate(second, "prime", "A", 4.75)! - 4.75 >= second.quote.prime!.v, `G ${second.key}: prime + ${(lenderTrackRate(second, "prime", "A", 4.75)! - 4.75).toFixed(2)}, its table starts at ${second.quote.prime!.v}`);
+  // What a non-bank lender charged is no measure of a bank's premium.
+  const t = resolveTier([row({ source_bank: NONBANK, amount: 900_000, rate: 8.9, path_id: 2, months: 330, source_start_date: "01/06/2024", source_orig_amount: 920_000 } as never)], undefined, { ...DEFAULT_PROFILE });
+  ok(t.tier === "bank" && t.grade === "A", `G a clean client with a non-bank loan: ${t.tier}, grade ${t.grade}`);
+  // A balance left from a loan that ended long ago is a debt that was not paid.
+  const long = [...atNonbank, row({ group: "loan", amount: 1_900, rate: 11, months: 0, source_monthly: 2_000, loan_end_date: "2024-10-01", end_date: "2024-10-01" } as never)];
+  ok(build(long, profileC).bankFit?.grade === "B", "G a balance two years past its end read as a last instalment");
+}
+for (const [at, master, profile] of [
+  ["72, low income", [row({ amount: 700_000, rate: 6.5, months: 130, purpose: "housing" })], { age: 72, income: 9_000, propertyValue: 2_000_000 }],
+  ["value and income", [row({ amount: 1_050_000, rate: 6.5, months: 240, purpose: "housing" }), row({ group: "loan", amount: 200_000, rate: 9, months: 50, source_monthly: 4_820 } as never)], { age: 44, income: 11_000, propertyValue: 1_500_000 }],
+] as [string, ImportedLoan[], Partial<typeof DEFAULT_PROFILE>][]) {
+  const r = build(master, profile);
+  const why = r.findings.find((f) => f.id === "no-offer")?.detail;
+  ok(!!why === !lower(r), `G ${at}: ${why ? "a reason beside an offer" : "no offer and no reason"}`);
+  if (!why) continue;
+  // Every fact it says is missing, given, opens the offer it promises.
+  const income = why.match(/הכנסה נטו של כ-₪([\d,]+)/)?.[1];
+  const given = { ...profile, ...(income ? { income: Number(income.replace(/,/g, "")) } : {}), ...(why.includes("צעיר יותר (") ? { age: 45 } : {}), ...(why.includes("שווי נכס גבוה") ? { propertyValue: profile.propertyValue! * 1.5 } : {}) };
+  ok(why.startsWith("נבדקו") || lower(build(master, given)), `G ${at}: "${why}" and with it still nothing`);
+  ok(!income || given.income! > profile.income!, `G ${at}: an income no higher than the one entered`);
+}
+
+for (const f of failures) console.log(`  x ${f}`);
+console.log(`${checks} checks, ${failures.length} failures`);
+process.exit(failures.length ? 1 : 0);

@@ -218,7 +218,7 @@ export function quoteOf(t: Product, track: QuoteTrack): { typical: number; borro
 export function lenderTracks(t: Product | null): TrackKey[] {
   if (!t) return NONBANK.tracks;
   if (t.onlyTracks?.length) return t.onlyTracks as TrackKey[];
-  const quoted = (["prime", "kz", "klz"] as QuoteTrack[]).filter((k) => quoteOf(t, k) || approvedOf(t, k)?.own);
+  const quoted = (["prime", "kz", "klz"] as QuoteTrack[]).filter((k) => quoteOf(t, k) || approvedOf(t, k)?.from === "own");
   if (quoted.length >= 2) return quoted;
   return Array.from(new Set([...NONBANK.tracks, ...quoted]));
 }
@@ -386,7 +386,8 @@ export function lenderFit(o: LenderAsk): LenderFit[] {
   return out.sort((a, b) => Number(b.ok) - Number(a.ok) || a.allIn - b.allIn || b.years - a.years);
 }
 /**
- * The lenders of the book that would lend this client on this lien, up to three, each solved in full: the cheapest
+ * The lenders of the book that would lend this client on this lien and that no other of them beats on every term
+ * (dominates), each solved in full, in this order where more than MAX_PICKS are left: the cheapest
  * all in (its tracks' typical prices and the file fee spread over FEE_YEARS; a 3.5% fee and ₪3,000 on a ₪140k loan
  * outweigh half a point of rate, and failed r04's 5% setup gate), then, where the client's payment-to-income is
  * already above some fitting lender's own cap, the cheapest whose cap is looser (40% lenders cannot write what a 50%
@@ -394,8 +395,36 @@ export function lenderFit(o: LenderAsk): LenderFit[] {
  * term. Empty: no lender in the book fits.
  */
 export const FEE_YEARS = 5;
+/**
+ * Can lender `b` write every loan `a` can, for no more? Then `a` is never the answer, whatever the goal: any mix at `a`
+ * is open at `b` with each rate and the fee no higher. Every term the solve reads is compared: each track `a` writes,
+ * its term (a track's own age at the end too), the file fee at any part of the money, the loan's size, the share of
+ * the home and of the income. Not a score: a lender is left out only when this holds on all of them.
+ */
+function dominates(b: LenderFit, a: LenderFit, o: LenderAsk): boolean {
+  const tracksB = new Set(lenderTracks(b.product));
+  for (const k of lenderTracks(a.product)) {
+    if (!tracksB.has(k)) return false;
+    const [rb, ra] = [b.rates[k as QuoteTrack], a.rates[k as QuoteTrack]];
+    // (A track a lender does not quote is priced on the ladder, the same at both: only a quote can be compared to it.)
+    if (ra === undefined ? rb !== undefined : rb === undefined || rb > ra + 1e-9) return false;
+    const end = (f: LenderFit) => (o.age ? f.product.trackAgeEnd?.[k as QuoteTrack] ?? Infinity : Infinity);
+    if (end(b) < end(a)) return false;
+  }
+  const size = (f: LenderFit) => [f.product.minAmount ?? 0, f.product.maxAmount ?? Infinity];
+  if (b.years < a.years || size(b)[0] > size(a)[0] || size(b)[1] < size(a)[1]) return false;
+  if ((b.ltvCap ?? DEFAULT_LTV) < (a.ltvCap ?? DEFAULT_LTV) - 1e-9 || (b.product.pti ?? DEFAULT_PTI) < (a.product.pti ?? DEFAULT_PTI) - 1e-9) return false;
+  return [0.05, 0.15, 0.4, 1].every((s) => lenderFee(b.product, s * o.amount) <= lenderFee(a.product, s * o.amount) + 1e-9);
+}
+/** What the solve holds a lender to where its table states none (NONBANK_LTV, rules.ts PTI_MAX). */
+const DEFAULT_LTV = 0.8;
+const DEFAULT_PTI = 0.5;
+/** The fitting lenders no other fitting lender dominates, in the ranking's order; of two alike, the first. */
+export function undominated(fit: LenderFit[], o: LenderAsk): LenderFit[] {
+  return fit.filter((a, i) => !fit.some((b, j) => j !== i && dominates(b, a, o) && (!dominates(a, b, o) || j < i)));
+}
 export function lenderChoices(o: LenderAsk): LenderTrack[] {
-  const fit = lenderFit(o).filter((f) => f.ok);
+  const fit = undominated(lenderFit(o).filter((f) => f.ok), o);
   if (!fit.length) return [];
   const out: LenderTrack[] = [];
   const add = (f: LenderFit | undefined) => f && out.length < MAX_PICKS && !out.includes(f.product) && out.push(f.product);
@@ -422,7 +451,7 @@ export function lenderChoices(o: LenderAsk): LenderTrack[] {
   return out;
 }
 /** Lenders solved per structure; a minimum of at most this share of the money counts as small. */
-export const MAX_PICKS = 4;
+export const MAX_PICKS = 6;
 export const SMALL_SHARE = 0.25;
 
 export const PREMIUM_CLAMP = [0.5, 2.5] as const;
@@ -618,6 +647,9 @@ export function pricingRecord(rows: ImportedLoan[]): TierEvidence[] {
   const events = eventKeys(rows);
   for (const r of rows) {
     if (r.is_guarantor || r.group !== "mortgage" || r.source_eligibility) continue;
+    // What a non-bank lender charged is not what a bank charges this client (review, 2026-12-19: a clean client's
+    // loan at מימון ישיר read as a bank's 2.50-point risk premium).
+    if (isNonbankLender(r.source_bank)) continue;
     const track = TRACK_OF[Number(r.path_id)];
     const start = r.source_start_date ? parseDate(r.source_start_date) : null;
     if (!track || !start || !(Number(r.rate) > 0) || (track !== "prime" && track !== "klz" && track !== "kz")) continue;

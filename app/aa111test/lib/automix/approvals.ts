@@ -14,7 +14,8 @@
 //   high  the 80th percentile (the dearest of three where there are only three): grade B. These approvals are for
 //         people who came to consolidate debts, so the dear end is what a file with marks on it was given.
 //   A lender's track needs MIN_HOUSEHOLDS of its own. With one or two, the dearer of its own and the median of every
-//   lender on that lien is used; a lender never seen here keeps its quote, and never under that median.
+//   lender on that lien is used; with none, its table's price, and never under that median.
+//   Grade B is at least MARKED_STEP over grade A: on some tracks the dear end of few households is hardly dearer.
 //   ageEnd / pti  the figure reached by at least TWO households: one exception is not a policy.
 //
 // An approval in principle is an opening offer: the signed rate is often lower. The bank's HOUSING prices therefore
@@ -25,6 +26,7 @@
 import type { BankId, TrackKey } from "@/app/aa107test/lib/market";
 
 export const MIN_HOUSEHOLDS = 3;
+export const MARKED_STEP = 0.5;
 
 export type ApprovedPrice = { n: number; mid: number; high: number };
 export type ApprovedLender = { prime?: ApprovedPrice; kz?: ApprovedPrice; ageEnd?: number; pti?: number };
@@ -84,18 +86,25 @@ export function allPurposeShift(bank: BankId, track: TrackKey): number {
 
 /**
  * A non-bank product's price on a track, by the approvals: a clean client's and one with marks on the report.
- * `quote` is the lender table's own typical price (null: not quoted). null when the approvals say nothing: an
- * insurer without approvals of its own, or קל"צ, which none of the approvals carried.
+ * `quote` is the lender table's own typical price (null: not quoted). `from`: whose evidence the price rests on, its
+ * own approvals, every lender's, or its table. null when the approvals say nothing: an insurer without approvals of
+ * its own, קל"צ, which none of the approvals carried, or a track the lender neither quotes nor was seen on.
  */
-export function approvedPrice(key: string, kind: "nonbank" | "insurer" | "bank", lien: "first" | "second", track: "prime" | "kz" | "klz", quote: number | null): { mid: number; high: number; own: boolean } | null {
+export type Approved = { mid: number; high: number; from: "own" | "others" | "table" };
+export function approvedPrice(key: string, kind: "nonbank" | "insurer" | "bank", lien: "first" | "second", track: "prime" | "kz" | "klz", quote: number | null): Approved | null {
   if (track === "klz") return null;
+  const marked = (mid: number, high: number) => Math.max(high, mid + MARKED_STEP);
   const own = APPROVALS.lenders[key]?.[track];
-  if (own && own.n >= MIN_HOUSEHOLDS) return { mid: own.mid, high: Math.max(own.high, own.mid), own: true };
+  if (own && own.n >= MIN_HOUSEHOLDS) return { mid: own.mid, high: marked(own.mid, own.high), from: "own" };
   if (kind !== "nonbank") return null;
   const all = APPROVALS.lien[lien][track];
-  if (own) return { mid: Math.max(own.mid, all.mid), high: Math.max(own.high, all.high), own: true };
-  // Seen here on its other track only: it lends this one at what the market of these approvals charges.
-  if (APPROVALS.lenders[key]) return { mid: all.mid, high: all.high, own: false };
+  if (own) {
+    const mid = Math.max(own.mid, all.mid);
+    return { mid, high: marked(mid, Math.max(own.high, all.high)), from: own.mid >= all.mid ? "own" : "others" };
+  }
   if (quote === null) return null;
-  return { mid: Math.max(quote, all.mid), high: Math.max(quote, all.mid) + (all.high - all.mid), own: false };
+  // (מימון ישיר's second lien: ק"צ seen approved, prime never, and its table says "from prime + 5.65": the median of
+  // the other lenders, prime + 3.15, is not its price. Independent review, 2026-12-19.)
+  const mid = Math.max(quote, all.mid);
+  return { mid, high: marked(mid, mid + (all.high - all.mid)), from: quote >= all.mid ? "table" : "others" };
 }

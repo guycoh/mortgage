@@ -16,7 +16,7 @@ void __test;
  * its recommendation passes over an offer that the same payment on today's loans beats (Proposal.pace). The other
  * engines keep the owner's ₪360 on every line.
  */
-export function verifier(market: MarketSnapshot, forecast: Forecast | null, { lowest = false }: { lowest?: boolean } = {}) {
+export function verifier(market: MarketSnapshot, forecast: Forecast | null, { lowest = false, bankAge = 80 }: { lowest?: boolean; bankAge?: number } = {}) {
   const LINE_PRICE = lowest ? 1_000_000 : RELIEF_PRICE_MAX;
   const sound = (p: Proposal) => !lowest || (p as { pace?: { sound: boolean } }).pace?.sound !== false;
   const fmt = (x: number) => Math.round(x).toLocaleString("en-US");
@@ -357,11 +357,11 @@ export function verifier(market: MarketSnapshot, forecast: Forecast | null, { lo
         // The CPI guardrail is on all the property's credit (checked below), not on the new money (rules.ts LINKED_MAX).
         for (const t of ts) {
           check(Number.isInteger(t.years) && t.years >= 1 && t.years <= 30, `${tag(p.goal)}: term ${t.years}`);
-          // The bank's practice is 80 at the loan's end; a tranche lent by a lender of the book (/aa111test: the line's
+          // The bank's practice is 80 at the loan's end (/aa111test: what its approvals show, passed in as bankAge); a tranche lent by a lender of the book (/aa111test: the line's
           // lender, or on a line of two lenders the tranches it names as that lender's) ends by that lender's age.
           const lent = p as { lender?: { key?: string; ageEnd?: number }; twoLenders?: boolean };
           const mine = !!lent.lender?.key && (lent.twoLenders ? (t as { lender?: string }).lender === lent.lender.key : true);
-          const ageEnd = mine ? lent.lender!.ageEnd ?? 80 : 80;
+          const ageEnd = mine ? lent.lender!.ageEnd ?? 80 : bankAge;
           if (input.profile.age && !input.profile.override) check(input.profile.age + t.years <= ageEnd, `${tag(p.goal)}: age ${input.profile.age}+${t.years} > ${ageEnd}`);
           check(t.amount > 0 && Number.isInteger(t.amount), `${tag(p.goal)}: tranche ${t.amount}`);
         }
@@ -805,7 +805,7 @@ export function verifier(market: MarketSnapshot, forecast: Forecast | null, { lo
     const practiceAge = refusing.length > 0 && refusing.every((b) => b.id === "age" && !b.law);
     if (!o && refusing.length)
       check(
-        r.proposals.every((p) => p.status === "unavailable" || (practiceAge && ((p as { lender?: { key?: string; ageEnd?: number } }).lender?.ageEnd ?? 80) > 80 && !!(p as { lender?: { key?: string } }).lender?.key)),
+        r.proposals.every((p) => p.status === "unavailable" || (practiceAge && ((p as { lender?: { key?: string; ageEnd?: number } }).lender?.ageEnd ?? 80) > bankAge && !!(p as { lender?: { key?: string } }).lender?.key)),
         `${name}: a standing "refuses" block, yet a goal was built`
       );
     const due = r.dueNow;

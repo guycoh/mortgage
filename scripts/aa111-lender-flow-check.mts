@@ -12,7 +12,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { BOOK, SOURCES, ltvAtAge, isSenior, type Product, type Track } from "../app/aa111test/lib/automix/lender-book";
 import { NONBANK_LENDERS, LADDER_SPREAD, lenderTrackRate, lenderFee, lenderPctFee, lenderFixedFee, lenderFit, lenderTracks, lenderYears, VAT, type Grade } from "../app/aa111test/lib/automix/tiers";
-import { buildAutoMix, DEFAULT_PROFILE } from "../app/aa111test/lib/automix";
+import { AGE_AT_END, buildAutoMix, DEFAULT_PROFILE } from "../app/aa111test/lib/automix";
 import { household, FIXTURE_SETS } from "./automix-fixtures.mts";
 import { latestCurve } from "../app/aa107test/lib/market-boi";
 import { verifier } from "./automix-verify.mts";
@@ -118,7 +118,8 @@ function checkLines(at: string, r: Extract<ReturnType<typeof buildAutoMix>, { ok
   }
   for (const p of r.proposals) {
     if (p.status !== "ok" || !p.lender?.key || p.structure === "bank") continue;
-    const prod = BOOK.find((x) => x.key === p.lender!.key);
+    // (The product as the engine lends it: the book under the office's approvals, tiers.ts NONBANK_LENDERS.)
+    const prod = NONBANK_LENDERS.tracks.find((x) => x.key === p.lender!.key) ?? BOOK.find((x) => x.key === p.lender!.key);
     ok(!!prod, `${at} ${p.goal}: lender ${p.lender.key} not in the book`);
     if (!prod) continue;
     count++;
@@ -197,7 +198,7 @@ for (const s of sets) {
 // proof's invariants (automix-verify), and the tier's own rules said again here:
 //   the grade from the flags · a restricted account gets no lender of the book · a bank tier's signals get their
 //   card and a non-bank מחזור beside the bank's · every line at a named lender holds that lender's product.
-const V = verifier(market, forecast, { lowest: true });
+const V = verifier(market, forecast, {lowest: true, bankAge: AGE_AT_END });
 {
   let st = SEED >>> 0;
   const rnd = () => {
