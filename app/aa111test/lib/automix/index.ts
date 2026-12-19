@@ -62,7 +62,7 @@ import { APPROVALS, allPurposeShift } from "./approvals";
 import { isNonbankLender } from "../nonbank";
 import { resolveTier, NONBANK, NONBANK_LTV, NONBANK_LENDERS, REVERSE_MIN_AGE, LADDER, LADDER_SPREAD, lenderChoices, lenderFit, lenderRate, approvedOf, gradeWords, lenderFee, lenderPctFee, lenderFixedFee, MAX_PICKS, lenderYears, lenderAgeEnd, lenderLtv, lenderTracks, lenderTrackRate, quoteOf, isAllPurpose, EVENT_SHARE, PREMIUM_EVIDENCE, type TierInfo, type LenderTrack, type LenderFit } from "./tiers";
 import { SOURCES, ltvAtAge, isSenior, type SeniorProduct } from "./lender-book";
-import { conditionOf, type Condition, type DueDebt } from "./condition";
+import { conditionOf, insolvencyOf, type Condition, type DueDebt } from "./condition";
 import {
   AP_TERM_MAX_YEARS,
   AP_LTV,
@@ -5824,11 +5824,12 @@ function findingsOf(ctx: Ctx, analysis: AutoMixInput["analysis"]): Finding[] {
         detail: `${analysis.behaviour.arrearsMonths} חודשי פיגור בהיסטוריה, ובנקים כמעט אינם ממחזרים אשראי בפיגור.`,
         rows: [],
       });
-    if (analysis.legal.insolvency.length || analysis.legal.executionOpen.length)
+    const proceeding = insolvencyOf(analysis.legal.insolvency).open.length > 0;
+    if (proceeding || analysis.legal.executionOpen.length)
       out.push({
         id: "legal",
         severity: "high",
-        title: analysis.legal.insolvency.length ? "הליך חדלות פירעון בדוח" : `${analysis.legal.executionOpen.length} תיקי הוצאה לפועל פתוחים`,
+        title: proceeding ? "הליך חדלות פירעון בדוח" : `${analysis.legal.executionOpen.length} תיקי הוצאה לפועל פתוחים`,
         detail: "אשראי חדש מותנה בהסדרת ההליך, ובמקרה הטוב אצל גוף חוץ־בנקאי.",
         rows: [],
       });
@@ -5896,7 +5897,7 @@ function blocksOf(ctx: BlockCtx, proposals: Proposal[]): Block[] {
     out.push({
       id: "insolvency",
       title: c.insolvency.kind === "bankruptcy" ? "הליך פשיטת רגל" : "הליך חדלות פירעון",
-      detail: `בדוח ${c.insolvency.order}${c.insolvency.orderDate ? ` מ-${dmyOf(c.insolvency.orderDate)}` : ""}${c.insolvency.stated ? `, עם חובות של ${nis(c.insolvency.stated)}` : ""}.`,
+      detail: `בדוח ${c.insolvency.order || "הליך פתוח"}${c.insolvency.orderDate ? ` מ-${dmyOf(c.insolvency.orderDate)}` : ""}${c.insolvency.stated ? `, עם חובות של ${nis(c.insolvency.stated)}` : ""}.`,
       rows: [],
       overridden: o,
       condition: INSOLVENCY_CONDITION[c.insolvency.kind],
@@ -5932,7 +5933,7 @@ function blocksOf(ctx: BlockCtx, proposals: Proposal[]): Block[] {
     out.push({
       id: "past-due",
       title: "חובות שמועד פירעונם חלף",
-      detail: `${nis(sum(pastDue.map((d) => d.balance)))} ב-${pastDue.length === 1 ? "חוב אחד" : `${pastDue.length} חובות`} שאין להם תקופה, לפירעון מיידי.`,
+      detail: `${nis(sum(pastDue.map((d) => d.balance)))} ${pastDue.length === 1 ? "בחוב אחד שאין לו תקופה" : `ב-${pastDue.length} חובות שאין להם תקופה`}, לפירעון מיידי.`,
       rows: pastDue.map((d) => d.rowId!).filter(Boolean),
       overridden: o,
       condition: DUE_CONDITION,

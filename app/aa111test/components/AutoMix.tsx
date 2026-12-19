@@ -931,6 +931,8 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
    */
   const refused = offered.length > 0 && offered.every((p) => p.status === "unavailable");
   const stopped = !failed && !!result?.ok && usable.length === 0 && (openBlocks.length > 0 || (!!blocked && refused));
+  /** What the engine found to say first (Finding.lead): why nothing lowers the payment, a report too old to stand on. */
+  const leads = (result?.findings ?? []).filter((f) => f.lead);
   /** No goal improves it and nothing moves: every debt with the engine's reason for leaving it. */
   const keptAll = useMemo(() => {
     if (usable.length > 0) return [];
@@ -1400,27 +1402,26 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
         <div className="mx-body">
           {/* WHAT THE DOCUMENT CANNOT SAY. Everything here is optional; a field
               left empty is a rule not checked, never a number invented. */}
-          {!stopped && (
-            <section className="mx-profile" aria-label="נתוני הלקוח">
-              <NumField
-                label="החזר חודשי רצוי"
-                unit="₪"
-                width={108}
-                value={profile.budget}
-                placeholder={today ? Math.round(today.monthly).toLocaleString("en-US") : ""}
-                onChange={(v) => set("budget", v)}
-              />
-              <NumField label="הכנסה נטו" field="income" need={needs.includes("income")} unit="₪" width={100} value={profile.income} onChange={(v) => set("income", v)} />
-              <NumField label="שווי הנכס" field="propertyValue" need={needs.includes("propertyValue")} unit="₪" width={120} value={profile.propertyValue} onChange={(v) => set("propertyValue", v)} />
-              <NumField label="סכום גיוס נוסף" unit="₪" width={112} value={profile.cashOut ?? null} onChange={(v) => set("cashOut", v)} />
-              {hasLoans && (
-                <NumField label="נכס נוסף ללא משכנתא" unit="₪" width={120} value={profile.freeProperty ?? null} onChange={(v) => set("freeProperty", v)} />
-              )}
-              <NumField label="גיל הלווה הצעיר" field="age" need={needs.includes("age")} width={52} max={99} value={profile.age} onChange={(v) => set("age", v)} />
-              {/* With no comparison on screen, the switch has no toolbar to sit in: it stays with the facts. */}
-              {failed && !busy && consolidateSwitch}
-            </section>
-          )}
+          {/* (With nothing to offer they stay: the missing fact is often one of them, and it is corrected here.) */}
+          <section className="mx-profile" aria-label="נתוני הלקוח">
+            <NumField
+              label="החזר חודשי רצוי"
+              unit="₪"
+              width={108}
+              value={profile.budget}
+              placeholder={today ? Math.round(today.monthly).toLocaleString("en-US") : ""}
+              onChange={(v) => set("budget", v)}
+            />
+            <NumField label="הכנסה נטו" field="income" need={needs.includes("income")} unit="₪" width={100} value={profile.income} onChange={(v) => set("income", v)} />
+            <NumField label="שווי הנכס" field="propertyValue" need={needs.includes("propertyValue")} unit="₪" width={120} value={profile.propertyValue} onChange={(v) => set("propertyValue", v)} />
+            <NumField label="סכום גיוס נוסף" unit="₪" width={112} value={profile.cashOut ?? null} onChange={(v) => set("cashOut", v)} />
+            {hasLoans && (
+              <NumField label="נכס נוסף ללא משכנתא" unit="₪" width={120} value={profile.freeProperty ?? null} onChange={(v) => set("freeProperty", v)} />
+            )}
+            <NumField label="גיל הלווה הצעיר" field="age" need={needs.includes("age")} width={52} max={99} value={profile.age} onChange={(v) => set("age", v)} />
+            {/* With no comparison on screen, the switch has no toolbar to sit in: it stays with the facts. */}
+            {failed && !busy && consolidateSwitch}
+          </section>
 
           {failed && !busy ? (
             <p className="mx-empty" role="status">
@@ -1435,8 +1436,20 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
                thing an advisor can still do: build the best case past it. */
             <section className="mx-stop" role="status" aria-label="מה עומד בדרך">
               <h3>מה עומד בדרך</h3>
-              {openBlocks.length > 0 ? (
+              {openBlocks.length + leads.length > 0 ? (
                 <ul className="mx-blocks">
+                  {/* The engine's own answer first: the fact that is missing, and what the payment would be with it. */}
+                  {leads.map((f) => (
+                    <li key={f.id}>
+                      <Warning size={16} weight="fill" />
+                      <span>
+                        <b>{f.title}</b>
+                        <span>
+                          <Rich text={f.detail} />
+                        </span>
+                      </span>
+                    </li>
+                  ))}
                   {openBlocks.map((b) => (
                     <li key={b.id}>
                       <Warning size={16} weight="fill" />
@@ -1878,7 +1891,7 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
                           )}
                           {current.structure && current.structure !== "bank" && !current.onFreeProperty && (
                             <span className="mx-tag" title={current.structureWhy}>
-                              {current.structure === "secondLien" ? "שעבוד שני, מאחורי המשכנתא בבנק" : hasMortgage ? "שעבוד ראשון, במקום המשכנתא בבנק" : "שעבוד ראשון על הנכס"}
+                              {current.structure === "secondLien" ? "שעבוד שני, מאחורי המשכנתא הקיימת" : hasMortgage ? "שעבוד ראשון, במקום המשכנתא הקיימת" : "שעבוד ראשון על הנכס"}
                             </span>
                           )}
                           {current.lender && current.structure !== "bank" && <span className="mx-tag">{current.lender.name}</span>}
@@ -2341,7 +2354,11 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
                       <h2 className="mx-detail-h">
                         <span className="mx-lead-name">אין מחזור שמשתלם היום</span>
                       </h2>
-                      <p className="mx-lead-desc">אף מטרה לא מביאה שיפור ממשי בתנאים האלה. שינוי בנתוני הלקוח או בסוג המלווה יכול לשנות את התמונה.</p>
+                      {/* (The engine looked for what would open an offer: its answer stands in place of the general one.) */}
+                      <p className="mx-lead-desc">
+                        אף מטרה לא מביאה שיפור ממשי בתנאים האלה.{" "}
+                        <Rich text={leads.find((f) => f.id === "no-offer")?.detail ?? "שינוי בנתוני הלקוח או בסוג המלווה יכול לשנות את התמונה."} />
+                      </p>
                     </header>
                     {unlockLine}
                     {reverseLine}

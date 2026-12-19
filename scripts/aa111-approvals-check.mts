@@ -233,6 +233,23 @@ for (const [at, master, profile, flag] of [
   ok(good.filter((p) => p.structure === "bank" && p.goal === "payment").every((p) => p.caveats.some((c) => c.includes("בלון"))), "H at 68: the lowest payment does not say what a balloon would do");
 }
 
+/* I. insolvency: the proceeding that stands, not the first one printed; a closed one is a mark and not a refusal */
+{
+  const rows = [row({ amount: 700_000, rate: 7.2, months: 260, purpose: "housing" }), row({ group: "loan", amount: 150_000, rate: 11, months: 60, source_monthly: 3_260 } as never)];
+  const pf = { age: 44, income: 24_000, propertyValue: 2_200_000 };
+  const shut = { "151-001": "1", "151-005": "05/11/2023", "151-015": ")", "151-018": "תאריך סגירה 18/11/2023" };
+  const open = { "151-001": "2", "151-005": "05/11/2023", "151-015": "ניתן צו שיקום כלכלי", "151-016": "13/11/2025" };
+  const withCases = (xs: object[]) => { const a = report("18/12/2026"); return { ...a, flags: [{ id: "insolvency", severity: "critical" }], legal: { ...a.legal, insolvency: xs } }; };
+  const both = build(rows, pf, withCases([shut, open]));
+  const stop = both.blocks.find((b) => b.id === "insolvency");
+  ok(!!stop && stop.detail.includes("ניתן צו שיקום כלכלי") && !stop.detail.includes(")"), `I an open proceeding under a closed one: "${stop?.detail}"`);
+  ok(both.proposals.every((p) => p.status !== "ok"), "I an open proceeding: an offer stands");
+  const past = build(rows, pf, withCases([shut]));
+  ok(!past.blocks.some((b) => b.id === "insolvency"), "I a closed proceeding refuses the client");
+  ok(past.pricing.tier === "nonbank" && past.pricing.tierWhy.includes("18/11/2023"), `I a closed proceeding: priced as ${past.pricing.tier}`);
+  ok(past.proposals.some((p) => p.status === "ok" && !!p.lender), "I a closed proceeding: no lender is tried");
+}
+
 for (const f of failures) console.log(`  x ${f}`);
 console.log(`${checks} checks, ${failures.length} failures`);
 process.exit(failures.length ? 1 : 0);

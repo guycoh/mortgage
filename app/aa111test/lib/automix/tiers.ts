@@ -24,6 +24,7 @@ import type { TrackKey } from "@/app/aa107test/lib/market";
 import type { Analysis } from "@/app/aa102test/lib/analysis";
 import { lenderOf } from "@/app/aa102test/lib/lenders";
 import { isNonbankLender } from "../nonbank";
+import { insolvencyOf } from "./condition";
 import { parseDate } from "@/app/aa102test/lib/dates";
 import type { ImportedLoan } from "@/app/aa102test/lib/credit";
 import type { ClientProfile, PricingTier } from "./types";
@@ -771,7 +772,10 @@ function resolveTierCore(rows: ImportedLoan[], analysis: Analysis | null | undef
   const bankAll: TrackKey[] = ["prime", "klz", "kz", "mlz", "mz"];
   // Hard signals first: what no bank refinances.
   const flags = new Set((analysis?.flags ?? []).map((f) => f.id));
-  const insolvency = flags.has("insolvency") || (analysis?.legal.insolvency.length ?? 0) > 0;
+  // (The proceedings themselves where the report prints them: a closed one is a mark, not a proceeding that stands.)
+  const cases = insolvencyOf(analysis?.legal.insolvency);
+  const insolvency = cases.open.length > 0 || (flags.has("insolvency") && !cases.closed.length);
+  const pastInsolvency = !insolvency && cases.closed.length > 0;
   const arrearsNow = flags.has("arrears-now");
   const enforced = flags.has("execution") || (analysis?.legal.executionOpen.length ?? 0) > 0;
   // A non-bank lender holding the home's FIRST lien is a signal, not a refusal (owner, 2026-12-19: a client whose only
@@ -817,7 +821,7 @@ function resolveTierCore(rows: ImportedLoan[], analysis: Analysis | null | undef
   ];
   const grade: Grade = insolvency
     ? "D"
-    : arrearsNow || enforced || restricted || hardRemarks.length
+    : arrearsNow || enforced || restricted || hardRemarks.length || pastInsolvency
       ? "C"
       : opts.pastDue || nonpayBureau || closedFiles || stayed || highConduct.length
         ? "B"
@@ -856,8 +860,8 @@ function resolveTierCore(rows: ImportedLoan[], analysis: Analysis | null | undef
       `בדוח יש ${what}, ובנקים כמעט אינם ממחזרים אשראי בפיגור.`
     );
   }
-  if (restricted || hardRemarks.length) {
-    const what = [restricted && (statusFlag!.title ?? "חשבון מוגבל"), ...hardRemarks.map((f) => f.title ?? f.id)].filter(Boolean).join(", ");
+  if (restricted || hardRemarks.length || pastInsolvency) {
+    const what = [pastInsolvency && `הליך חדלות פירעון שנסגר ב-${cases.closed[0].on}`, restricted && (statusFlag!.title ?? "חשבון מוגבל"), ...hardRemarks.map((f) => f.title ?? f.id)].filter(Boolean).join(", ");
     return base(
       "nonbank",
       `בדוח יש ${what}. בנק לא ממחזר אשראי ללקוח כזה, ולכן התמחור הוא של גוף חוץ־בנקאי.${restricted ? " אף מלווה בספר גופי המימון אינו מסומן כמלווה ללקוחות מוגבלים." : ""}`,

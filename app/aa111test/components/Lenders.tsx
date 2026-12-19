@@ -186,7 +186,7 @@ export function LendersPane({ fit, senior }: { fit: BankFit; senior: SeniorBlock
         </header>
 
         <Lien title={fit.ask.second ? "שעבוד ראשון: המשכנתא עוברת למלווה" : "שעבוד ראשון"} ask={fit.ask.first} rows={fit.lenders.first} lien="first" />
-        {fit.ask.second && <Lien title="שעבוד שני: ההלוואות, מאחורי המשכנתא בבנק" ask={fit.ask.second} rows={fit.lenders.second} lien="second" />}
+        {fit.ask.second && <Lien title="שעבוד שני: ההלוואות, מאחורי המשכנתא הקיימת" ask={fit.ask.second} rows={fit.lenders.second} lien="second" />}
 
         {senior && senior.rows.length > 0 && (
           <section className="mx-sec mx-ln-lien">
@@ -287,7 +287,7 @@ export function LenderCard({ lender, lien, refused }: { lender: LenderLine; lien
         </div>
         <div>
           <dt>שעבוד</dt>
-          <dd>{lien === "secondLien" ? "שני, מאחורי המשכנתא בבנק" : "ראשון"}</dd>
+          <dd>{lien === "secondLien" ? "שני, מאחורי המשכנתא הקיימת" : "ראשון"}</dd>
         </div>
         {rates.length > 0 && (
           <div>

@@ -88,6 +88,24 @@ function lineOf(row: ImportedLoan, lines: DebtLine[], used: Set<string> = new Se
   return pool.reduce((b, l) => (Math.abs(l.balance - amount) < Math.abs(b.balance - amount) ? l : b));
 }
 
+/**
+ * The report's insolvency proceedings, the open ones apart from those it prints a closing date for (151-018). The first
+ * on the page was read as THE proceeding: one closed in 2023 stood for the order given in 2025 printed under it, and a
+ * client whose only proceeding is closed was refused as if inside it (a recorded report, 2026-12-19). Newest first.
+ */
+export function insolvencyOf(list: Record<string, string>[] | undefined): { open: Record<string, string>[]; closed: { on: string }[] } {
+  const DATE = /\d{2}\/\d{2}\/\d{4}/;
+  const at = (r: Record<string, string>) => {
+    const d = DATE.exec(String(r["151-016"] ?? r["151-010"] ?? r["151-005"] ?? ""))?.[0];
+    return d ? d.split("/").reverse().join("") : "";
+  };
+  const all = (list ?? []).map((r) => ({ r, closed: DATE.exec(String(r["151-018"] ?? ""))?.[0] ?? null }));
+  return {
+    open: all.filter((x) => !x.closed).map((x) => x.r).sort((a, b) => (at(a) < at(b) ? 1 : -1)),
+    closed: all.filter((x) => x.closed).map((x) => ({ on: x.closed! })),
+  };
+}
+
 export function conditionOf(master: ImportedLoan[], analysis: Analysis | null | undefined): Condition {
   const owed = owedOnly(master);
   const lines = (analysis?.lines ?? []).filter((l) => l.role === "debtor");
@@ -139,13 +157,14 @@ export function conditionOf(master: ImportedLoan[], analysis: Analysis | null | 
   }
   // Insolvency: the 2018 law's proceedings, or a pre-2019 bankruptcy (פשיטת רגל, צו כינוס).
   let insolvency: Condition["insolvency"] = null;
-  const ins = analysis?.legal.insolvency ?? [];
+  const ins = insolvencyOf(analysis?.legal.insolvency).open;
   if (ins.length) {
     const r = ins[0];
     const kind = /פשיטת רגל/.test(String(r["151-003"] ?? "")) ? "bankruptcy" : "insolvency";
     insolvency = {
       kind,
-      order: String(r["151-015"] ?? r["151-003"] ?? ""),
+      // (Words only: a cell can come through as the bracket beside it.)
+      order: [r["151-015"], r["151-003"]].map((x) => String(x ?? "").trim()).find((x) => /[א-ת]{2}/.test(x)) ?? "",
       orderDate: (r["151-016"] as string) || (r["151-010"] as string) || null,
       stated: num(r["151-009"]) || null,
     };
