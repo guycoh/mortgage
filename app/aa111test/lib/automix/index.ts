@@ -8683,7 +8683,16 @@ function whyNone(given: AutoMixInput, ctx: Ctx, proposals: Proposal[]): { detail
   // Nothing found a step at a time: said only if the sheet with all of it changed shows nothing either.
   const all: Lift = { income: true, age: old, value: true };
   const last = sheet(lifted(all));
-  if (last) return say(all, Math.max(needs(last), Math.ceil(pf.income / 100) * 100), last);
+  if (last) {
+    // (The smallest income that shows it, of a few steps, and always above the one entered: what it says is missing is.)
+    const from = Math.max(needs(last), pf.income * 1.1);
+    for (const f of [1, 1.25, 1.6, 2.2, 3]) {
+      const at = Math.ceil((from * f) / 100) * 100;
+      const shown = at < pf.income * 5 ? sheet({ ...lifted({ age: old, value: true }), income: at }) : null;
+      if (shown) return say(all, at, shown);
+    }
+    return say(all, pf.income * 5, last);
+  }
   const nothing = "גם הכנסה גבוהה יותר, לווה צעיר יותר ונכס יקר יותר, יחד, לא פותחים עסקה שמורידה את ההחזר.";
   return { detail: nothing, note: nothing };
 }
@@ -9236,6 +9245,21 @@ function nonbankFallback(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): 
     proposals[i] = { ...np, section: "refi", sameAs: undefined, bankRefused: why, reasons: withLead(np.reasons, lead) };
     out.push(p.goal);
   }
+  // קיצור שנים promises the soonest end. Where a line that took a refused goal's place ends a year or more before the
+  // bank's own, for no more in total, the goal is solved at those lenders too, and the bank's answer is said (a
+  // made-up household, 2026-12-19: 11 years at the bank beside a stability line of 8).
+  const end = proposals.findIndex((p) => p.goal === "years" && p.status === "ok" && p.structure === "bank");
+  const months = MATERIAL.months;
+  const total = (p: Proposal) => p.stress[0]?.totalPaid ?? p.metrics.totalPaid;
+  if (end >= 0 && proposals.some((p) => out.includes(p.goal) && p.metrics.months <= proposals[end].metrics.months - months && total(p) <= total(proposals[end]))) {
+    const own = proposals[end];
+    const y = buildAutoMix({ ...input, goals: ["years"], profile: { ...input.profile, tier: "nonbank" } }).proposals.find((p) => p.goal === "years" && p.status === "ok" && !!p.lender);
+    if (y && y.metrics.months <= own.metrics.months - months) {
+      const where = `אצל ${y.lender!.name}, ${y.structure === "secondLien" ? "בשעבוד שני מאחורי המשכנתא" : "בשעבוד ראשון במקום המשכנתא הקיימת"}`;
+      proposals[end] = { ...y, section: "refi", sameAs: undefined, reasons: withLead(y.reasons, `בבנק החוב נגמר בעוד ${yrs(own.metrics.months)}, בהחזר של ${nis(own.metrics.monthly)} בחודש. ${where} הוא נגמר בעוד ${yrs(y.metrics.months)}. המחיר הערכה, ויש לקבל הצעה מהמלווה.`) };
+      out.push("years");
+    }
+  }
   // Fold again among the lines this changed (Astra review F06): identical answers point at the first.
   for (const p of proposals) if (p.sameAs && (out.includes(p.sameAs) || out.includes(p.goal))) p.sameAs = undefined;
   for (let i = 0; i < proposals.length; i++)
@@ -9356,7 +9380,7 @@ function lowestAnywhere(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): b
   const limit = bankLimits(ctx)[0];
   const lead = own.status === "ok"
     ? `בבנק ההחזר הנמוך ביותר הוא ${nis(own.metrics.monthly)} בחודש, וסך התשלומים ${nis(own.stress[0]?.totalPaid ?? own.metrics.totalPaid)}. ${where} ההחזר ${nis(np.metrics.monthly)}, וסך התשלומים ${nis(np.stress[0]?.totalPaid ?? np.metrics.totalPaid)}.${limit ? ` ${limit}.` : ""} המחיר הערכה, ויש לקבל הצעה מהמלווה.`
-    : `${where} נבנתה הצעה שהבנק לא נותן.${limit ? ` ${limit}.` : ""} המחיר הערכה, ויש לקבל הצעה מהמלווה.`;
+    : `${where} ההחזר ${nis(np.metrics.monthly)} בחודש, והבנק לא נותן הצעה שמורידה אותו.${limit ? ` ${limit}.` : ""} המחיר הערכה, ויש לקבל הצעה מהמלווה.`;
   proposals[i] = { ...np, section: "refi", sameAs: undefined, reasons: withLead(np.reasons, lead) };
   return true;
 }
