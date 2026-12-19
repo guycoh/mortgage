@@ -1817,7 +1817,7 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
                   <ul>
                     {(findOpen ? result.findings : result.findings.slice(0, FINDINGS_SHOWN)).map((f) => (
                       <li key={f.id} data-sev={f.severity}>
-                        <span className="mx-sev">{SEV_LABEL[f.severity]}</span>
+                        <span className="mx-sev">{f.lead ? "חשוב" : SEV_LABEL[f.severity]}</span>
                         <span className="mx-finding">
                           <b>
                             <Rich text={f.title} />

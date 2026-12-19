@@ -191,6 +191,8 @@ export type AutoMixInput = {
   onPartial?: (r: AutoMixResult) => void;
   /** Internal (the cash route search, tests): prepare() builds at this product of the book (lender-book.ts key) when it fits, else at none. */
   forceLender?: string;
+  /** Internal: a non-bank build solves this structure alone (the one deal that repays the mortgage and the loans is a first lien: index.ts separate, whyNone). */
+  onlyVariant?: "firstLien" | "secondLien";
   /** Internal: a route for סכום גיוס נוסף (index.ts buildIn): a second lien is screened on the cash alone. */
   cashRouteAsk?: boolean;
   /**
@@ -554,6 +556,8 @@ export type Finding = {
   detail: string;
   /** Master row ids it is about. */
   rows: string[];
+  /** About the whole sheet (an old report, why nothing is offered), not a cost in it: shown first, and not labelled as one. */
+  lead?: boolean;
   /** ₪ a year this costs against today's market, when it can be put in money. */
   annualCost?: number;
 };

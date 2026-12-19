@@ -34,7 +34,7 @@ export type ApprovedLender = { prime?: ApprovedPrice; kz?: ApprovedPrice; ageEnd
 export const APPROVALS = {
   from: "2026-08-13",
   asOf: "2026-12-15",
-  label: "אישורים עקרוניים שהתקבלו במשרד, 08–12/2026",
+  label: "אישורים עקרוניים שהתקבלו במשרד, אוגוסט עד דצמבר 2026",
   documents: 286,
   households: 110,
 

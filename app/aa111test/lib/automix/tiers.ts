@@ -294,6 +294,8 @@ export type LenderAsk = {
   amount: number;
   age: number | null;
   fullYears: number;
+  /** The least this structure can lend: a first lien repays the whole mortgage. Absent: any part of `amount`. */
+  least?: number;
   /** The property's value (minimum-value rules). null = unknown. */
   value: number | null;
   /** A restricted account (TierInfo.restricted): no lender of the book is marked as taking one. */
@@ -411,14 +413,21 @@ function dominates(b: LenderFit, a: LenderFit, o: LenderAsk): boolean {
     const end = (f: LenderFit) => (o.age ? f.product.trackAgeEnd?.[k as QuoteTrack] ?? Infinity : Infinity);
     if (end(b) < end(a)) return false;
   }
-  const size = (f: LenderFit) => [f.product.minAmount ?? 0, f.product.maxAmount ?? Infinity];
-  if (b.years < a.years || size(b)[0] > size(a)[0] || size(b)[1] < size(a)[1]) return false;
+  // (A minimum under what the structure lends in any case binds no loan here.)
+  const least = Math.min(o.least ?? 0, o.amount);
+  const size = (f: LenderFit) => [(f.product.minAmount ?? 0) <= least ? 0 : f.product.minAmount!, f.product.maxAmount ?? Infinity];
+  // (A maximum counts up to the money asked for: past it, neither is ever asked for more.)
+  if (b.years < a.years || size(b)[0] > size(a)[0] || size(b)[1] < Math.min(size(a)[1], 1.05 * o.amount)) return false;
   if ((b.ltvCap ?? DEFAULT_LTV) < (a.ltvCap ?? DEFAULT_LTV) - 1e-9 || (b.product.pti ?? DEFAULT_PTI) < (a.product.pti ?? DEFAULT_PTI) - 1e-9) return false;
-  return [0.05, 0.15, 0.4, 1].every((s) => lenderFee(b.product, s * o.amount) <= lenderFee(a.product, s * o.amount) + 1e-9);
+  // (At the sums `a` lends: from its minimum, or the smallest loan a mix is built on, to all of the money asked for.)
+  const from = Math.min(Math.max(size(a)[0], least, SMALLEST_LOAN), o.amount);
+  return [0, 0.1, 0.3, 1].every((s) => lenderFee(b.product, from + s * (o.amount - from)) <= lenderFee(a.product, from + s * (o.amount - from)) + 1e-9);
 }
 /** What the solve holds a lender to where its table states none (NONBANK_LTV, rules.ts PTI_MAX). */
 const DEFAULT_LTV = 0.8;
 const DEFAULT_PTI = 0.5;
+/** The smallest loan a mix is built on (rules.ts MIN_TRANCHE). */
+const SMALLEST_LOAN = 50_000;
 /** The fitting lenders no other fitting lender dominates, in the ranking's order; of two alike, the first. */
 export function undominated(fit: LenderFit[], o: LenderAsk): LenderFit[] {
   return fit.filter((a, i) => !fit.some((b, j) => j !== i && dominates(b, a, o) && (!dominates(a, b, o) || j < i)));

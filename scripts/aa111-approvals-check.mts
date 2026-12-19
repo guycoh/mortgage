@@ -169,8 +169,8 @@ for (const [at, master, profile] of [
   if (!why) continue;
   // Every fact it says is missing, given, opens the offer it promises.
   const income = why.match(/הכנסה נטו של כ-₪([\d,]+)/)?.[1];
-  const given = { ...profile, ...(income ? { income: Number(income.replace(/,/g, "")) } : {}), ...(why.includes("צעיר יותר (") ? { age: 45 } : {}), ...(why.includes("שווי נכס גבוה") ? { propertyValue: profile.propertyValue! * 1.5 } : {}) };
-  ok(why.startsWith("נבדקו") || lower(build(master, given)), `G ${at}: "${why}" and with it still nothing`);
+  const given = { ...profile, ...(income ? { income: Number(income.replace(/,/g, "")) } : {}), ...(why.includes("לווה נוסף צעיר יותר") ? { age: 45 } : {}), ...(why.includes("שווי נכס גבוה") ? { propertyValue: profile.propertyValue! * 1.5 } : {}) };
+  ok(why.includes("לא פותחים") || lower(build(master, given)), `G ${at}: "${why}" and with it still nothing`);
   ok(!income || given.income! > profile.income!, `G ${at}: an income no higher than the one entered`);
 }
 

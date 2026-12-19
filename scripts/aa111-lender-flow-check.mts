@@ -13,6 +13,7 @@ import path from "node:path";
 import { BOOK, SOURCES, ltvAtAge, isSenior, type Product, type Track } from "../app/aa111test/lib/automix/lender-book";
 import { NONBANK_LENDERS, LADDER_SPREAD, lenderTrackRate, lenderFee, lenderPctFee, lenderFixedFee, lenderFit, lenderTracks, lenderYears, VAT, type Grade } from "../app/aa111test/lib/automix/tiers";
 import { AGE_AT_END, buildAutoMix, DEFAULT_PROFILE } from "../app/aa111test/lib/automix";
+import { APPROVALS } from "../app/aa111test/lib/automix/approvals";
 import { household, FIXTURE_SETS } from "./automix-fixtures.mts";
 import { latestCurve } from "../app/aa107test/lib/market-boi";
 import { verifier } from "./automix-verify.mts";
@@ -55,7 +56,20 @@ for (const p of NONBANK_LENDERS.tracks)
   for (const g of ["A", "B", "C"] as Grade[])
     for (const t of ["prime", "kz", "klz"] as Track[]) {
       const ty = typical(p, t);
-      const want = ty === null ? null : (t === "prime" ? PRIME + ty : ty) + LADDER_SPREAD[g];
+      const book = ty === null ? null : ty + LADDER_SPREAD[g];
+      // And over it, the office's approvals (approvals.ts): its own middle with three households or more; with one or
+      // two the dearer of its own and everyone's; unseen on this track, its table and never under everyone's middle. A
+      // marked client at the dear end, half a point over the middle at least, and grade C the ladder's step above B.
+      const seen = t === "klz" ? undefined : APPROVALS.lenders[p.key]?.[t];
+      const all = t === "klz" ? null : APPROVALS.lien[p.lien][t];
+      const reads = p.use === "long" && p.purpose === "any" && all !== null && (p.onlyTracks?.length ? (p.onlyTracks as string[]).includes(t) : true);
+      let mid: number | null = null;
+      let high = 0;
+      if (reads && seen && seen.n >= 3) [mid, high] = [seen.mid, seen.high];
+      else if (reads && p.kind === "nonbank" && seen) [mid, high] = [Math.max(seen.mid, all!.mid), Math.max(seen.high, all!.high)];
+      else if (reads && p.kind === "nonbank" && ty !== null) [mid, high] = [Math.max(ty, all!.mid), Math.max(ty, all!.mid) + all!.high - all!.mid];
+      const rate = mid === null ? book : g === "A" ? mid : Math.max(high, mid + 0.5) + (g === "C" ? LADDER_SPREAD.C - LADDER_SPREAD.B : 0);
+      const want = rate === null ? null : (t === "prime" ? PRIME : 0) + rate;
       const got = lenderTrackRate(p, t, g, PRIME);
       ok(want === null ? got === null : got !== null && near(got, want), `A ${p.key} ${g} ${t}: engine ${got} vs ${want}`);
     }
