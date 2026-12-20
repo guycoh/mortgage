@@ -4614,10 +4614,12 @@ function balanceOf(solved: Solved, relief: number, saving: number): Proposal["ba
   if (typeof solved.meta?.reliefMax !== "number" || typeof solved.meta?.savingMax !== "number") return undefined;
   const R = Number(solved.meta.reliefMax);
   const S = Number(solved.meta.savingMax);
-  const fr = R > 0 ? relief / R : 0;
-  const sv = S > 0 ? saving / S : 0;
+  const fr = R >= 1 ? relief / R : 0;
+  const sv = S >= 1 ? saving / S : 0;
+  // (A share of what can be had: where nothing can, a shekel of rounding is no share of it.)
+  const whole = (x: number) => Math.max(0, Math.min(1, x));
   const t = solved.meta.mode === "both" ? Math.min(fr, sv) : solved.meta.mode === "saving" ? sv : fr;
-  return { relief: Math.round(relief), reliefMax: Math.round(R), saving: Math.round(saving), savingMax: Math.round(S), t: Math.round(t * 1000) / 1000 };
+  return { relief: Math.round(relief), reliefMax: Math.round(R), saving: Math.round(saving), savingMax: Math.round(S), t: Math.round(whole(t) * 1000) / 1000 };
 }
 
 /** מאוזן's own sentence: what share of the free relief and of the most saving the client gets, each with its figures. */
@@ -6335,6 +6337,8 @@ function runGoals(ctx: Ctx, consolidateOk: boolean, wanted: Set<GoalId>): Run {
       const finishOf = (p: Plan) => Math.max(0, ...ctx.debts.filter((d) => !p.refinance.includes(d.id)).map((d) => d.months), ...Object.keys(p.amounts).map((k) => Number(k.split("|")[2]) * 12));
       let T = yrs0.meta.finish;
       for (const [g, sv] of Array.from(solvedBy.entries())) {
+        // (The איחוד's mix moves consumer loans, which a מחזור line does not: the separation of 2026-12-02.)
+        if (g === "consolidate" && !ctx.base.loansAllowed) continue;
         // A goal solved without the track cap (stable) qualifies when its mix keeps it anyway (the whole-mix
         // ceiling, rules.ts TRACK_SHARE_MAX; the regress's own test, verify shareCapOk).
         if (g === "years" || g === "payment" || !sv.plan.ok || !sv.spec || hasBalloon(sv.plan) || !(sv.spec.shareCap || trackShareOk(ctx, rowsOf(ctx, sv.plan).rows, 1000))) continue;
@@ -7942,6 +7946,9 @@ function buildIn(input0: AutoMixInput): AutoMixResult {
     honestTogether(ctx, proposals);
     foldAgain(proposals, new Set<GoalId>(["payment"]));
   }
+  // (What is said on the lines from here on is said on this build's own copies: a line can be a nested build's, and that
+  // build is remembered and answers again. AUTOMIX_FREEZE, made-up household 101/19: the pace note was written into it.)
+  proposals.forEach((p, i) => (proposals[i] = { ...p, reasons: p.reasons.slice(), caveats: p.caveats.slice(), checks: p.checks.slice() }));
   if (ownLowest) for (const p of proposals) sayLowest(ctx, p);
   if (cashLine) proposals.unshift(cashLine);
   if (!input.goals && input.scope !== "all") for (const p of proposals) paceOn(ctx, p);

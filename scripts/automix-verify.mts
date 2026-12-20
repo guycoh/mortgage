@@ -395,7 +395,7 @@ export function verifier(market: MarketSnapshot, forecast: Forecast | null, { lo
         if (!deepest) check(after.linked <= Math.max(LINKED_MAX, now.linked) + 0.005, `${tag(p.goal)}: CPI-linked share of all property credit ${after.linked.toFixed(3)} > max(⅓, today ${now.linked.toFixed(3)})`);
         else {
           const line = p as unknown as { lender?: { key?: string }; twoLenders?: boolean; structure?: string };
-          const theirs = p.tranches.filter((x) => (line.twoLenders ? !!(x as { lender?: string }).lender : line.structure !== "bank" && !!line.lender));
+          const theirs = p.tranches.filter((x) => (line.twoLenders ? !!(x as { lender?: string }).lender : line.structure !== "bank"));
           const on = theirs.reduce((s, x) => s + x.amount, 0);
           const lk = theirs.filter((x) => x.track === "kz" || x.track === "mz").reduce((s, x) => s + x.amount, 0);
           const side = after.all - on;
