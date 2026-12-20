@@ -1352,7 +1352,7 @@ function rowsOf(ctx: Ctx, plan: Plan): { rows: ImportedLoan[]; tranches: NewTran
     const keptLinked = sum(keptMort.filter((d) => d.linked).map((d) => d.balance)) + sec.linked + sum(other.filter((p) => LNK(p.c.track)).map((p) => p.a));
     const phi = Math.min(FIXED_MIN, ctx.base.fixedToday);
     const bounds = ctx.base.bounds ?? null;
-    const psi = linkedCap(bounds, ctx.base.linkedToday, LINKED_MAX);
+    const psi = linkedCap(bounds, ctx.base.linkedToday, ctx.base.linkedMax ?? LINKED_MAX);
     // The whole-mix track ceiling, held in the solve by every goal but stable (spec.shareCap).
     const keptOn = (t: TrackKey) =>
       sum(keptMort.filter((d) => d.track === t).map((d) => d.balance)) + (sec.tracks?.[t] ?? 0) + sum(other.filter((p) => p.c.track === t).map((p) => p.a));
@@ -1580,12 +1580,14 @@ function checksOf(ctx: Ctx, rows: ImportedLoan[], plan: Plan, metrics: MixMetric
     const asked = linkedMin(ctx.base.bounds);
     out.push({
       label: "חשיפה למדד בכל האשראי בנכס",
-      ok: linked <= linkedCap(ctx.base.bounds, before, LINKED_MAX) + 0.005,
+      ok: linked <= linkedCap(ctx.base.bounds, before, ctx.base.linkedMax ?? LINKED_MAX) + 0.005,
       value: `${pct(linked)} (היום ${pct(before)})`,
       rule:
         asked > 0
           ? `לפי גבולות התמהיל שנקבעו: צמוד מדד לפחות ${pct(asked)}, והחשיפה למדד נקבעת בגבולות ולא במדיניות המנוע (עד שליש, או לא יותר מהיום)`
-          : "מדיניות התמהיל: צמוד מדד עד שליש מכל האשראי בנכס, או לא יותר מהיום (בשוק כ-10% מהאשראי החדש, לפי בנק ישראל)",
+          : ctx.base.linkedMax
+            ? `להחזר הנמוך ביותר: צמוד מדד עד ${pct(ctx.base.linkedMax)} מהאשראי בנכס, כפי שאושר במשרד ${nonbankLaw ? "אצל גופים חוץ בנקאיים" : "בבנקים"}`
+            : "מדיניות התמהיל: צמוד מדד עד שליש מכל האשראי בנכס, או לא יותר מהיום (בשוק כ-10% מהאשראי החדש, לפי בנק ישראל)",
     });
   }
   // The advisor's bounds (AutoMixInput.bounds), each on the mortgage after the move.
@@ -7196,7 +7198,7 @@ function prepare(
     loansAllowed: consolidateOk && (input.scope === "all" || input.scope === "loans"),
     law: nonbankLaw ? "nonbank" : "bank",
     balloon,
-    shareCap: true,
+    shareCap: !(input.lowest && nonbankLaw),
     moveWhole,
     // An internal refinance: the bank pricing the new money holds every
     // mortgage row (329 Q&A 5.1, see Spec.sameBank).
@@ -7205,6 +7207,9 @@ function prepare(
     ltv,
     fixedToday,
     linkedToday,
+    // The lowest payment goes as far into CPI-linked money as the office's approvals do (approvals.ts linkedShare); a
+    // non-bank lender writes such a loan on one track, so the two-thirds a track is held to does not bind it there.
+    ...(input.lowest ? { linkedMax: nonbankLaw ? APPROVALS.linkedShare.nonbank : APPROVALS.linkedShare.bank } : {}),
     ...(secured.balance > 0 ? { secured } : {}),
     ...(input.beside ? { beside: input.beside } : {}),
     // A non-bank's opening fee is its file fee (the ₪360 cap binds banks), and a
@@ -7834,6 +7839,7 @@ function buildIn(input0: AutoMixInput): AutoMixResult {
     honestTogether(ctx, proposals);
     foldAgain(proposals, new Set<GoalId>(["payment"]));
   }
+  if (ownLowest) for (const p of proposals) sayLowest(ctx, p);
   if (cashLine) proposals.unshift(cashLine);
   if (!input.goals && input.scope !== "all") for (const p of proposals) paceOn(ctx, p);
   const recommended = recommendationOf(ctx, proposals);
@@ -8546,7 +8552,9 @@ function separate(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): void {
     return all ? sum(on.filter((l) => isLinkedPath(Number(l.path_id))).map((l) => Number(l.amount) || 0)) / all : 0;
   };
   const linkedToday = linkedShare(input.master);
-  const unions: Proposal[] = jointSplits.filter((p) => p.status === "ok" && linkedShare(p.rows) <= Math.max(LINKED_MAX, linkedToday) + 0.005);
+  // (The lowest-payment pass: each loan holds its own lender's share, approvals.ts linkedShare.)
+  const linkedHolds = (p: Proposal) => low || linkedShare(p.rows) <= Math.max(LINKED_MAX, linkedToday) + 0.005;
+  const unions: Proposal[] = jointSplits.filter((p) => p.status === "ok" && linkedHolds(p));
   if (!(ctx.ref.due > 0))
     for (const c of cands.filter((x) => x.p.status === "ok" && (x.onFree || (x.kind === "nonbank" && x.p.structure === "secondLien"))))
       // (The מחזור at a bank: behind a non-bank first lien that just took the whole mortgage, a second non-bank
@@ -8558,7 +8566,7 @@ function separate(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): void {
         // too: that lien already stands behind those rows when they are kept. 2026-12-18: ₪1,600 a month on a new file.)
         for (const r of [...proposals, ...(input.pairWith ?? [])].filter((p) => p.section === "refi" && p.status === "ok" && !p.sameAs && p.structure === "bank" && ((low && c.kind === "nonbank" && !c.split) || p.tranches.every((t) => t.segment === "housing")))) {
           const u = unionOf(ctx, r, c.onFree ? { ...cp, onFreeProperty: true } : cp);
-          if (movesBoth(u) && (c.onFree || linkedShare(u.rows) <= Math.max(LINKED_MAX, linkedToday) + 0.005)) unions.push(u);
+          if (movesBoth(u) && (c.onFree || linkedHolds(u))) unions.push(u);
         }
   // THE RELIEF FUNDS THE MORTGAGE. A union is read, not solved: the מחזור in it was solved with the loans as they
   // are, so it never spends the relief the איחוד frees. The איחוד at a separate lender with the most relief that
@@ -8577,7 +8585,7 @@ function separate(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): void {
     for (const c of Array.from(new Set([most(sep), within])).filter((x): x is Cand => !!x))
       for (const way of ways) {
         const syn = fundedOf(ctx, way, c.p, !!c.onFree);
-        if (syn && (c.onFree || linkedShare(syn.rows) <= Math.max(LINKED_MAX, linkedToday) + 0.005)) unions.push(syn);
+        if (syn && (c.onFree || linkedHolds(syn))) unions.push(syn);
       }
   }
   // THE LOWEST OF BOTH: the two deepest איחוד answers at a separate lender, each set in place, and the mortgage solved
@@ -8586,7 +8594,7 @@ function separate(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): void {
     const sep = cands.filter((c) => c.p.status === "ok" && (c.onFree || c.split || (c.kind === "nonbank" && c.p.structure === "secondLien")) && relief(c.p) >= monthlyMargin);
     for (const c of sep.sort((a, b) => a.p.metrics.monthly - b.p.metrics.monthly).slice(0, 2)) {
       const syn = fundedOf(ctx, input, c.p, !!c.onFree, "payment");
-      if (syn && (c.onFree || linkedShare(syn.rows) <= Math.max(LINKED_MAX, linkedToday) + 0.005)) unions.push(syn);
+      if (syn && (c.onFree || linkedHolds(syn))) unions.push(syn);
     }
   }
   // Only a combined line that gives the client something: relief at no higher cost than the price of relief,
@@ -8600,7 +8608,7 @@ function separate(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): void {
     return on / ctx.propertyValue <= (p.lender?.ltv ?? NONBANK_LTV.combined) + 0.0005;
   };
   const gives = (p: Proposal) => p.status === "ok" && withinHome(p) && ((relief(p) > 0.5 && fP(p) <= relief(p) * payPrice(ctx)) || (fP(p) < 0 && relief(p) >= -0.5));
-  const oneDeals = nbJoint.map(nbLine).filter((p) => linkedShare(p.rows) <= Math.max(LINKED_MAX, linkedToday) + 0.005);
+  const oneDeals = nbJoint.map(nbLine).filter(linkedHolds);
   const all = [...joint.map(jointLine), ...unions, ...oneDeals].filter(gives);
   const out: Proposal[] = [];
   // מאוזן, as before: the joint build's recommendation and every union, the best by the value test.
@@ -9002,7 +9010,7 @@ function fundedOf(ctx: Ctx, input: AutoMixInput, cons: Proposal, onFree: boolean
   const set = consRows.map((r) => ({ ...r, group: "loan" as const, source_type: "report", purpose: "any", [PART]: "cons" as const }) as Marked);
   const master = [...input.master.filter((l) => !moved.has(String(l.id))), ...set];
   const fresh = sum(consRows.map((r) => Number(r.amount) || 0));
-  const beside = goal === "payment" && !onFree ? { balance: fresh, linked: sum(consRows.filter((r) => isLinkedPath(Number(r.path_id))).map((r) => Number(r.amount) || 0)) } : undefined;
+  const beside = goal === "payment" && !onFree && !ctx.lowest ? { balance: fresh, linked: sum(consRows.filter((r) => isLinkedPath(Number(r.path_id))).map((r) => Number(r.amount) || 0)) } : undefined;
   const sub = buildAutoMix({ ...input, master, goals: [goal], scope: "refi", ...(beside ? { beside } : {}), profile: { ...input.profile, ...(goal === "savings" ? { budget: ctx.budget } : {}) } });
   const sp = sub.ok ? sub.proposals.find((x) => x.goal === goal && x.status === "ok") : undefined;
   if (!sp || !sp.moves.some((m) => m.action !== "keep" && m.group === "mortgage")) return null;
@@ -9388,6 +9396,47 @@ const LOWEST_LINES: GoalId[] = ["payment", "consolidatePayment", "togetherPaymen
  * line when that one is missing, which is what it is (its relief at the owner's price, or a saving); else it goes, and
  * the single product's line stands as the lowest.
  */
+/**
+ * What a lowest payment rests on, said on it: how much of it is CPI-linked and what it pays in ten years, and the best
+ * price approved so far for such a loan (approvals.ts low), with the lender that gave it.
+ */
+function sayLowest(ctx: Ctx, p: Proposal): void {
+  if (p.status !== "ok" || !LOWEST_LINES.includes(p.goal)) return;
+  const on = owedOnly(p.rows).filter((l) => l.group === "mortgage" || l.source_type === AUTOMIX_SOURCE);
+  const all = sum(on.map((l) => Number(l.amount) || 0));
+  const linked = all ? sum(on.filter((l) => isLinkedPath(Number(l.path_id))).map((l) => Number(l.amount) || 0)) / all : 0;
+  const more: string[] = [];
+  if (linked > Math.max(LINKED_MAX, ctx.base.linkedToday) + 0.005) {
+    const pay = bookOf(p.rows, ctx.input, ctx.f).regular[0];
+    const at = [120, 60].find((m) => pay.length >= m);
+    more.push(`${pct(linked)} מהאשראי בנכס צמודים למדד, וההחזר עולה איתו${at ? `: לפי התחזית ${nis(pay[at - 1])} בחודש בעוד ${at / 12} שנים` : ""}.`);
+  }
+  // The middle approval is what the line is priced at. Where a lender that fits this very loan has approved better to
+  // two households or more, the price to ask for is named, and who gave it (a clean client's only: the dear end is
+  // what a marked one gets).
+  if (p.lender?.key && ctx.pricing.tier.grade === "A") {
+    const theirs = p.tranches.filter((x) => !x.schedule && (p.tranches.some((y) => y.lender) ? x.lender === p.lender!.key : true));
+    const annuity = (a: number, rate: number, years: number) => (a * rate) / 1200 / (1 - (1 + rate / 1200) ** (-12 * years));
+    const amount = sum(theirs.map((x) => x.amount));
+    const now = sum(theirs.map((x) => annuity(x.amount, x.rate, x.years)));
+    const cap = (pti?: number | null) => (ctx.input.profile.income ? (pti ?? PTI_MAX) * ctx.input.profile.income : Infinity);
+    const ask = lenderAskOf(ctx.input, ctx.debts, p.lender.lien === "first" ? "firstLien" : "secondLien", ctx.pricing.tier, amount, ctx.override);
+    const best = lenderFit(ask)
+      .filter((f) => f.ok && APPROVALS.lenders[f.product.key]?.kz?.low !== undefined)
+      .map((f) => {
+        const low = APPROVALS.lenders[f.product.key]!.kz!.low!;
+        const years = Math.min(TERM_MAX_YEARS, f.years);
+        return { f, low, years, pay: annuity(amount, low, years) };
+      })
+      .filter((x) => x.pay <= cap(x.f.product.pti))
+      .sort((x, y) => x.pay - y.pay)[0];
+    if (best && now - best.pay >= 50)
+      more.push(
+        `המחיר כאן הוא האמצע של האישורים במשרד. ${best.f.product.lender} כבר אישר ק"צ ${best.low.toFixed(2)}%: במחיר הזה, ל-${best.years} שנים, ההחזר הוא כ-${nis(p.metrics.monthly - now + best.pay)}${best.f.product.key === p.lender.key ? "" : ", וכדאי לבקש הצעה גם שם"}.`
+      );
+  }
+  if (more.length) p.caveats = [...p.caveats, ...more];
+}
 /** Fold again among the lines a step changed: identical answers of one section point at the first. */
 function foldAgain(proposals: Proposal[], changed: Set<GoalId>): void {
   for (const p of proposals) if (p.sameAs && (changed.has(p.sameAs) || changed.has(p.goal))) p.sameAs = undefined;

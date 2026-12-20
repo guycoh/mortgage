@@ -28,7 +28,13 @@ import type { BankId, TrackKey } from "@/app/aa107test/lib/market";
 export const MIN_HOUSEHOLDS = 3;
 export const MARKED_STEP = 0.5;
 
-export type ApprovedPrice = { n: number; mid: number; high: number };
+/**
+ * n households: their middle price and the dear end of them; `low`, the best price at least two of them got, where it
+ * is better than the middle; `over`, the same for loans above LTV_STEP of the home, where the lender prices them apart.
+ */
+export type ApprovedPrice = { n: number; mid: number; high: number; low?: number; over?: { n: number; mid: number; high: number } };
+/** Above this share of the home freesbe's ק"צ steps up (5.9% on five of the six loans under it, 6.4% in the middle over it). No other lender's approvals show a step. */
+export const LTV_STEP = 0.7;
 export type ApprovedLender = { prime?: ApprovedPrice; kz?: ApprovedPrice; ageEnd?: number; pti?: number };
 
 export const APPROVALS = {
@@ -40,11 +46,11 @@ export const APPROVALS = {
 
   /** prime: the margin over prime, points; kz: the CPI-linked fixed rate, %. Keys: lender-book.ts. */
   lenders: {
-    "freesbe/first": { kz: { n: 10, mid: 5.9, high: 6.4 }, prime: { n: 4, mid: 2.2, high: 2.35 }, ageEnd: 92, pti: 0.6 },
-    "freesbe/second": { kz: { n: 10, mid: 7.7, high: 7.8 }, prime: { n: 8, mid: 3.15, high: 3.4 } },
-    "loanswise/first": { kz: { n: 12, mid: 6.9, high: 7.5 }, prime: { n: 2, mid: 2.45, high: 2.6 } },
-    "loanswise/second": { kz: { n: 8, mid: 8, high: 8.39 }, prime: { n: 1, mid: 3.7, high: 3.7 } },
-    "mimunyashir/first": { kz: { n: 10, mid: 6.27, high: 6.85 }, prime: { n: 1, mid: 1.94, high: 1.94 }, ageEnd: 95, pti: 0.6 },
+    "freesbe/first": { kz: { n: 6, mid: 5.9, high: 6.4, over: { n: 4, mid: 6.4, high: 6.9 } }, prime: { n: 4, mid: 2.2, high: 2.35 }, ageEnd: 92, pti: 0.6 },
+    "freesbe/second": { kz: { n: 10, mid: 7.7, high: 7.8, low: 7.5 }, prime: { n: 8, mid: 3.15, high: 3.4, low: 2.99 } },
+    "loanswise/first": { kz: { n: 12, mid: 6.9, high: 7.5, low: 6.65 }, prime: { n: 2, mid: 2.45, high: 2.6 } },
+    "loanswise/second": { kz: { n: 8, mid: 8, high: 8.39, low: 7.55 }, prime: { n: 1, mid: 3.7, high: 3.7 } },
+    "mimunyashir/first": { kz: { n: 10, mid: 6.27, high: 6.85, low: 5.55 }, prime: { n: 1, mid: 1.94, high: 1.94 }, ageEnd: 95, pti: 0.6 },
     "mimunyashir/second": { kz: { n: 3, mid: 8.15, high: 8.23 } },
     "alber/first": { kz: { n: 3, mid: 5.9, high: 6.6 } },
     "alber/second": { kz: { n: 1, mid: 7.44, high: 7.44 }, prime: { n: 1, mid: 3, high: 3 } },
@@ -65,6 +71,13 @@ export const APPROVALS = {
   bankAgeEnd: 83,
   /** Above this age some banks still stop: the line says the bank has to confirm it. */
   bankAgeAsk: 80,
+  /**
+   * CPI-linked money, as a share of the loan. Non-bank first liens: 50 of 61 approval documents wholly linked, 4 at
+   * 45% to 62%; second liens 28 of 44 wholly or mostly. Banks: 16 of 38 households were approved over a third, ten of
+   * them at half. The lowest-payment lines may go as far (owner, 2026-12-20: "we're supposed to offer the most
+   * optimized, best possible תמהיל"); every other line keeps the engine's own third (rules.ts LINKED_MAX).
+   */
+  linkedShare: { bank: 0.5, nonbank: 1 },
   /**
    * Balloon loans a BANK granted (nothing or interest only each month, the principal at the end): none in 76 bank
    * documents of 33 households, four of those households over 60, all four with regular loans. Leumi publishes one from
@@ -98,10 +111,11 @@ export function allPurposeShift(bank: BankId, track: TrackKey): number {
  * its own, קל"צ, which none of the approvals carried, or a track the lender neither quotes nor was seen on.
  */
 export type Approved = { mid: number; high: number; from: "own" | "others" | "table" };
-export function approvedPrice(key: string, kind: "nonbank" | "insurer" | "bank", lien: "first" | "second", track: "prime" | "kz" | "klz", quote: number | null): Approved | null {
+export function approvedPrice(key: string, kind: "nonbank" | "insurer" | "bank", lien: "first" | "second", track: "prime" | "kz" | "klz", quote: number | null, ltv: number | null = null): Approved | null {
   if (track === "klz") return null;
   const marked = (mid: number, high: number) => Math.max(high, mid + MARKED_STEP);
   const own = APPROVALS.lenders[key]?.[track];
+  if (own?.over && own.over.n >= MIN_HOUSEHOLDS && ltv !== null && ltv > LTV_STEP) return { mid: own.over.mid, high: marked(own.over.mid, own.over.high), from: "own" };
   if (own && own.n >= MIN_HOUSEHOLDS) return { mid: own.mid, high: marked(own.mid, own.high), from: "own" };
   if (kind !== "nonbank") return null;
   const all = APPROVALS.lien[lien][track];

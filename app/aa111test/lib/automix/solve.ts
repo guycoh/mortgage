@@ -331,6 +331,8 @@ export type Spec = {
   fixedToday: number;
   /** Today's CPI-linked share of it — the mix after the move may not be more linked than max(⅓, this). */
   linkedToday: number;
+  /** The practice ceiling on that share, where it is not the engine's third (approvals.ts linkedShare: the lowest-payment lines). */
+  linkedMax?: number;
   /** One-off costs of opening each segment, ₪. */
   setupHousing: number;
   setupAp: number;
@@ -699,7 +701,7 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
   if (bankLaw) C.set("fix_all", { min: -(mortgageFixed - phi * mortgageBal) / U - SHARE_SLACK / U });
   // Practice on the whole secured mix: the move may not leave it more CPI-linked than max(⅓, today).
   // (Lifted by a minimum on a CPI-linked track in the advisor's bounds, Spec.bounds: bounds.ts linkedCap.)
-  const psi = linkedCap(s.bounds, s.linkedToday, LINKED_MAX);
+  const psi = linkedCap(s.bounds, s.linkedToday, s.linkedMax ?? LINKED_MAX);
   const mortgageLinked = sum(debts.filter((d) => d.group === "mortgage" && d.linked).map((d) => d.balance)) + (s.secured?.linked ?? 0);
   C.set("link_all", { max: -(mortgageLinked + (s.beside?.linked ?? 0) - psi * (mortgageBal + (s.beside?.balance ?? 0))) / U + SHARE_SLACK / U });
   // Practice: one track's share of the property's credit after the move (rules.ts

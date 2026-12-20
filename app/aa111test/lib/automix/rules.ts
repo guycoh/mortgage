@@ -75,6 +75,7 @@ export const RULE = {
  * credit (₪1.07M of ₪10.9M); a third is three times the market's own appetite
  * and the most an advisor would put a household's money into CPI risk.
  */
+/** (The lowest-payment lines on /aa111test go as far as the office's approvals do: approvals.ts linkedShare.) */
 export const LINKED_MAX = 1 / 3;
 /**
  * One track's share of ALL the credit the property secures after the move,

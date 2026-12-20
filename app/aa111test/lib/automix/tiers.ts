@@ -237,7 +237,7 @@ export function lenderTrackRate(t: Product, track: QuoteTrack, grade: Grade, pri
 export function approvedOf(t: Product, track: QuoteTrack): ReturnType<typeof approvedPrice> {
   if (t.use !== "long" || t.purpose !== "any") return null;
   if (t.onlyTracks?.length && !(t.onlyTracks as string[]).includes(track)) return null;
-  return approvedPrice(t.key, t.kind, t.lien, track, quoteOf(t, track)?.typical ?? null);
+  return approvedPrice(t.key, t.kind, t.lien, track, quoteOf(t, track)?.typical ?? null, (t as Product & { atLtv?: number | null }).atLtv ?? null);
 }
 /** A lender's price for this client's grade, on ק"צ (the ladder's where it quotes none). */
 export function lenderRate(t: LenderTrack, grade: Grade): number {
@@ -336,8 +336,10 @@ const pctW = (x: number) => `${Math.round(x * 1000) / 10}%`;
  */
 export function lenderFit(o: LenderAsk): LenderFit[] {
   const out: LenderFit[] = [];
-  for (const t of NONBANK_LENDERS.tracks) {
-    if (t.lien !== o.lien) continue;
+  for (const product of NONBANK_LENDERS.tracks) {
+    if (product.lien !== o.lien) continue;
+    // (A lender that prices loans above a share of the home apart is asked at this client's share: approvals.ts LTV_STEP.)
+    const t = o.ltv !== null && APPROVALS.lenders[product.key]?.kz?.over ? { ...product, atLtv: o.ltv } : product;
     const years = lenderYears(t, o.age);
     const ltvCap = lenderLtv(t, o.age);
     const fee = lenderFee(t, o.amount);
