@@ -106,7 +106,7 @@ import { BOUND_TOL, boundMax, boundMin, boundsBroken, boundTracks, boundWords, l
 
 import type { HelperPart } from "./types";
 export * from "./types";
-export { DEFAULT_PROFILE } from "./types";
+export { DEFAULT_PROFILE, HELPER_PARTS } from "./types";
 
 /* ------------------------------------------------------------ constants */
 
