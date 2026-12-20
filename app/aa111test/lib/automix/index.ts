@@ -7962,9 +7962,9 @@ function buildIn(input0: AutoMixInput): AutoMixResult {
   if (fallback.length) {
     const k = proposals.findIndex((p) => p.goal === "savings" && p.status === "ok");
     const sav = proposals[k];
-    const under = sav ? proposals.find((p) => p.status === "ok" && !p.sameAs && ["years", "balanced", "stable"].includes(p.goal) && p.lender?.key !== sav.lender?.key && p.metrics.monthly <= ctx.budget + 0.5 && p.metrics.totalCost < sav.metrics.totalCost - 1) : undefined;
+    const under = sav ? proposals.find((p) => p.status === "ok" && !p.sameAs && ["years", "balanced", "stable"].includes(p.goal) && p.metrics.monthly <= ctx.budget + 0.5 && p.metrics.totalCost < sav.metrics.totalCost - 1) : undefined;
     if (sav && under && !sav.caveats.some((x) => x.includes(under.label)))
-      proposals[k] = { ...sav, caveats: [...sav.caveats, `בלוח התמהיל, ${under.label}${under.lender ? ` אצל ${under.lender.name}` : ""} מראה עלות נמוכה ב-${nis(sav.metrics.totalCost - under.metrics.totalCost)} מהתמהיל הזה.`] };
+      proposals[k] = { ...sav, caveats: [...sav.caveats, `בלוח התמהיל, ${under.label}${under.lender ? ` אצל ${under.lender.name}` : ""} מראה עלות נמוכה ב-${nis(sav.metrics.totalCost - under.metrics.totalCost)} מהתמהיל הזה${(sav.stress[0]?.totalPaid ?? 0) < (under.stress[0]?.totalPaid ?? 0) ? ", ובתחזית בנק ישראל התמהיל הזה זול יותר" : ""}.`] };
   }
   // (What is said on the lines from here on is said on this build's own copies: a line can be a nested build's, and that
   // build is remembered and answers again. AUTOMIX_FREEZE, made-up household 101/19: the pace note was written into it.)
