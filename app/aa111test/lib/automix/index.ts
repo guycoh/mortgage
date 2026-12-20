@@ -7284,9 +7284,100 @@ function prepare(
   return { ctx, consolidateOk };
 }
 
+/* ------------------------------------------------------ the nested builds */
+
+/**
+ * A household's sheet is some twenty-five builds, most of them nested in the first and asked for by it (separate(),
+ * nonbankFallback, the lowest-payment pass). Two things are done with that (speed pass, 2026-12-20):
+ *   · a nested build asked for twice is answered from memory (BUILT), by everything its input states;
+ *   · the two largest groups can be worked out beside the main build, in workers of their own (helperBuild), and are
+ *     then taken where the main build asks for them (buildBeside). Asked for before they arrive, the main build stops
+ *     (Waiting) and is run again when they do: what it had solved is remembered, so the second run is short.
+ * Either way each nested build is the same function of the same input, so the sheet is the same sheet
+ * (scripts/aa111-speed-proof.mts). Nothing taken from memory is written to (AUTOMIX_FREEZE=1 holds that).
+ */
+export type HelperPart = "joint" | "nonbank";
+export const HELPER_PARTS: HelperPart[] = ["joint", "nonbank"];
+export type Help = { ready: Map<string, AutoMixResult>; expecting: Set<HelperPart> };
+export class Waiting {
+  constructor(readonly part: HelperPart) {}
+}
+let DEPTH = 0;
+let HOUSE: { market: unknown; forecast: unknown; analysis: unknown } = { market: null, forecast: null, analysis: null };
+let HELP: Help | null = null;
+/** The part this worker works out beside the main build: the household's nested builds of it, recorded as they are made. */
+let HELPING: { part: HelperPart; made: [string, AutoMixResult][] } | null = null;
+const BUILT = new Map<string, AutoMixResult>();
+const BUILT_MAX = 160;
+/** What a nested build asks, in words: all its input states. The market, the forecast and the report are the household's own, and its reference is read by its figures. */
+function askKey(input: AutoMixInput): string {
+  const { market, forecast, analysis, householdRef, onPartial: _p, ...rest } = input;
+  void _p;
+  const own = (x: unknown, house: unknown) => (x === house ? "=" : x ?? null);
+  let ref: unknown = null;
+  if (householdRef) {
+    const { book: _book, ...figures } = householdRef.ref as Ctx["ref"] & { book?: unknown };
+    void _book;
+    ref = [householdRef.master === input.master, householdRef.override, !!householdRef.clean, figures];
+  }
+  return JSON.stringify([startOfToday().getTime(), own(market, HOUSE.market), own(forecast, HOUSE.forecast), own(analysis, HOUSE.analysis), ref, rest]);
+}
+/** A nested build a helper may be working out: taken when it is here, waited for while it is coming, built otherwise. */
+function askedOf(part: HelperPart, input: AutoMixInput): AutoMixResult {
+  if (DEPTH === 1 && HELP?.expecting.has(part)) {
+    const key = askKey(input);
+    if (!HELP.ready.has(key) && !BUILT.has(key)) throw new Waiting(part);
+  }
+  return buildAutoMix(input);
+}
+
+/** The main build with helpers beside it: its result, or the part it waits for. */
+export function buildBeside(input: AutoMixInput, help: Help): AutoMixResult | Waiting {
+  HELP = help;
+  try {
+    return buildAutoMix(input);
+  } catch (e) {
+    if (e instanceof Waiting) return e;
+    throw e;
+  } finally {
+    HELP = null;
+    DEPTH = 0;
+  }
+}
+/** A helper's share: this household's nested builds of one part, each by what it asks. */
+export function helperBuild(input: AutoMixInput, part: HelperPart): [string, AutoMixResult][] {
+  HELPING = { part, made: [] };
+  try {
+    buildAutoMix(input);
+    return HELPING.made;
+  } finally {
+    HELPING = null;
+  }
+}
+
 export function buildAutoMix(input: AutoMixInput): AutoMixResult {
   const t = input.tuning;
-  if (!t?.shocks && !t?.baseShift) return buildIn(input);
+  if (!t?.shocks && !t?.baseShift) {
+    if (DEPTH === 0 && (HOUSE.market !== input.market || HOUSE.forecast !== input.forecast || HOUSE.analysis !== input.analysis)) {
+      HOUSE = { market: input.market, forecast: input.forecast, analysis: input.analysis };
+      BUILT.clear();
+    }
+    const key = DEPTH > 0 && !NO_MEMO ? askKey(input) : null;
+    const had = key ? HELP?.ready.get(key) ?? BUILT.get(key) : undefined;
+    if (had) return had;
+    DEPTH++;
+    try {
+      const r = buildIn(input);
+      if (key) {
+        if (BUILT.size >= BUILT_MAX) BUILT.clear();
+        BUILT.set(key, frozen(r));
+        if (DEPTH === 2 && HELPING) HELPING.made.push([key, r]);
+      }
+      return r;
+    } finally {
+      DEPTH--;
+    }
+  }
   // A back-test's economies (types.ts Tuning), for this build only.
   ECON = economiesOf(t.shocks, t.baseShift);
   try {
@@ -7337,6 +7428,7 @@ function buildIn(input0: AutoMixInput): AutoMixResult {
   // engine solves both and keeps, per goal, the one that does better on that
   // goal's own measure, and says what the other would have been.
   const runs: Run[] = [];
+  const withReference = (): AutoMixInput => (shared ? { ...input, householdRef: { master: input.master, override: !!profile.override, clean: !ctx.reliefFirst, ref: shared } } : input);
   const prepared: { v: Variant; p: Extract<ReturnType<typeof prepare>, { ctx: Ctx }> }[] = [];
   const variants = variantsFor(ctx);
   for (const v of input.onlyVariant && (variants as string[]).includes(input.onlyVariant) ? [input.onlyVariant as Variant] : variants)
@@ -7521,6 +7613,11 @@ function buildIn(input0: AutoMixInput): AutoMixResult {
       shared = referenceOf("fail" in at ? p.ctx : at.ctx);
     }
   }
+  // (A helper's build stops here: its part of the nested builds, at this household's reference, is all it is for.)
+  if (HELPING && DEPTH === 1) {
+    askPart(HELPING.part, withReference(), ctx);
+    return fail("helper");
+  }
   for (const { v, p } of prepared) {
     applyReference(p.ctx, shared!);
     // The old rules first, on a copy of this structure, every goal (its polish seeds each goal with the others, as
@@ -7547,7 +7644,7 @@ function buildIn(input0: AutoMixInput): AutoMixResult {
   } else if (!input.goals && cashRoute) cashLine = cashLineOf(cashRoute, routes, cashRoute.line!);
   else if (!input.goals && cashAsked) cashLine = cashNoneOf(ctx, routes);
   // The nested builds of this household (same master, same override) measure against the same reference.
-  const inputH: AutoMixInput = shared ? { ...input, householdRef: { master: input.master, override: !!profile.override, clean: !ctx.reliefFirst, ref: shared } } : input;
+  const inputH = withReference();
   const solvedBy = new Map<GoalId, Solved>();
   const altsBy = new Map<GoalId, Solved[]>();
   let unavailableConsolidate: Proposal | null = null;
@@ -7828,6 +7925,13 @@ function buildIn(input0: AutoMixInput): AutoMixResult {
   const sections = (!input.goals || input.lowest === "section") && input.scope !== "all" && !bounds;
   // (A build behind the lowest-payment lines hands its own nested builds the goal alone, never the section again.)
   const inputN: AutoMixInput = input.lowest ? { ...inputH, lowest: "goal" } : inputH;
+  // (While helpers work, what does not wait for them is built first, so the time is used: each is asked for again below
+  // and answered from memory.)
+  if (sections && DEPTH === 1 && HELP?.expecting.size) {
+    const copy = proposals.map((p) => ({ ...p }));
+    refiNonbankOf(inputH, ctx, copy, nonbankFallback(inputN, ctx, copy));
+    if (ownLowest) lowestOf({ ...inputH, pairWith: copy.filter((p) => p.section === "refi" && p.status === "ok" && !p.sameAs) }, "section");
+  }
   if (sections) separate(inputN, ctx, proposals);
   // WHO LENDS (/aa111test, owner 2026-12-12: "whether he will be accepted on בנקאי or it should be offered on חוץ
   // בנקאי"): a מחזור goal the bank refuses is solved at the lenders of the book that take this client.
@@ -8190,6 +8294,23 @@ const UNLOCK_STEPS = [1.1, 1.25, 1.5, 1.75, 2];
  *                     nothing it found is lost) and two lenders (that מחזור at the bank, the non-bank
  *                     איחוד behind it). Shown when it moves both a mortgage row and a loan.
  */
+/** The nested builds separate() asks for that a helper can work out beside it: built in one place, so both ask the same. */
+const NONBANK_CONS = (input: AutoMixInput, override: boolean): AutoMixInput => ({ ...input, goals: ["consolidate"], profile: { ...input.profile, tier: "nonbank", override }, lenderAlts: true });
+const NONBANK_LOANS = (input: AutoMixInput, override: boolean, goals: GoalId[]): AutoMixInput => ({ ...input, goals, scope: "loans", profile: { ...input.profile, tier: "nonbank", override }, lenderAlts: true });
+const JOINT = (input: AutoMixInput, low: boolean): AutoMixInput => ({ ...input, goals: low ? ["payment"] : undefined, scope: "all" });
+/** A helper's nested builds, under the same conditions separate() asks for them. */
+function askPart(part: HelperPart, input: AutoMixInput, ctx: Ctx): void {
+  if (input.goals || input.bounds || input.profile.consolidate === false || !ctx.debts.some((d) => d.group === "loan" && !d.lock && !d.due) || consolidationNeeds(input.profile).length) return;
+  if (!(input.profile.propertyValue && input.profile.propertyValue > 0) || ctx.pricing.tier.tier === "nonbank") return;
+  const override = !!input.profile.override && ctx.reliefFirst;
+  if (part === "joint") {
+    if (ctx.debts.some((d) => d.group === "mortgage" && !d.lock)) buildAutoMix(JOINT(input, false));
+  } else if (input.profile.tier === "auto") {
+    buildAutoMix(NONBANK_LOANS(input, override, ["payment", "savings"]));
+    buildAutoMix(NONBANK_CONS(input, override));
+  }
+}
+
 function separate(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): void {
   const loansHere = ctx.debts.some((d) => d.group === "loan" && !d.lock && !d.due);
   // A request for more money is raised here too: at the bank beside the mortgage, or behind it at a non-bank lender.
@@ -8281,9 +8402,8 @@ function separate(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): void {
   // מאוזן is solved on its own, as the build before solved it: solved beside the payment and savings goals, the
   // polish across them moved it (r01+r02 at 65% LTV: ₪1,724 a month for ₪100,232 became ₪3,444 for ₪771,025).
   if (homeOk && bankTier && auto) {
-    const nbProfile = { ...input.profile, tier: "nonbank" as const, override };
-    if (!low) take(buildAutoMix({ ...input, goals: ["consolidate"], profile: nbProfile, lenderAlts: true }), "nonbank", ["consolidate"]);
-    take(buildAutoMix({ ...input, goals: SOLVED, scope: "loans", profile: nbProfile, lenderAlts: true }), "nonbank", SOLVED);
+    if (!low) take(askedOf("nonbank", NONBANK_CONS(input, override)), "nonbank", ["consolidate"]);
+    take(askedOf("nonbank", NONBANK_LOANS(input, override, SOLVED)), "nonbank", SOLVED);
   }
   // AGAINST THE CLIENT'S OTHER, MORTGAGE-FREE PROPERTY (ClientProfile.freeProperty): the same goals on a first
   // lien there, solved on the loans alone with that property's value; the mortgage rows stand as they are.
@@ -8503,7 +8623,7 @@ function separate(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): void {
   // A separate lender offering consolidation says nothing about the feasibility
   // of one bank file sharing setup costs and payment room across both debts.
   if (homeOk && bankTier && ctx.debts.some((d) => d.group === "mortgage" && !d.lock)) {
-    const j = buildAutoMix({ ...input, goals: low ? ["payment"] : undefined, scope: "all" });
+    const j = askedOf("joint", JOINT(input, low));
     const both = j.ok ? j.proposals.filter((x) => x.status === "ok" && x.section === "refi" && movesBoth(x)) : [];
     jointRec = both.find((x) => x.goal === j.recommended) ?? both.reduce<Proposal | undefined>((b, x) => (!b || worth(x) < worth(b) ? x : b), undefined);
     joint.push(...both);
