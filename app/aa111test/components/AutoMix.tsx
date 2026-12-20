@@ -37,8 +37,8 @@ import fallback from "@/app/aa107test/lib/market-snapshot.json";
 import { lenderOf } from "@/app/aa102test/lib/lenders";
 import { BANK_RULES } from "@/lib/anchors/registry";
 import type { AnchorResponse, AnchorResultRow } from "@/lib/anchors/types";
-import type { SolveReply, SolveRequest } from "./automix.worker";
-import { DEFAULT_PROFILE, type AutoMixInput, type AutoMixResult, type ClientProfile, type DebtMove, type GoalId, type Headroom, type MixMetrics, type PricingTier, type NewTranche, type Proposal, type TrackShare } from "@/app/aa111test/lib/automix/types";
+import type { HelperShare, SolveReply, SolveRequest } from "./automix.worker";
+import { DEFAULT_PROFILE, HELPER_PARTS, type HelperPart, type AutoMixInput, type AutoMixResult, type ClientProfile, type DebtMove, type GoalId, type Headroom, type MixMetrics, type PricingTier, type NewTranche, type Proposal, type TrackShare } from "@/app/aa111test/lib/automix/types";
 import { boundsBroken, propertyShares, type MixBounds } from "@/app/aa111test/lib/automix/bounds";
 import { BoundsComposer, BoundsList, BoundsVs, conflictOf, toEngine, type PctBounds } from "./MixBounds";
 import { LenderCard, LendersPane, WhoLends } from "./Lenders";
@@ -668,7 +668,35 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
           if (id === seq.current) void onMain();
         };
         try {
-          const request: SolveRequest = { id, input };
+          // A household with a mortgage and loans: its two largest nested builds in workers of their own, beside this
+          // one, where the machine has the cores and the memory for them (automix.worker.ts). What each made is passed
+          // on, and the helper ends: it keeps nothing the next question needs.
+          const cores = typeof navigator === "undefined" ? 0 : navigator.hardwareConcurrency ?? 0;
+          const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8;
+          const owed = master.filter((l) => !l.is_guarantor && (Number(l.amount) || 0) > 0);
+          const both = owed.some((l) => l.group === "loan") && owed.some((l) => l.group !== "loan");
+          const helpers: HelperPart[] = [];
+          if (both && cores >= 4 && memory >= 4)
+            for (const part of HELPER_PARTS) {
+              let h: Worker;
+              try {
+                h = spawn();
+              } catch {
+                break;
+              }
+              const side = sideWorkers.current;
+              side.add(h);
+              const pass = (given: HelperShare["given"]) => {
+                h.terminate();
+                side.delete(h);
+                if (id === seq.current) w.postMessage({ id, part, given } satisfies HelperShare);
+              };
+              h.onmessage = (e: MessageEvent<SolveReply>) => pass(e.data.given ?? null);
+              h.onerror = () => pass(null);
+              h.postMessage({ id, input, part } satisfies SolveRequest);
+              helpers.push(part);
+            }
+          const request: SolveRequest = { id, input, helpers };
           w.postMessage(request);
         } catch {
           noWorker.current = true;

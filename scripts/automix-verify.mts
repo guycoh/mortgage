@@ -389,7 +389,18 @@ export function verifier(market: MarketSnapshot, forecast: Forecast | null, { lo
       const after = shares(onProperty(p.rows));
       if (now.all > 0 && after.all > 0) {
         if (!nonbank) check(after.fixed >= Math.min(FIXED_MIN, now.fixed) - 0.005, `${tag(p.goal)}: fixed share of all property credit ${after.fixed.toFixed(3)} < min(⅓, today ${now.fixed.toFixed(3)})`);
-        check(after.linked <= Math.max(LINKED_MAX, now.linked) + 0.005, `${tag(p.goal)}: CPI-linked share of all property credit ${after.linked.toFixed(3)} > max(⅓, today ${now.linked.toFixed(3)})`);
+        // (/aa111test, 2026-12-20: a lowest-payment line goes as far as real approvals do, half of what a bank lends or
+        // keeps, and all of what a non-bank lender lends. Read on the bank's side alone: its kept rows and its new ones.)
+        const deepest = lowest && (["payment", "consolidatePayment", "togetherPayment"].includes(p.goal) || (p as { basis?: string }).basis === "payment" || (p.basis === undefined && (p.goal as string) === "refiNonbank"));
+        if (!deepest) check(after.linked <= Math.max(LINKED_MAX, now.linked) + 0.005, `${tag(p.goal)}: CPI-linked share of all property credit ${after.linked.toFixed(3)} > max(⅓, today ${now.linked.toFixed(3)})`);
+        else {
+          const line = p as unknown as { lender?: { key?: string }; twoLenders?: boolean; structure?: string };
+          const theirs = p.tranches.filter((x) => (line.twoLenders ? !!(x as { lender?: string }).lender : line.structure !== "bank" && !!line.lender));
+          const on = theirs.reduce((s, x) => s + x.amount, 0);
+          const lk = theirs.filter((x) => x.track === "kz" || x.track === "mz").reduce((s, x) => s + x.amount, 0);
+          const side = after.all - on;
+          if (side > 1) check((after.linked * after.all - lk) / side <= Math.max(0.5, now.linked) + 0.005, `${tag(p.goal)}: CPI-linked share of the bank's credit ${((after.linked * after.all - lk) / side).toFixed(3)} > max(½, today ${now.linked.toFixed(3)})`);
+        }
       }
     }
     // Against the property, at a bank: all-purpose money (הוראה 329, Q&A 2.2 and

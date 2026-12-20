@@ -250,6 +250,33 @@ for (const [at, master, profile, flag] of [
   ok(past.proposals.some((p) => p.status === "ok" && !!p.lender), "I a closed proceeding: no lender is tried");
 }
 
+/* J. the lowest payment goes as far into CPI-linked money as the approvals do, and says so; the other lines do not */
+{
+  const client = [row({ amount: 900_000, rate: 7.4, months: 200 }), row({ group: "loan", amount: 260_000, rate: 10.5, months: 60, source_monthly: 5_590 } as never)];
+  const r = build(client, { age: 58, income: 21_000, propertyValue: 2_900_000 });
+  const linkedOf = (p: (typeof r.proposals)[number]) => sum(p.tranches.filter((x) => x.track === "kz" || x.track === "mz").map((x) => x.amount)) / Math.max(1, sum(p.tranches.map((x) => x.amount)));
+  const low = r.proposals.filter((p) => p.status === "ok" && ["payment", "consolidatePayment", "togetherPayment"].includes(p.goal));
+  ok(low.length > 0, "J no lowest-payment line");
+  for (const p of low) {
+    if (p.structure === "bank") ok(linkedOf(p) <= 0.505, `J ${p.goal}: ${linkedOf(p).toFixed(2)} of a bank's loan CPI-linked`);
+    if (linkedOf(p) > 0.34) ok(p.caveats.some((c) => c.includes("צמודים למדד") && /בעוד (5|10) שנים/.test(c)), `J ${p.goal}: ${linkedOf(p).toFixed(2)} CPI-linked and not said`);
+  }
+  for (const p of r.proposals.filter((x) => x.status === "ok" && ["balanced", "savings", "years", "stable", "consolidate", "consolidateSavings", "together", "togetherSavings"].includes(x.goal) && x.basis !== "payment"))
+    ok(p.metrics.linkedShare <= 1 / 3 + 0.01, `J ${p.goal}: ${p.metrics.linkedShare.toFixed(2)} CPI-linked, past the engine's third`);
+  // The price to ask for is named with the lender that gave it, is better than the line's own, and fits the client's age.
+  const at = buildAutoMix({ master: client, market, forecast, forecastOn: true, inflation: 2, discountRate: 4.5, profile: { ...DEFAULT_PROFILE, age: 58, income: 21_000, propertyValue: 2_900_000, tier: "nonbank" } } as AutoMixInput);
+  for (const p of at.proposals.filter((x) => x.status === "ok" && x.lender && ["payment", "togetherPayment", "consolidatePayment"].includes(x.goal))) {
+    const said = p.caveats.find((c) => c.includes("האמצע של האישורים"));
+    if (!said) continue;
+    const pay = Number(said.match(/ההחזר הוא כ-₪([\d,]+)/)?.[1]?.replace(/,/g, ""));
+    ok(pay > 0 && pay <= p.metrics.monthly - 49, `J ${p.goal}: the price to ask for gives ₪${pay}, the line ₪${Math.round(p.metrics.monthly)}`);
+  }
+  // freesbe's ק"צ over 70% of the home costs more than under it.
+  const f = NONBANK_LENDERS.tracks.find((x) => x.key === "freesbe/first")!;
+  const at70 = (atLtv: number) => lenderTrackRate({ ...f, atLtv } as never, "kz", "A", 4.75)!;
+  ok(at70(0.6) < at70(0.75), `J freesbe: ${at70(0.6)} at 60% of the home, ${at70(0.75)} at 75%`);
+}
+
 for (const f of failures) console.log(`  x ${f}`);
 console.log(`${checks} checks, ${failures.length} failures`);
 process.exit(failures.length ? 1 : 0);

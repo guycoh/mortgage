@@ -1,6 +1,7 @@
 // The simplex of simplex.ts in AssemblyScript, for the processor's vector instructions: the same steps on the same
 // doubles in the same order (f64x2 multiply and subtract round exactly as two scalar ones; no fused operation is used).
 // A row operation runs over the whole row: where the pivot row is zero it subtracts zero, which changes no value.
+// Rows start on a cache line (`s`, the row's width with its padding, a multiple of 8 doubles), eight doubles a step.
 //
 // Built by hand when it changes (AssemblyScript 0.28), and its bytes kept in simplex-core.ts:
 //   cp app/aa111test/lib/automix/simplex-core.as.txt /tmp/core.ts
@@ -17,8 +18,8 @@ export let outcome: f64 = NaN;
 
 @inline function at(p: usize, i: i32): usize { return p + (<usize>i << 3); }
 
-function pivot(m: usize, w: i32, h: i32, pos: usize, vat: usize, row: i32, col: i32): void {
-  const stride: usize = <usize>w << 3;
+function pivot(m: usize, w: i32, s: i32, h: i32, pos: usize, vat: usize, row: i32, col: i32): void {
+  const stride: usize = <usize>s << 3;
   const base: usize = m + <usize>row * stride;
   const q = load<f64>(at(base, col));
   const leaving = load<i32>(vat + (<usize>(w + row) << 2));
@@ -32,17 +33,25 @@ function pivot(m: usize, w: i32, h: i32, pos: usize, vat: usize, row: i32, col: 
     store<f64>(at(base, c), abs(v) > TINY ? v / q : 0);
   }
   store<f64>(at(base, col), 1 / q);
-  const even = w & ~1;
   const colOff: usize = <usize>col << 3;
+  // (Whole steps of eight doubles: the padding past the row's end is zero in every row and stays so.)
+  const end: usize = <usize>((w + 7) & ~7) << 3;
   for (let r = 0, o: usize = m; r < h; r++, o += stride) {
     if (r == row) continue;
     const k = load<f64>(o + colOff);
     if (!(abs(k) > TINY)) continue;
     const kk = f64x2.splat(k);
-    let c: usize = 0;
-    const end: usize = <usize>even << 3;
-    for (; c < end; c += 16) v128.store(o + c, f64x2.sub(v128.load(o + c), f64x2.mul(kk, v128.load(base + c))));
-    if (even < w) store<f64>(o + end, load<f64>(o + end) - k * load<f64>(base + end));
+    let x = o;
+    let y = base;
+    const stop = o + end;
+    do {
+      v128.store(x, f64x2.sub(v128.load(x), f64x2.mul(kk, v128.load(y))));
+      v128.store(x, f64x2.sub(v128.load(x, 16), f64x2.mul(kk, v128.load(y, 16))), 16);
+      v128.store(x, f64x2.sub(v128.load(x, 32), f64x2.mul(kk, v128.load(y, 32))), 32);
+      v128.store(x, f64x2.sub(v128.load(x, 48), f64x2.mul(kk, v128.load(y, 48))), 48);
+      x += 64;
+      y += 64;
+    } while (x < stop);
     store<f64>(o + colOff, -k / q);
   }
 }
@@ -64,8 +73,8 @@ function cycles(hist: usize, n: i32, a: i32, b: i32): bool {
   return false;
 }
 
-function phase2(m: usize, w: i32, h: i32, pos: usize, vat: usize, hist: usize): i32 {
-  const stride: usize = <usize>w << 3;
+function phase2(m: usize, w: i32, s: i32, h: i32, pos: usize, vat: usize, hist: usize): i32 {
+  const stride: usize = <usize>s << 3;
   for (let it = 0; it < MAX_PIVOTS; it++) {
     let col = 0;
     let value = PRECISION;
@@ -85,14 +94,14 @@ function phase2(m: usize, w: i32, h: i32, pos: usize, vat: usize, hist: usize): 
     }
     if (row == 0) { outcome = <f64>col; return 3; }
     if (cycles(hist, it, load<i32>(vat + (<usize>(w + row) << 2)), load<i32>(vat + (<usize>col << 2)))) { outcome = NaN; return 2; }
-    pivot(m, w, h, pos, vat, row, col);
+    pivot(m, w, s, h, pos, vat, row, col);
   }
   outcome = NaN;
   return 2;
 }
 
-export function phase1(m: usize, w: i32, h: i32, pos: usize, vat: usize, hist: usize): i32 {
-  const stride: usize = <usize>w << 3;
+export function phase1(m: usize, w: i32, s: i32, h: i32, pos: usize, vat: usize, hist: usize): i32 {
+  const stride: usize = <usize>s << 3;
   for (let it = 0; it < MAX_PIVOTS; it++) {
     let row = 0;
     let rhs = -PRECISION;
@@ -100,7 +109,7 @@ export function phase1(m: usize, w: i32, h: i32, pos: usize, vat: usize, hist: u
       const v = load<f64>(o);
       if (v < rhs) { rhs = v; row = r; }
     }
-    if (row == 0) return phase2(m, w, h, pos, vat, hist);
+    if (row == 0) return phase2(m, w, s, h, pos, vat, hist);
     const base: usize = m + <usize>row * stride;
     let col = 0;
     let most: f64 = -Infinity;
@@ -113,15 +122,15 @@ export function phase1(m: usize, w: i32, h: i32, pos: usize, vat: usize, hist: u
     }
     if (col == 0) { outcome = NaN; return 1; }
     if (cycles(hist, it, load<i32>(vat + (<usize>(w + row) << 2)), load<i32>(vat + (<usize>col << 2)))) { outcome = NaN; return 2; }
-    pivot(m, w, h, pos, vat, row, col);
+    pivot(m, w, s, h, pos, vat, row, col);
   }
   outcome = NaN;
   return 2;
 }
 
 /** The root tableau with a branch's cuts under it, in place of the candidate: `cuts` holds (sign, variable, value) as doubles. */
-export function branch(m: usize, w: i32, h: i32, pos: usize, vat: usize, cm: usize, cpos: usize, cvat: usize, cuts: usize, n: i32): void {
-  const stride: usize = <usize>w << 3;
+export function branch(m: usize, w: i32, s: i32, h: i32, pos: usize, vat: usize, cm: usize, cpos: usize, cvat: usize, cuts: usize, n: i32): void {
+  const stride: usize = <usize>s << 3;
   memory.copy(cm, m, <usize>h * stride);
   for (let i = 0; i < n; i++) {
     const c = cuts + <usize>i * 24;
@@ -137,7 +146,7 @@ export function branch(m: usize, w: i32, h: i32, pos: usize, vat: usize, cm: usi
     } else {
       const o: usize = cm + <usize>(p - w) * stride;
       store<f64>(r, sign * (value - load<f64>(o)));
-      for (let k = 1; k < w; k++) store<f64>(at(r, k), -sign * load<f64>(at(o, k)));
+      for (let k = 1; k < s; k++) store<f64>(at(r, k), -sign * load<f64>(at(o, k)));
     }
   }
   const len = w + h;

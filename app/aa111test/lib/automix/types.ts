@@ -833,3 +833,7 @@ export type SeniorRow = {
   asOf: string;
 };
 export type SeniorBlock = { age: number; value: number | null; owed: number; rows: SeniorRow[] };
+
+/** The groups of nested builds a helper worker can work out beside the main one (index.ts helperBuild): both products in one bank deal, and the loans at the non-bank lenders. */
+export type HelperPart = "joint" | "nonbank";
+export const HELPER_PARTS: HelperPart[] = ["joint", "nonbank"];

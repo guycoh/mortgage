@@ -25,10 +25,11 @@ const TINY = 1e-16;
 const envOn = (k: string) => typeof process !== "undefined" && process.env?.[k] === "1";
 
 /**
- * One tableau in the shared memory: rows × cols doubles at `m` (column 0 the right-hand side, row 0 the objective),
+ * One tableau in the shared memory: h rows of w doubles at `m`, `s` apart (w padded to a cache line; the padding is
+ * zero), column 0 the right-hand side and row 0 the objective,
  * each variable's place at `pos`, each place's variable at `at` (int32). Offsets in bytes.
  */
-type Tab = { m: number; w: number; h: number; pos: number; at: number };
+type Tab = { m: number; w: number; s: number; h: number; pos: number; at: number };
 type Core = { phase1: (t: Tab, hist: number) => number; branch: (t: Tab, to: Tab, cuts: number, n: number) => void; outcome: () => number };
 
 /* ----------------------------------------------------------- the memory */
@@ -55,11 +56,11 @@ let jsOutcome = NaN;
 const STATUS: SimplexStatus[] = ["optimal", "infeasible", "cycled", "unbounded"];
 
 function pivot(t: Tab, row: number, col: number): void {
-  const { w, h } = t;
+  const { w, s, h } = t;
   const m = t.m >> 3;
   const pos = t.pos >> 2;
   const at = t.at >> 2;
-  const base = m + row * w;
+  const base = m + row * s;
   const q = F[base + col];
   const leaving = I[at + w + row];
   const entering = I[at + col];
@@ -72,7 +73,7 @@ function pivot(t: Tab, row: number, col: number): void {
     F[base + c] = v > TINY || v < -TINY ? v / q : 0;
   }
   F[base + col] = 1 / q;
-  for (let r = 0, o = m; r < h; r++, o += w) {
+  for (let r = 0, o = m; r < h; r++, o += s) {
     if (r === row) continue;
     const k = F[o + col];
     if (!(k > TINY || k < -TINY)) continue;
@@ -100,7 +101,7 @@ function cycles(hist: number, it: number, t: Tab, row: number, col: number): boo
   return false;
 }
 function phase2(t: Tab, hist: number): number {
-  const { w, h } = t;
+  const { w, s, h } = t;
   const m = t.m >> 3;
   for (let it = 0; it < MAX_PIVOTS; it++) {
     let col = 0;
@@ -118,7 +119,7 @@ function phase2(t: Tab, hist: number): number {
     }
     let row = 0;
     let least = Infinity;
-    for (let r = 1, o = m + w; r < h; r++, o += w) {
+    for (let r = 1, o = m + s; r < h; r++, o += s) {
       const v = F[o + col];
       if (v <= PRECISION) continue;
       const ratio = F[o] / v;
@@ -140,12 +141,12 @@ function phase2(t: Tab, hist: number): number {
 }
 const inScript: Core = {
   phase1(t, hist) {
-    const { w, h } = t;
+    const { w, s, h } = t;
     const m = t.m >> 3;
     for (let it = 0; it < MAX_PIVOTS; it++) {
       let row = 0;
       let rhs = -PRECISION;
-      for (let r = 1, o = m + w; r < h; r++, o += w) {
+      for (let r = 1, o = m + s; r < h; r++, o += s) {
         const v = F[o];
         if (v < rhs) {
           rhs = v;
@@ -153,7 +154,7 @@ const inScript: Core = {
         }
       }
       if (row === 0) return phase2(t, hist);
-      const base = m + row * w;
+      const base = m + row * s;
       let col = 0;
       let most = -Infinity;
       for (let c = 1; c < w; c++) {
@@ -177,23 +178,23 @@ const inScript: Core = {
     return 2;
   },
   branch(t, to, cuts, n) {
-    const { w, h } = t;
+    const { w, s, h } = t;
     const m = to.m >> 3;
-    F.copyWithin(m, t.m >> 3, (t.m >> 3) + w * h);
+    F.copyWithin(m, t.m >> 3, (t.m >> 3) + s * h);
     for (let i = 0; i < n; i++) {
       const c = (cuts >> 3) + i * 3;
       const sign = F[c];
       const value = F[c + 2];
-      const r = m + (h + i) * w;
+      const r = m + (h + i) * s;
       const p = I[(t.pos >> 2) + F[c + 1]];
       if (p < w) {
-        F.fill(0, r, r + w);
+        F.fill(0, r, r + s);
         F[r] = sign * value;
         F[r + p] = sign;
       } else {
-        const o = m + (p - w) * w;
+        const o = m + (p - w) * s;
         F[r] = sign * (value - F[o]);
-        for (let k = 1; k < w; k++) F[r + k] = -sign * F[o + k];
+        for (let k = 1; k < s; k++) F[r + k] = -sign * F[o + k];
       }
     }
     const len = w + h;
@@ -212,14 +213,14 @@ function compiled(): Core | null {
     const x = new WebAssembly.Instance(new WebAssembly.Module(bytes), {}).exports as unknown as {
       memory: WebAssembly.Memory;
       outcome: WebAssembly.Global;
-      phase1: (m: number, w: number, h: number, pos: number, at: number, hist: number) => number;
-      branch: (m: number, w: number, h: number, pos: number, at: number, cm: number, cpos: number, cat: number, cuts: number, n: number) => void;
+      phase1: (m: number, w: number, s: number, h: number, pos: number, at: number, hist: number) => number;
+      branch: (m: number, w: number, s: number, h: number, pos: number, at: number, cm: number, cpos: number, cat: number, cuts: number, n: number) => void;
     };
     memory = x.memory;
     views();
     return {
-      phase1: (t, hist) => x.phase1(t.m, t.w, t.h, t.pos, t.at, hist),
-      branch: (t, to, cuts, n) => x.branch(t.m, t.w, t.h, t.pos, t.at, to.m, to.pos, to.at, cuts, n),
+      phase1: (t, hist) => x.phase1(t.m, t.w, t.s, t.h, t.pos, t.at, hist),
+      branch: (t, to, cuts, n) => x.branch(t.m, t.w, t.s, t.h, t.pos, t.at, to.m, to.pos, to.at, cuts, n),
       outcome: () => x.outcome.value as number,
     };
   } catch {
@@ -290,7 +291,7 @@ function mostFractional(t: Tab, ints: Int32Array): number {
   for (let i = 0; i < ints.length; i++) {
     const row = I[pos + ints[i]] - t.w;
     if (row < 0) continue;
-    const v = F[m + row * t.w];
+    const v = F[m + row * t.s];
     const f = Math.abs(v - Math.round(v));
     if (f > highest) {
       highest = f;
@@ -402,13 +403,14 @@ export function solveModel(model: SimplexModel, tolerance: number, maxIterations
   }
   const w = names.length + 1;
   const h = count + ints.length;
-  const size = w * h;
-  // The root, two spare tableaux with room for every cut, the pivots' history, the cuts. Doubles first, all on 16 bytes.
+  const s = (w + 7) & ~7;
+  const size = s * h;
+  // The root, two spare tableaux with room for every cut, the pivots' history, the cuts. Each on a cache line.
   const tall = h + ints.length * 2;
-  const pad = (x: number) => (x + 15) & ~15;
-  const mBytes = pad(w * tall * 8);
+  const pad = (x: number) => (x + 63) & ~63;
+  const mBytes = pad(s * tall * 8);
   const pBytes = pad((w + tall) * 4);
-  const tab = (i: number): Tab => ({ m: BASE + i * mBytes, w, h, pos: BASE + 3 * mBytes + 2 * i * pBytes, at: BASE + 3 * mBytes + (2 * i + 1) * pBytes });
+  const tab = (i: number): Tab => ({ m: BASE + i * mBytes, w, s, h, pos: BASE + 3 * mBytes + 2 * i * pBytes, at: BASE + 3 * mBytes + (2 * i + 1) * pBytes });
   const cutsAt = BASE + 3 * mBytes + 6 * pBytes;
   const hist = cutsAt + pad((ints.length * 2 + 2) * 24);
   room(hist + (MAX_PIVOTS + 1) * 8);
@@ -421,24 +423,24 @@ export function solveModel(model: SimplexModel, tolerance: number, maxIterations
       if (k === model.objective) F[m + col] = -v;
       const r = rows.get(k);
       if (!r) return;
-      const o = m + r.row * w + col;
+      const o = m + r.row * s + col;
       if (r.hi !== Infinity) {
         F[o] = v;
-        if (r.lo !== -Infinity) F[o + w] = -v;
+        if (r.lo !== -Infinity) F[o + s] = -v;
       } else if (r.lo !== -Infinity) F[o] = -v;
     });
     col++;
   }
   rows.forEach((r) => {
-    const o = m + r.row * w;
+    const o = m + r.row * s;
     if (r.hi !== Infinity) {
       F[o] = r.hi;
-      if (r.lo !== -Infinity) F[o + w] = -r.lo;
+      if (r.lo !== -Infinity) F[o + s] = -r.lo;
     } else if (r.lo !== -Infinity) F[o] = -r.lo;
   });
   for (let b = 0; b < ints.length; b++) {
-    F[m + (count + b) * w] = 1;
-    F[m + (count + b) * w + ints[b]] = 1;
+    F[m + (count + b) * s] = 1;
+    F[m + (count + b) * s + ints[b]] = 1;
   }
   const key = NO_MEMO ? "" : keyOf(t.m, size, ints, `${w},${h},${tolerance},${maxIterations}`);
   const hit = NO_MEMO ? undefined : seen.get(key);
@@ -461,7 +463,7 @@ export function solveModel(model: SimplexModel, tolerance: number, maxIterations
   if (status === "optimal" || (status === "timedout" && !Number.isNaN(result))) {
     for (let i = 0; i < names.length; i++) {
       const row = I[(end.pos >> 2) + i + 1] - w;
-      const v = row >= 0 ? F[(end.m >> 3) + row * w] : 0;
+      const v = row >= 0 ? F[(end.m >> 3) + row * s] : 0;
       if (v > PRECISION) {
         at.push(i);
         val.push(round(v));

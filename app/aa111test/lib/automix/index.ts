@@ -104,6 +104,7 @@ import { solveTerms as solveTermsRaw, solveOnce, termsOf, famOf, canonical, STAT
 import history from "./history.json";
 import { BOUND_TOL, boundMax, boundMin, boundsBroken, boundTracks, boundWords, linkedCap, linkedMin, normalBounds, propertyShares } from "./bounds";
 
+import type { HelperPart } from "./types";
 export * from "./types";
 export { DEFAULT_PROFILE } from "./types";
 
@@ -7296,8 +7297,6 @@ function prepare(
  * Either way each nested build is the same function of the same input, so the sheet is the same sheet
  * (scripts/aa111-speed-proof.mts). Nothing taken from memory is written to (AUTOMIX_FREEZE=1 holds that).
  */
-export type HelperPart = "joint" | "nonbank";
-export const HELPER_PARTS: HelperPart[] = ["joint", "nonbank"];
 export type Help = { ready: Map<string, AutoMixResult>; expecting: Set<HelperPart> };
 export class Waiting {
   constructor(readonly part: HelperPart) {}
