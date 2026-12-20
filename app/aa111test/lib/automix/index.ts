@@ -7959,6 +7959,14 @@ function buildIn(input0: AutoMixInput): AutoMixResult {
   // (What is said on the lines from here on is said on this build's own copies: a line can be a nested build's, and that
   // build is remembered and answers again. AUTOMIX_FREEZE, made-up household 101/19: the pace note was written into it.)
   proposals.forEach((p, i) => (proposals[i] = { ...p, reasons: p.reasons.slice(), caveats: p.caveats.slice(), checks: p.checks.slice() }));
+  // The lowest payment is no offer above the plain way to raise the money asked for, which stands on the sheet beside it
+  // (made-up household 307/14: ₪675 a month over it, as "the lowest").
+  if (cashLine?.status === "ok")
+    for (const p of proposals)
+      if (p.goal === "payment" && p.status === "ok" && p.metrics.monthly > cashLine.metrics.monthly + 1) {
+        p.status = "no-gain";
+        p.note = `ההחזר ${nis(p.metrics.monthly)} גבוה מ-${nis(cashLine.metrics.monthly)}, הדרך הזולה ביותר לגייס את הסכום.`;
+      }
   if (ownLowest) for (const p of proposals) sayLowest(ctx, p);
   if (cashLine) proposals.unshift(cashLine);
   if (!input.goals && input.scope !== "all") for (const p of proposals) paceOn(ctx, p);
@@ -8741,7 +8749,7 @@ function separate(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): void {
   const withinHome = (p: Proposal) => {
     if (!ctx.propertyValue || p.onFreeProperty || p.structure !== "secondLien") return true;
     const on = sum(owedOnly(p.rows).filter((r) => r.group !== "loan" || r.source_type === AUTOMIX_SOURCE).map((r) => Number(r.amount) || 0));
-    return on / ctx.propertyValue <= (p.lender?.ltv ?? NONBANK_LTV.combined) + 0.0005;
+    return on <= (p.lender?.ltv ?? NONBANK_LTV.combined) * ctx.propertyValue + 1;
   };
   const gives = (p: Proposal) => p.status === "ok" && withinHome(p) && ((relief(p) > 0.5 && fP(p) <= relief(p) * payPrice(ctx)) || (fP(p) < 0 && relief(p) >= -0.5));
   const oneDeals = nbJoint.map(nbLine).filter(linkedHolds);
@@ -8980,7 +8988,7 @@ function withHousehold(ctx: Ctx, line: Proposal): Proposal {
   if (!line.lender?.ltv || line.lender.lien !== "second" || !ctx.propertyValue || line.onFreeProperty) return checked;
   const total = sum(owedOnly(line.rows).filter((r) => r.group !== "loan" || r.source_type === AUTOMIX_SOURCE).map((r) => Number(r.amount) || 0));
   const ratio = total / ctx.propertyValue;
-  const both: Check = { label: `שיעור מימון, שעבוד ראשון ושני, ${line.lender.name}`, ok: ratio <= line.lender.ltv + 0.0005, value: pct(ratio), rule: `מדיניות ${line.lender.name}: עד ${pct(line.lender.ltv)}, על הנכס אחרי שני החלקים` };
+  const both: Check = { label: `שיעור מימון, שעבוד ראשון ושני, ${line.lender.name}`, ok: total <= line.lender.ltv * ctx.propertyValue + 1, value: pct(ratio), rule: `מדיניות ${line.lender.name}: עד ${pct(line.lender.ltv)}, על הנכס אחרי שני החלקים` };
   const checks = [...checked.checks.filter((c) => c.label !== both.label), both];
   if (!both.ok && checked.status === "ok") return { ...checked, checks, status: "unavailable", note: `נכשלה בדיקה: שיעור מימון, ${line.lender.name}` };
   return { ...checked, checks };
