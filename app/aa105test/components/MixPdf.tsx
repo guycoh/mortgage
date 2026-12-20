@@ -22,7 +22,7 @@ import type { ImportedLoan } from "@/app/aa102test/lib/credit";
 import type { Econ } from "@/app/aa102test/lib/price";
 import { buildMixDoc, mixPdfName, namesMeet, type MixDoc } from "../pdf/doc";
 import type { MixPdfInput } from "../pdf/draw";
-import { sendToLead, useDeskLink, type SendResult } from "../lib/deskLink";
+import { sendToLead, useDeskLead, type SendResult } from "../lib/deskLink";
 import "../mixpdf.css";
 
 const PREFS = "aa105.pdf";
@@ -34,6 +34,13 @@ function docTitle(name: string): string {
   // a copy of today's mortgage ("שכפול משכנתא נוכחית + עמלות") is the start of a
   // proposal, and its working name is not one a client should read
   return !t || /^(שכפול )?משכנתא נוכחית/.test(t) ? "תמהיל מוצע" : t;
+}
+
+/** What names a document in the lead's folder: everything printed on it. The same
+ *  document sent twice, even after a refresh, is one file there. */
+async function docId(printed: unknown): Promise<string> {
+  const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(printed))));
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("").slice(0, 40);
 }
 
 type SendState = { k: "idle" } | { k: "busy"; p: number } | { k: "done"; url: string | null };
@@ -59,9 +66,11 @@ export default function MixPdf({
   papers: string[];
   notify: (kind: "ok" | "err", text: string) => void;
 }) {
-  const link = useDeskLink();
-  const lead = link.phase === "none" ? "" : link.lead.name;
+  const opened = useDeskLead();
+  const lead = opened ? opened.name || "הליד" : "";
   const [open, setOpen] = useState(false);
+  const shown = useRef(open);
+  shown.current = open;
   /** What the advisor typed over the defaults; titles are kept per mix. */
   const [typedName, setTypedName] = useState<string | null>(null);
   const [titles, setTitles] = useState<Record<string, string>>({});
@@ -108,38 +117,40 @@ export default function MixPdf({
   // a sent mark describes the document that was sent, so any change retires it
   // and one still on its way is no longer about what is on screen
   const revision = useRef(0);
-  const sending = useRef<{ revision: number; id: string } | null>(null);
+  /** The document a missing folder was asked about. */
+  const askedFor = useRef(0);
+  const paper = papers.filter(Boolean).join(", ");
   useEffect(() => {
     revision.current += 1;
     setSend((s) => (s.k === "done" ? { k: "idle" } : s));
-  }, [doc, name, title, prefs.rates, prefs.signers]);
-  const paper = papers.filter(Boolean).join(", ");
+  }, [doc, name, title, paper, prefs.rates, prefs.signers]);
 
   const save = async (makeFolder: boolean) => {
-    if (!doc || send.k === "busy") return;
+    if (!doc || send.k !== "idle") return;
     window.clearTimeout(calm.current);
     setTrouble("");
     setSend({ k: "busy", p: 0 });
     const was = revision.current;
-    // the same document sent again keeps its id until it has landed
-    if (sending.current?.revision !== was) sending.current = { revision: was, id: crypto.randomUUID() };
-    const { id } = sending.current;
     let r: SendResult;
     try {
-      const f = await make(doc);
-      if (f.missing.length) {
+      const file = async () => {
+        const f = await make(doc);
+        if (f.missing.length) throw new Error("MISSING");
+        return f;
+      };
+      const id = await docId([doc, name, title, prefs, new Date().toDateString()]);
+      r = await sendToLead(file, { id, makeFolder, onProgress: (p) => setSend({ k: "busy", p }) });
+    } catch (e) {
+      if ((e as Error)?.message === "MISSING") {
         // nothing goes to a client with holes in their name: the page shows where
         setSend({ k: "idle" });
         setTrouble("יש בשם או בכותרת תווים שאי אפשר להדפיס. תקנו אותם ושלחו שוב.");
         return setOpen(true);
       }
-      r = await sendToLead({ name: f.name, bytes: f.bytes }, { id, makeFolder, onProgress: (p) => setSend({ k: "busy", p }) });
-    } catch (e) {
       console.error(e);
       r = { ok: false, code: "BUILD", words: "יצירת ה-PDF נכשלה. נסו שוב." };
     }
     if (r.ok) {
-      if (sending.current?.id === id) sending.current = null;
       notify("ok", `ה-PDF${title.trim() ? ` ״${title.trim()}״` : ""} נשמר בתיקייה של ${lead}`);
       if (revision.current !== was) return setSend({ k: "idle" });
       setSend({ k: "done", url: r.url });
@@ -147,34 +158,29 @@ export default function MixPdf({
       return;
     }
     setSend({ k: "idle" });
-    if (r.code === "NO_FOLDER" && !makeFolder) setAsk("folder");
-    else if (open) setTrouble(r.words);
+    if (r.code === "NO_FOLDER" && !makeFolder) {
+      askedFor.current = was;
+      setAsk("folder");
+    } else if (shown.current) setTrouble(r.words);
     else notify("err", r.words);
   };
   /** The figures of one client must not land in another's folder unnoticed. */
   const onSend = () => (paper && !namesMeet(paper, lead) ? setAsk("names") : void save(false));
 
-  const lost = link.phase === "lost";
   const sendKey = (where: "row" | "page") =>
-    link.phase === "none" ? null : (
+    !lead ? null : (
       <Btn
         className={`lgr-btn mxp-send${where === "page" ? " mxp-wide" : ""}`}
         data-tone="blue"
         data-role="read"
         data-state={send.k}
-        disabled={!usable || send.k === "busy" || lost}
+        disabled={!usable || send.k === "busy"}
         aria-busy={send.k === "busy"}
         onClick={onSend}
-        title={
-          lost
-            ? "דשבורד המכירות נסגר. כדי לשלוח, פתחו את הסימולטור שוב מהליד"
-            : send.k === "done"
-              ? `נשמר בתיקייה של ${lead}`
-              : `שמירת התמהיל כ-PDF בתיקיית המסמכים של ${lead}`
-        }
+        title={send.k === "done" ? `נשמר בתיקייה של ${lead}` : `שמירת התמהיל כ-PDF בתיקיית המסמכים של ${lead}`}
       >
         {send.k === "busy" ? <CircleNotch size={14} weight="bold" className="mxp-spin" /> : send.k === "done" ? <Check size={14} weight="bold" /> : <FolderSimple size={14} weight="fill" />}
-        <span className="mxp-send-label">{send.k === "done" ? "נשמר בתיקייה" : send.k === "busy" ? "שולח…" : `שליחה לתיקייה של ${lead}`}</span>
+        <span className="mxp-send-label">{send.k === "done" ? "נשמר בתיקייה" : send.k === "busy" ? "שולח…" : where === "page" ? `שליחה לתיקייה של ${lead}` : "שליחה לתיקיית הליד"}</span>
         {send.k === "busy" && <i className="mxp-send-bar" style={{ scale: `${Math.max(0.04, send.p)} 1` }} aria-hidden />}
       </Btn>
     );
@@ -207,7 +213,7 @@ export default function MixPdf({
           make={make}
           sendKey={sendKey("page")}
           sentUrl={send.k === "done" ? send.url : null}
-          trouble={lost ? "דשבורד המכירות נסגר. כדי לשלוח, פתחו את הסימולטור שוב מהליד." : trouble}
+          trouble={trouble}
           said={send.k === "done" ? `נשמר בתיקייה של ${lead}` : ""}
           hold={!!ask}
           onClose={() => {
@@ -241,7 +247,9 @@ export default function MixPdf({
           confirm="פתיחת תיקייה ושמירה"
           onConfirm={() => {
             setAsk(null);
-            void save(true);
+            // something else came on screen meanwhile: that is a sending of its own
+            if (revision.current === askedFor.current) void save(true);
+            else onSend();
           }}
           onClose={() => setAsk(null)}
         />

@@ -55,6 +55,7 @@ import { joinLetters } from "@/lib/bank-parser";
 import { useRouter } from "next/navigation";
 import LeadPicker, { type Lead } from "./components/LeadPicker";
 import { LEAD_SAVING_ENABLED } from "@/app/simulator/lib/leadSaving";
+import { useDeskSession } from "@/app/aa105test/lib/deskSession";
 import Ledger from "./components/Ledger";
 import ToolSwitch from "./components/ToolSwitch";
 import { TOOLS, parseTool, type Tool } from "./lib/tools";
@@ -145,6 +146,8 @@ const MortgageDeepDive = dynamic(() => import("@/app/aa105test/components/Mortga
 const CostMap = dynamic(() => import("@/app/aa105test/components/CostMap"), { ssr: false });
 // ייצוא ל-PDF and, on a board a sales desk opened, שליחה לתיקיית הלקוח (`mixPdf`, /aa105dev).
 const MixPdf = dynamic(() => import("@/app/aa105test/components/MixPdf"), { ssr: false });
+// הליד שהלוח נפתח ממנו — its name, phone and link to the desk, on the title row (same switch).
+const LeadPlate = dynamic(() => import("@/app/aa105test/components/LeadPlate"), { ssr: false });
 // תמהיל אופטימלי — the goal-driven mix builder, code-split and offered only where
 // the route asks for it (`autoMix`), so the other boards never load the solver.
 const AutoMix = dynamic(() => import("@/app/aa105test/components/AutoMix"), { ssr: false });
@@ -835,16 +838,41 @@ export default function Simulator({
     else if (reading === "credit" && !creditReports.length && statement) setReading("bank");
   }, [reading, statement, creditReports.length]);
 
+  /* A board opened from a lead at the sales desk is remembered for that lead, in
+     this browser (aa105test/lib/deskSession): a refresh, or opening it from the
+     lead again, brings back the mixes, the documents and the assumptions. */
+  const session = useMemo(
+    () =>
+      !mixPdf || !mixes || (!dirty && !reports.length)
+        ? null
+        : { mixes, activeMixId, reports, baseline, saved, annualInflation, econMode, annualDiscount: discountTouched.current ? annualDiscount : null },
+    [mixPdf, mixes, dirty, activeMixId, reports, baseline, saved, annualInflation, econMode, annualDiscount]
+  );
+  const kept = useDeskSession(mixPdf, session, (s) => {
+    setMixes(s.mixes);
+    setActiveMixId(s.activeMixId);
+    setReports(s.reports);
+    setBaseline(s.baseline);
+    setSaved(s.saved);
+    setAnnualInflation(s.annualInflation);
+    setEconMode(s.econMode);
+    if (s.annualDiscount != null) {
+      discountTouched.current = true;
+      setAnnualDiscount(s.annualDiscount);
+    }
+  });
+
   // leave guard — the workbook only lives here, so losing it should cost a click
+  // (a board kept for its lead is not lost)
   useEffect(() => {
-    if (!dirty) return;
+    if (!dirty || kept) return;
     const warn = (e: BeforeUnloadEvent) => {
       e.preventDefault();
       e.returnValue = "";
     };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
+  }, [dirty, kept]);
 
   /* -------------------------------------------------------------- totals */
   const totals = useMemo(() => {
@@ -1518,6 +1546,7 @@ export default function Simulator({
               </motion.div>
             )}
           </AnimatePresence>
+          {mixPdf && <LeadPlate />}
         </div>
 
         {/* THE STAGE. A floor under the view change: while mode="wait" holds
