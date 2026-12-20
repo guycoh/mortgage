@@ -1,0 +1,146 @@
+/* ייצוא ל-PDF — prefix .mxp-*. The two keys on the title row, and the page they
+   open: the document on the desk, its few choices beside it. Keys, fields and
+   the segmented switch are the board's own (.lgr-*, v105). */
+
+.mxp-keys { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.lgr-root[data-v="v105"] .mxp-keys .lgr-btn { height: 38px; font-size: 13.5px; }
+
+.mxp-send { position: relative; overflow: hidden; }
+.mxp-send-label { overflow: hidden; max-width: 250px; text-overflow: ellipsis; }
+.lgr-root[data-v="v105"] .mxp-send[data-state="done"] { --a: #1d7a46; }
+/* sending is not a disabled key: it keeps its ink and fills along its lip */
+.lgr-root[data-v="v105"] .mxp-send[data-state="busy"]:disabled { opacity: 1; cursor: progress; }
+/* only the ring turns, not the tile it stands on */
+.lgr-root[data-v="v105"] .mxp-send[data-state="busy"] > svg { background: none; box-shadow: none; }
+.mxp-send-bar {
+  position: absolute;
+  inset: auto 0 0;
+  height: 2.5px;
+  background: var(--a);
+  transform-origin: right;
+  transition: scale 240ms cubic-bezier(0.2, 0, 0, 1);
+}
+.mxp-spin { animation: mxp-turn 0.8s linear infinite; }
+@keyframes mxp-turn { to { rotate: 360deg; } }
+
+/* ---------------------------------------------------------------- the page */
+.lgr-root.mxp {
+  position: fixed;
+  inset: 0;
+  z-index: 110;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: #e9eaee;
+  caret-color: var(--primary);
+}
+.mxp ::selection { background: var(--primary-tint-2); }
+.mxp-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  height: 60px;
+  padding-inline: 22px 16px;
+  background: var(--card);
+  border-bottom: 1px solid var(--line-2);
+}
+.mxp-title { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: -0.02em; color: var(--ink); }
+
+.mxp-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 348px minmax(0, 1fr); }
+.mxp-side {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--card);
+  border-inline-end: 1px solid var(--line-2);
+}
+.mxp-fields { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 18px; padding: 24px 22px; }
+.mxp .lgr-sendo-input { font-size: 13.5px; color: var(--ink); gap: 7px; }
+.mxp .lgr-sendo-input input { height: 42px; font-size: 15px; }
+.mxp .lgr-sendo-input input::placeholder { color: var(--lgr-4); font-weight: 500; }
+
+.mxp-switch,
+.mxp-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; font-size: 13.5px; font-weight: 600; color: var(--ink); }
+.lgr-root[data-v="v105"] .mxp-seg { height: auto; padding: 3px; border-radius: 10px; }
+.lgr-root[data-v="v105"] .mxp-seg > button { height: 30px; min-width: 54px; padding: 0 12px; font-size: 13px; color: var(--lgr-2); }
+.lgr-root[data-v="v105"] .mxp-seg > button[aria-pressed="true"] { color: var(--primary-deep); }
+.lgr-root[data-v="v105"] .mxp-seg > button:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--focus-ring-strong); }
+.mxp-switch { width: 100%; padding: 0; border: 0; background: none; font-family: inherit; text-align: start; cursor: pointer; }
+.mxp-switch i {
+  flex: none;
+  position: relative;
+  width: 40px;
+  height: 24px;
+  border-radius: 999px;
+  background: #c3c6cf;
+  transition: background-color 160ms var(--ease);
+}
+.mxp-switch i::after {
+  content: "";
+  position: absolute;
+  inset-block-start: 3px;
+  inset-inline-start: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(20, 22, 32, 0.3);
+  transition: translate 180ms var(--ease);
+}
+.mxp-switch[aria-checked="true"] i { background: var(--primary); }
+.mxp-switch[aria-checked="true"] i::after { translate: -16px 0; }
+.mxp-switch:focus-visible { outline: none; }
+.mxp-switch:focus-visible i { box-shadow: 0 0 0 3px var(--focus-ring-strong); }
+
+.mxp-note { display: flex; align-items: flex-start; gap: 8px; margin: 0; font-size: 13.5px; font-weight: 600; line-height: 1.45; color: #8a5200; }
+.mxp-note[data-bad] { color: #a3291f; }
+.mxp-note svg { flex: none; margin-top: 2px; }
+
+.mxp-acts { flex: none; display: grid; gap: 10px; padding: 18px 22px 22px; border-top: 1px solid var(--line); }
+.lgr-root[data-v="v105"] .mxp-acts .mxp-wide { width: 100%; height: 44px; font-size: 14.5px; }
+.mxp-link {
+  display: inline-flex;
+  align-items: center;
+  justify-self: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  font: 600 13.5px var(--ui);
+  color: var(--primary-deep);
+  text-decoration: none;
+  cursor: pointer;
+}
+.mxp-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.mxp-link:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+
+.mxp-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.mxp-desk { min-height: 0; overflow-y: auto; padding: 30px 32px 48px; outline: none; scrollbar-width: thin; scrollbar-color: #b9bcc6 transparent; }
+.mxp-desk:focus-visible { box-shadow: inset 0 0 0 2px var(--primary); }
+/* the one movement here: the sheet is laid on the desk */
+.mxp-sheets { position: relative; max-width: 800px; margin-inline: auto; animation: mxp-lay 460ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+@keyframes mxp-lay { from { opacity: 0; translate: 0 16px; } }
+.mxp-sheets-in { display: grid; gap: 22px; }
+.mxp-sheet {
+  display: block;
+  width: 100%;
+  background: #fff;
+  border-radius: 3px;
+  box-shadow: 0 0 0 0.5px rgba(21, 23, 28, 0.1), 0 1px 2px rgba(21, 23, 28, 0.08), 0 18px 40px -24px rgba(21, 23, 28, 0.4);
+}
+.mxp-blank { aspect-ratio: 595.28 / 841.89; }
+.mxp-fail { display: grid; justify-items: center; gap: 8px; margin: 18vh auto 0; font-size: 16px; font-weight: 600; color: var(--ink); }
+
+@media (max-width: 900px) {
+  .mxp-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .mxp-side { border-inline-end: 0; border-bottom: 1px solid var(--line-2); max-height: 56vh; }
+  .mxp-desk { padding: 18px 14px 32px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mxp-spin { animation-duration: 2.4s; }
+  .mxp-sheets { animation: none; }
+  .mxp-switch i::after, .mxp-send-bar { transition: none; }
+}

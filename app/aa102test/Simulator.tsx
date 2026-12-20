@@ -143,6 +143,8 @@ const CreditDeepDive = dynamic(() => import("@/app/aa105test/components/CreditMo
 const MortgageDeepDive = dynamic(() => import("@/app/aa105test/components/MortgageModal"), { ssr: false });
 // מפת עלויות — every mortgage and loan on the credit report and what it will still cost.
 const CostMap = dynamic(() => import("@/app/aa105test/components/CostMap"), { ssr: false });
+// ייצוא ל-PDF and, on a board a sales desk opened, שליחה לתיקיית הלקוח (`mixPdf`, /aa105dev).
+const MixPdf = dynamic(() => import("@/app/aa105test/components/MixPdf"), { ssr: false });
 // תמהיל אופטימלי — the goal-driven mix builder, code-split and offered only where
 // the route asks for it (`autoMix`), so the other boards never load the solver.
 const AutoMix = dynamic(() => import("@/app/aa105test/components/AutoMix"), { ssr: false });
@@ -330,6 +332,7 @@ export default function Simulator({
   variant,
   base = "/aa102test",
   autoMix = false,
+  mixPdf = false,
 }: {
   lead: Lead | null;
   /**
@@ -370,6 +373,8 @@ export default function Simulator({
    *  (app/aa111test/components/AutoMix); "v107" = the frozen copy /aa107test
    *  keeps for comparison (app/aa107test/components/AutoMix). */
   autoMix?: boolean | "v107" | "bounds";
+  /** Offer ייצוא ל-PDF on the title row (/aa105dev for now; owner, 2026-12-20). */
+  mixPdf?: boolean;
 }) {
   const v105 = variant === "v105";
   /** No picker, chip or save: lead saving is switched off app-wide
@@ -743,6 +748,13 @@ export default function Simulator({
     [master]
   );
   const dirty = mixes !== null && snapshot(mixes) !== saved;
+
+  /* Who the board is about, for the PDF: the household as the master is named
+     after its documents ("משכנתא נוכחית · ישראל + ישראלה"), else the first document,
+     else the lead. And the names on the documents themselves. */
+  const masterName = master?.mix_name ?? "";
+  const clientOnBoard = (masterName.includes("·") ? masterName.split("·").slice(1).join("·").trim() : "") || reports[0]?.clientName || lead?.name || "";
+  const paperNames = useMemo(() => reports.map((r) => r.clientName), [reports]);
 
   const rebaseline = (ms: Mix[]) => {
     const map: Record<string, ImportedLoan> = {};
@@ -1481,6 +1493,28 @@ export default function Simulator({
                 transition={{ duration: 0.16, ease: [0.2, 0, 0, 1] }}
               >
                 <SaveButton dirty={dirty} saving={saving} justSaved={justSaved} canSave={!!lead} onSave={save} />
+              </motion.div>
+            )}
+            {tool === "mix" && mixPdf && activeMix && (
+              <motion.div
+                key="mix-pdf"
+                className="lgr-masthead-tools"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0, transition: { duration: 0.1 } }}
+                transition={{ duration: 0.16, ease: [0.2, 0, 0, 1] }}
+              >
+                <MixPdf
+                  mix={{ id: activeMix.id, name: activeMix.mix_name, isBase: isPrimaryMix }}
+                  loans={owed}
+                  // the assumptions of the comparison and the charts: the life-long
+                  // figures of a document are the ones those views quote
+                  assume={econ}
+                  ready={econMode === "flat" || !!forecastState}
+                  client={clientOnBoard}
+                  papers={paperNames}
+                  notify={(kind, text) => flash4s({ kind, text })}
+                />
               </motion.div>
             )}
           </AnimatePresence>
