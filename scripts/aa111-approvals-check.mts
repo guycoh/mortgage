@@ -30,6 +30,7 @@ const report = (reportDate: string) => {
 const build = (master: ImportedLoan[], profile: Partial<typeof DEFAULT_PROFILE>, analysis?: unknown) =>
   buildAutoMix({ master, market, forecast, forecastOn: true, inflation: 2, discountRate: 4.5, ...(analysis ? { analysis } : {}), profile: { ...DEFAULT_PROFILE, ...profile } } as AutoMixInput);
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+const paidToday = (r: ReturnType<typeof build>) => r.proposals.find((p) => p.stress[0])?.stress[0].todayTotalPaid ?? r.today.totalPaid;
 
 /* A. prices: the middle approval for a clean client, dearer for a marked one, never a track it does not lend */
 for (const p of NONBANK_LENDERS.tracks) {
@@ -310,6 +311,67 @@ for (const [at, master, profile, flag] of [
   const pf2 = { age: 41, income: 33_000, propertyValue: 2_400_000 };
   const first = strip(build(two, pf2));
   ok(strip(build(two, pf2)) === first && strip(build(two, pf2)) === first, "K the same question twice gives two sheets");
+}
+
+/* L. nothing gets worse by changing lender, by a longer menu, or by the refinance's own costs (2026-12-20, against the live engine) */
+{
+  const paid = (p: { stress: { totalPaid: number }[] }) => p.stress[0].totalPaid;
+  const worst = (p: { stress: { totalPaid: number }[] }) => Math.max(...p.stress.map((x) => x.totalPaid));
+  // A mortgage at a non-bank lender: each line against the bank's own answer, asked alone.
+  let moved = 0;
+  for (const [amount, rate, path_id, months, age, value] of [
+    [1_100_000, 6.4, 1, 250, 38, 2_600_000],
+    [820_000, 7.2, 2, 200, 45, 1_500_000],
+    [1_500_000, 6.1, 3, 300, 41, 2_900_000],
+    [640_000, 8.1, 1, 180, 52, 1_400_000],
+    [2_050_000, 6.9, 1, 320, 34, 3_600_000],
+    [950_000, 5.4, 3, 264, 58, 2_100_000],
+  ] as const) {
+    const home = [row({ source_bank: NONBANK, amount, rate, path_id, months })];
+    const pf = { age, income: 48_000, propertyValue: value };
+    const auto = build(home, pf);
+    const bank = build(home, { ...pf, tier: "bank" });
+    ok(auto.ok && bank.ok, `L ${amount}: no sheet (${auto.ok ? "bank" : "auto"}): ${(auto as { reason?: string }).reason ?? (bank as { reason?: string }).reason}`);
+    const step = Math.max(10_000, 0.02 * (paidToday(auto) - amount)) + 2;
+    for (const goal of ["savings", "balanced", "years", "stable"] as const) {
+      const x = auto.proposals.find((p) => p.goal === goal);
+      const b = bank.proposals.find((p) => p.goal === goal);
+      if (b?.status !== "ok") continue;
+      ok(x?.status === "ok", `L ${amount} ${goal}: the bank's line went`);
+      if (x?.status !== "ok") continue;
+      if (x.lender) moved++;
+      ok(paid(x) <= paid(b) + step && worst(x) <= worst(b) + step, `L ${amount} ${goal}: ₪${Math.round(paid(x) - paid(b))} more in all than the bank's line (worst case ₪${Math.round(worst(x) - worst(b))})`);
+      if (goal === "balanced") ok(paid(x) <= paid(b) + 2 && x.metrics.monthly <= b.metrics.monthly + 1, `L ${amount} balanced: dearer than the bank's on payment or total`);
+    }
+  }
+  ok(moved > 0, "L no line moved to another lender: the check sees nothing");
+  // Three more years on the menu never end קיצור שנים a year later: at 56 to 60, against a client three years older.
+  for (const [amount, rate, path_id, months, age] of [
+    [900_000, 5.6, 1, 330, 56],
+    [1_300_000, 5.9, 1, 344, 56],
+    [1_300_000, 4.9, 2, 300, 58],
+    [700_000, 6.3, 1, 270, 60],
+  ] as const) {
+    const home = [row({ amount, rate, path_id, months, purpose: "housing" }), row({ amount: amount / 4, rate: 3.2, path_id: 3, months: months - 60, purpose: "housing" })];
+    const at = (a: number) => build(home, { age: a, income: 30_000, propertyValue: 2 * amount }).proposals.find((p) => p.goal === "years");
+    const [own, older] = [at(age), at(age + 3)];
+    if (older?.status === "ok") ok(own?.status === "ok" && own.metrics.months <= older.metrics.months + 12, `L at ${age} the debt ends after ${own?.metrics.months} months, at ${age + 3} after ${older.metrics.months}`);
+  }
+  // Both loans at the edge of the home: the pair stands, inside the second lender's share with the refinance's costs in.
+  let pairs = 0;
+  for (const share of [0.66, 0.68, 0.7]) {
+    const value = Math.round(1_000_000 / share);
+    const both = build(
+      [row({ amount: 700_000, rate: 7.4, months: 215, purpose: "housing" }), row({ amount: 300_000, rate: 6.9, path_id: 1, months: 200, purpose: "housing" }), row({ group: "loan", amount: 62_000, rate: 12.5, months: 60, source_monthly: 1_395 } as never), row({ group: "loan", amount: 48_000, rate: 11.8, months: 48, source_monthly: 1_259 } as never), row({ group: "loan", amount: 21_000, rate: 13.2, months: 30, source_monthly: 826 } as never)],
+      { age: 46, income: 34_000, propertyValue: value }
+    );
+    for (const p of both.proposals.filter((x) => x.status === "ok" && x.section === "together" && x.structure === "secondLien")) {
+      pairs++;
+      const on = sum(p.rows.filter((l) => !l.is_guarantor && (l.group === "mortgage" || l.source_type === AUTOMIX_SOURCE)).map((l) => Number(l.amount)));
+      ok(on <= (p.lender?.ltv ?? 0.8) * value + 1, `L ${share} ${p.goal}: ${(on / value).toFixed(4)} of the home at a lender that stops at ${p.lender?.ltv ?? 0.8}`);
+    }
+  }
+  ok(pairs > 0, "L no two-lender line at the edge of the home");
 }
 
 for (const f of failures) console.log(`  x ${f}`);

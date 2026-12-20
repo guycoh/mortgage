@@ -214,6 +214,8 @@ export type AutoMixInput = {
   pairWith?: Proposal[];
   /** Internal (index.ts fundedOf): another lender's new loan on the property, for the CPI-linked share both deals stand in (Spec.beside). */
   beside?: { balance: number; linked: number };
+  /** Internal (index.ts separate): ₪ of the home's value the first lien will also take, its refinance's own costs, when a second lien is sized beside it. */
+  homeHold?: number;
   /**
    * The board's analysis of the credit report(s) behind the master
    * (analyseReports, the same object the analysis modal reads). Optional — a

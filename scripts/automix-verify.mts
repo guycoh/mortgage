@@ -743,7 +743,7 @@ export function verifier(market: MarketSnapshot, forecast: Forecast | null, { lo
         if (p.moves.some((m) => m.action !== "keep" && years.moves.some((x) => x.id === m.id && x.heldCheap !== undefined))) continue;
         const pn = MATERIAL.neutral(p.stress[0]?.todayTotalPaid ?? 0);
         if ((p.stress[0] ? p.stress[0].totalPaid - p.stress[0].todayTotalPaid : 0) > pn || (due ? p.metrics.totalPaid - due.reference.totalPaid : p.delta.totalPaid) > pn) continue;
-        check(years.metrics.months <= p.metrics.months + slack(years, p, "months"), `${name}: years ends at ${years.metrics.months} after ${g} ${p.metrics.months}`);
+        check(years.metrics.months <= p.metrics.months + slack(years, p, "months") || (!!p.lender && years.caveats.some((c) => c.includes(p.label) && c.includes("מוקדם יותר"))), `${name}: years ends at ${years.metrics.months} after ${g} ${p.metrics.months}`);
       }
     const sav = by("savings");
     if (sav) {
