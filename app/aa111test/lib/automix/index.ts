@@ -7956,6 +7956,16 @@ function buildIn(input0: AutoMixInput): AutoMixResult {
     honestTogether(ctx, proposals);
     foldAgain(proposals, new Set<GoalId>(["payment"]));
   }
+  if (!input.goals && input.scope !== "all") bothOrOne(proposals);
+  // The saving line's own figure on the board is the lowest of the מחזור lines, or the line that shows a lower one is
+  // named on it: a line that came from another lender after the sheet's ordering was set (enforceDisplayOrder) is not yet.
+  if (fallback.length) {
+    const k = proposals.findIndex((p) => p.goal === "savings" && p.status === "ok");
+    const sav = proposals[k];
+    const under = sav ? proposals.find((p) => p.status === "ok" && !p.sameAs && ["years", "balanced", "stable"].includes(p.goal) && p.lender?.key !== sav.lender?.key && p.metrics.monthly <= ctx.budget + 0.5 && p.metrics.totalCost < sav.metrics.totalCost - 1) : undefined;
+    if (sav && under && !sav.caveats.some((x) => x.includes(under.label)))
+      proposals[k] = { ...sav, caveats: [...sav.caveats, `בלוח התמהיל, ${under.label}${under.lender ? ` אצל ${under.lender.name}` : ""} מראה עלות נמוכה ב-${nis(sav.metrics.totalCost - under.metrics.totalCost)} מהתמהיל הזה.`] };
+  }
   // (What is said on the lines from here on is said on this build's own copies: a line can be a nested build's, and that
   // build is remembered and answers again. AUTOMIX_FREEZE, made-up household 101/19: the pace note was written into it.)
   proposals.forEach((p, i) => (proposals[i] = { ...p, reasons: p.reasons.slice(), caveats: p.caveats.slice(), checks: p.checks.slice() }));
@@ -9611,6 +9621,23 @@ function foldAgain(proposals: Proposal[], changed: Set<GoalId>): void {
         else b.sameAs = a.goal;
       }
     }
+}
+/**
+ * מחזור ואיחוד stands beside the single products, so it gives what one of them alone does not: a lower payment or a lower
+ * total. Where a single line pays no more a month and no more in all, moving both products is a worse answer to the same
+ * question, and the line goes (two recorded reports at 68, 2026-12-20: ₪7,621 and ₪964,000 beside an איחוד of ₪7,233
+ * and ₪930,000; three of two hundred made-up households). The lowest-payment line is honestTogether's.
+ */
+function bothOrOne(proposals: Proposal[]): void {
+  const total = (p: Proposal) => p.stress[0]?.totalPaid ?? p.metrics.totalPaid;
+  const single = proposals.filter((p) => p.status === "ok" && p.section !== "together" && p.section !== "cash");
+  for (let i = proposals.length - 1; i >= 0; i--) {
+    const p = proposals[i];
+    if (p.section !== "together" || p.status !== "ok" || p.goal === "togetherPayment") continue;
+    if (!single.some((x) => x.metrics.monthly <= p.metrics.monthly + 0.5 && total(x) <= total(p))) continue;
+    proposals.splice(i, 1);
+    for (const x of proposals) if (x.sameAs === p.goal) x.sameAs = undefined;
+  }
 }
 function honestTogether(ctx: Ctx, proposals: Proposal[]): void {
   const i = proposals.findIndex((p) => p.goal === "togetherPayment" && p.status === "ok");
