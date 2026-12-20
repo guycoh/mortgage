@@ -9495,10 +9495,12 @@ function nonbankFallback(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): 
   const total = (p: Proposal) => p.stress[0]?.totalPaid ?? p.metrics.totalPaid;
   const step = MATERIAL.cost(todayCostOf(ctx));
   const beats: Partial<Record<GoalId, (x: Proposal, own: Proposal) => boolean>> = {
-    years: (x, own) => x.metrics.months <= own.metrics.months - MATERIAL.months && total(x) <= total(own),
+    // (At no more than the reference in all, as the goal is solved: the bank's own total is not its bar.)
+    years: (x, own) => x.metrics.months <= own.metrics.months - MATERIAL.months && total(x) <= ctx.ref.paid,
     savings: (x, own) => total(x) <= total(own) - step && x.metrics.monthly <= ctx.budget + 0.5,
   };
-  for (const goal of ["years", "savings"] as const) {
+  // (The saving first: the line it finds can end sooner than the years line, and is held against it.)
+  for (const goal of ["savings", "years"] as const) {
     const at = proposals.findIndex((p) => p.goal === goal && (p.status === "ok" || (goal === "savings" && p.status === "no-gain")) && p.structure === "bank");
     const own = proposals[at];
     if (!own || !proposals.some((p) => out.includes(p.goal) && p.status === "ok" && beats[goal]!(p, own))) continue;
