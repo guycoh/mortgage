@@ -780,7 +780,7 @@ export function verifier(market: MarketSnapshot, forecast: Forecast | null, { lo
     // buys something at a price only when a budget below today's payment asks for it.
     {
       const fP = (p: Proposal) => (p.stress[0] ? p.stress[0].totalPaid - p.stress[0].todayTotalPaid : 0);
-      const nt = MATERIAL.neutral(r.proposals[0]?.stress[0]?.todayTotalPaid ?? 0);
+      const nt = MATERIAL.neutral(r.proposals.find((p) => p.stress[0])?.stress[0].todayTotalPaid ?? 0);
       const offered = (g: GoalId) => r.proposals.find((p) => p.goal === g && p.status === "ok" && !p.sameAs && sound(p));
       const first = (["balanced", "savings", "stable", "years", "consolidate", "consolidateSavings", "consolidateNonbank"] as GoalId[]).find((g) => {
         const p = offered(g);

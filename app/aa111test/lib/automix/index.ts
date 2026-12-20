@@ -3268,7 +3268,7 @@ function atBankAge(ctx: Ctx, solve: (x: Ctx) => Solved): Solved | null {
 /**
  * קיצור שנים inside the age every bank takes (`early`) against the longer menu's answer (`own`): the sooner end is taken
  * where it costs no more, in the forecast and in the worst case, or ends a material step sooner within a material step
- * of both, or is the only offer of the two. Otherwise the guarded, cheaper one stands and the sooner end is said on it
+ * on the goal's own measure (LAMBDA.years: 65% forecast, 35% worst case), or is the only offer of the two. Otherwise the guarded, cheaper one stands and the sooner end is said on it
  * (review, 2026-12-20: a client of 66, a year sooner for ₪110,542 more and no guard on the payment).
  */
 function soonestOf(ctx: Ctx, own: Solved, early: Solved | null): Solved {
@@ -3282,7 +3282,8 @@ function soonestOf(ctx: Ctx, own: Solved, early: Solved | null): Solved {
   if (e.end >= o.end || (o.offer && !e.offer)) return own;
   const step = MATERIAL.cost(todayCostOf(ctx));
   const sooner = o.end - e.end >= MATERIAL.months;
-  const taken = (e.offer && !o.offer) || (e.paid <= o.paid + 1 && e.worst <= o.worst + 1) || (sooner && e.paid <= o.paid + step && e.worst <= o.worst + step);
+  const J = (x: { paid: number; worst: number }) => (1 - LAMBDA.years) * x.paid + LAMBDA.years * x.worst;
+  const taken = (e.offer && !o.offer) || (e.paid <= o.paid + 1 && e.worst <= o.worst + 1) || (sooner && J(e) <= J(o) + step);
   if (taken) return { ...early, meta: { ...(early.meta ?? {}), ...(o.offer && o.held && !e.held ? { heldEnd: o.end, heldMonthly: o.monthly } : {}) } };
   if (!sooner) return own;
   return { ...own, meta: { ...(own.meta ?? {}), soonEnd: e.end, soonMonthly: e.monthly, soonPaid: e.paid - o.paid, soonWorst: e.worst - o.worst, soonBare: o.held && !e.held ? 1 : 0 } };
@@ -5726,14 +5727,14 @@ function caveatsOf(ctx: Ctx, goal: GoalId, book: Book, refi: Set<string>, fPaidD
   // relative one by מאוזן and קיצור שנים (the payment goal says it in its reasons).
   const guard = guardOf(ctx, goal, solved, book);
   const sm = solved.meta ?? {};
-  if (goal === "years" && typeof sm.soonEnd === "number") {
+  if (goal === "years" && typeof sm.soonEnd === "number" && sm.soonEnd < book.metrics.months) {
     const [more, worse] = [Number(sm.soonPaid), Number(sm.soonWorst)];
     const price = [
       ...(more > 1 ? [`סך התשלומים גבוה ב-${nis(more)} מאשר כאן`] : []),
       ...(worse > 1 ? [`${more > 1 ? "בתרחיש הגרוע" : "בתרחיש הגרוע סך התשלומים גבוה"} ב-${nis(worse)}${more > 1 ? "" : " מאשר כאן"}`] : []),
       ...(sm.soonBare ? ["בלי הגנה מפני עליית ההחזר בחמש השנים הקרובות"] : []),
     ];
-    out.push(`אפשר לסיים מוקדם יותר, בעוד ${yrs(sm.soonEnd)}, בהחזר של ${nis(Number(sm.soonMonthly))}, אבל ${price.join(", ו")}.`);
+    out.push(`אפשר לסיים מוקדם יותר, בעוד ${yrs(sm.soonEnd)}, בהחזר של ${nis(Number(sm.soonMonthly))}${more < -1 ? ` ובסך תשלומים נמוך ב-${nis(-more)} בתחזית` : ""}, אבל ${price.join(", ו")}.`);
   }
   if (guard?.kind === "none" && goal === "years" && typeof sm.heldEnd === "number")
     out.push(`בתרחיש לחץ ההחזר עלול לעלות בחמש השנים הקרובות עד ${nis(Math.max(...peak5Of(book)))}, מעל התקרה של ${nis(guard.caps[0])}. תמהיל שמוגן מפני עלייה כזאת נגמר בעוד ${yrs(sm.heldEnd)}, בהחזר של ${nis(Number(sm.heldMonthly))}.`);
