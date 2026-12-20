@@ -172,6 +172,9 @@ for (let i = 0; i < N; i++) {
     const cost = tog.stress[0] ? tog.stress[0].totalPaid - tog.stress[0].todayTotalPaid : 0;
     const relief = ref - tog.metrics.monthly;
     ok(cost <= RELIEF_PRICE_MAX * Math.max(0, relief) + MATERIAL.neutral(r.today.totalPaid) + 1, `${at}: a balanced combined line pays ₪${Math.round(cost)} for ₪${Math.round(relief)} of relief`);
+    const paid = (p: (typeof good)[number]) => p.stress[0]?.totalPaid ?? p.metrics.totalPaid;
+    const plain = good.find((p) => ["balanced", "payment", "consolidate", "consolidatePayment", "consolidateSavings"].includes(p.goal) && p.metrics.monthly <= tog.metrics.monthly - 1 && paid(p) < paid(tog) - MATERIAL.cost(r.today.totalCost));
+    ok(!plain, `${at}: the balanced combined line (₪${Math.round(tog.metrics.monthly)}, ₪${Math.round(paid(tog))}) is worse than ${plain?.goal} alone (₪${Math.round(plain?.metrics.monthly ?? 0)}, ₪${Math.round(plain ? paid(plain) : 0)})`);
     // (On everything the property secures, before and after.)
     const share = (ls: ImportedLoan[]) => {
       const on = ls.filter((l) => !l.is_guarantor && (l.group === "mortgage" || l.source_type === AUTOMIX_SOURCE));

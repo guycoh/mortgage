@@ -9620,13 +9620,13 @@ function honestTogether(ctx: Ctx, proposals: Proposal[]): void {
   const lower = proposals.filter((p) => p.status === "ok" && (p.goal === "payment" || p.goal === "consolidatePayment") && p.metrics.monthly < line.metrics.monthly - 0.5);
   if (!lower.some((p) => p.metrics.monthly < line.metrics.monthly - MATERIAL.monthly(ctx.ref.monthly) || total(p) <= total(line))) return;
   // It takes the balanced line's place, when that is missing, only as what that line is: relief at the owner's price or a
-  // saving, inside the engine's own third of CPI-linked money, and no worse than the single product beside it on both
-  // counts. The mix this pass went as low as it could for is seldom one; the priced line it replaced may be. (Independent
+  // saving, inside the engine's own third of CPI-linked money, and no worse on both counts than a single product beside it. The mix this pass went as low as it could for is seldom one; the priced line it replaced may be. (Independent
   // review 3, 2026-12-20: a wholly linked mix at ₪773 of total for each ₪1 of relief stood as "מאוזן".)
+  const single = proposals.filter((p) => p.status === "ok" && p.section !== "together" && p.section !== "cash");
   const balanced = (p: Proposal) => {
     const relief = ctx.ref.monthly - p.metrics.monthly;
     const cost = p.stress[0] ? p.stress[0].totalPaid - p.stress[0].todayTotalPaid : 0;
-    return relief > 0.5 && cost <= RELIEF_PRICE_MAX * relief && linkedShareOf(p.rows) <= Math.max(LINKED_MAX, ctx.base.linkedToday) + 0.005 && !lower.some((x) => x.metrics.monthly <= p.metrics.monthly && total(x) <= total(p));
+    return relief > 0.5 && cost <= RELIEF_PRICE_MAX * relief && linkedShareOf(p.rows) <= Math.max(LINKED_MAX, ctx.base.linkedToday) + 0.005 && !single.some((x) => x.metrics.monthly <= p.metrics.monthly + 0.5 && total(x) <= total(p));
   };
   const own = proposals.some((p) => p.goal === "together" && p.status === "ok") ? undefined : [line, PRICED.get(line)].find((p): p is Proposal => !!p && balanced(p));
   if (!own) {
