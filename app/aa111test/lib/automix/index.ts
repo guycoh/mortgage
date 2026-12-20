@@ -405,7 +405,55 @@ const lumpMonth = (l: ImportedLoan) => {
   return sch === 3 || sch === 4 ? Math.round(Number(l.months) || 0) : 0;
 };
 
-function priceRow(l: ImportedLoan, inflation: number, f: Forecast, discountRate?: number): Priced {
+/**
+ * WHAT WAS PRICED BEFORE, REMEMBERED (speed pass, 2026-12-20). One household is built some twenty-five times over (each
+ * lender kind, each structure, the loans alone, all together), and the same row under the same forecast was priced again
+ * each time: 83,242 pricings of 2,758 different rows on the largest file, 3,273 books of 414 different mixes, a third of
+ * the whole run. The key is everything a row states but its ids, so equal keys are equal rows; the forecast, the day
+ * and the typed economics are the store's own. Nothing remembered is ever written to (AUTOMIX_FREEZE=1 freezes it, and
+ * the checks run clean so), and AUTOMIX_NO_MEMO=1 remembers nothing (scripts/aa111-speed-proof.mts: the same answers).
+ */
+const envOn = (k: string) => typeof process !== "undefined" && process.env?.[k] === "1";
+const NO_MEMO = envOn("AUTOMIX_NO_MEMO");
+const FREEZE = envOn("AUTOMIX_FREEZE");
+type Outlook = { series: number[]; pv: number; paid: number };
+type Store = { f: Forecast; day: number; econ: Economy[]; rows: Map<string, Priced>; outlooks: Map<string, Outlook>; books: Map<string, Book>; cols: Map<string, Omit<Column, "key" | "track" | "segment">> };
+let STORE: Store | null = null;
+const STORE_MAX = { rows: 6_000, books: 2_000, cols: 6_000 };
+function storeFor(f: Forecast): Store {
+  const day = startOfToday().getTime();
+  if (!STORE || STORE.f !== f || STORE.day !== day || STORE.econ !== ECON) STORE = { f, day, econ: ECON, rows: new Map(), outlooks: new Map(), books: new Map(), cols: new Map() };
+  return STORE;
+}
+function frozen<T>(x: T): T {
+  if (FREEZE && x && typeof x === "object" && !Object.isFrozen(x)) {
+    Object.freeze(x);
+    for (const v of Object.values(x)) frozen(v);
+  }
+  return x;
+}
+/** Kept in `m` under `key`, made once. The map is emptied when it outgrows `max`: what is asked again is made again. */
+function remembered<T>(m: Map<string, T>, key: string, max: number, make: () => T): T {
+  if (NO_MEMO) return make();
+  const hit = m.get(key);
+  if (hit !== undefined) return hit;
+  const x = frozen(make());
+  if (m.size >= max) m.clear();
+  m.set(key, x);
+  return x;
+}
+/** Everything a row states, its ids apart. */
+function rowKey(l: ImportedLoan): string {
+  const { id: _id, mix_id: _mix, ...rest } = l as ImportedLoan & Record<string, unknown>;
+  void _id;
+  void _mix;
+  return JSON.stringify(rest);
+}
+
+function priceRow(l: ImportedLoan, inflation: number, f: Forecast, discountRate?: number, key = NO_MEMO ? "" : rowKey(l)): Priced {
+  return remembered(storeFor(f).rows, `${inflation}|${discountRate ?? ""}|${key}`, STORE_MAX.rows, () => priceRowAfresh(l, inflation, f, discountRate));
+}
+function priceRowAfresh(l: ImportedLoan, inflation: number, f: Forecast, discountRate?: number): Priced {
   const t = typedRow(l, inflation);
   const pay: number[][] = [];
   const bal: number[][] = [];
@@ -461,6 +509,10 @@ function addInto(acc: number[], xs: number[]) {
 
 function bookOf(rows: ImportedLoan[], input: AutoMixInput, f: Forecast): Book {
   const owed = owedOnly(rows);
+  const keys = NO_MEMO ? [] : owed.map(rowKey);
+  return remembered(storeFor(f).books, `${input.inflation}|${input.discountRate}|${input.forecastOn ? 1 : 0}|${keys.join("\n")}`, STORE_MAX.books, () => bookAfresh(owed, keys, input, f));
+}
+function bookAfresh(owed: ImportedLoan[], keys: string[], input: AutoMixInput, f: Forecast): Book {
   let balance = 0;
   let monthly = 0;
   let totalInterest = 0;
@@ -482,11 +534,11 @@ function bookOf(rows: ImportedLoan[], input: AutoMixInput, f: Forecast): Book {
   let outlookPaid = 0;
   let outlookPv = 0;
   const fEcon: Econ = { inflation: input.inflation, forecast: f };
-  for (const l of owed) {
+  for (const [at, l] of owed.entries()) {
     const amount = Number(l.amount) || 0;
     // Exactly the `totals` memo in Simulator.tsx: every owed row, rounded per row.
     balance += Math.round(amount);
-    const p = priceRow(l, input.inflation, f);
+    const p = priceRow(l, input.inflation, f, undefined, keys[at]);
     monthly += p.typedMonthly;
     totalInterest += p.typedInterest;
     totalPaid += p.typedPaid;
@@ -504,13 +556,19 @@ function bookOf(rows: ImportedLoan[], input: AutoMixInput, f: Forecast): Book {
       const t = TRACK_OF[Number(l.path_id)];
       if (t) byTrack.set(t, (byTrack.get(t) ?? 0) + amount);
       if (input.forecastOn) {
-        const fr = priceLoan(l, fEcon);
-        const first = Math.round(p.typedMonthly);
-        const lumpAt = lumpMonth(l);
-        const series = fr.schedule.map((x, i) => (i === 0 ? first : i + 1 === lumpAt ? 0 : x.payment));
-        addInto(outlookPay, series);
-        outlookPv += pvOf(fr.schedule.map((x, i) => (i === 0 && lumpAt !== 1 ? first : x.payment)), input.discountRate);
-        outlookPaid += fr.totalPaid;
+        const o = remembered(storeFor(f).outlooks, `${input.inflation}|${input.discountRate}|${keys[at]}`, STORE_MAX.rows, () => {
+          const fr = priceLoan(l, fEcon);
+          const first = Math.round(p.typedMonthly);
+          const lumpAt = lumpMonth(l);
+          return {
+            series: fr.schedule.map((x, i) => (i === 0 ? first : i + 1 === lumpAt ? 0 : x.payment)),
+            pv: pvOf(fr.schedule.map((x, i) => (i === 0 && lumpAt !== 1 ? first : x.payment)), input.discountRate),
+            paid: fr.totalPaid,
+          };
+        });
+        addInto(outlookPay, o.series);
+        outlookPv += o.pv;
+        outlookPaid += o.paid;
       }
     }
   }
@@ -807,12 +865,11 @@ function columnsFor(pr: Pricing, input: AutoMixInput, f: Forecast, maxYears: num
         if ((track === "mz" || track === "mlz") && (y * 12) % RESET_MONTHS !== 0) continue;
         const price = pr.rate(track, y, segment);
         const row = trancheRow(track, y, segment, PROBE, price, `probe-${track}-${segment}-${y}-${sched}`, undefined, sched);
-        const p = priceRow(row, input.inflation, f, input.discountRate);
         const b = sched === 1 ? undefined : sched;
-        out.push({
-          key: `${famOf({ track, segment, sched: b })}|${y}`,
-          track,
-          segment,
+        const k = NO_MEMO ? "" : rowKey(row);
+        const per = remembered(storeFor(f).cols, `${input.inflation}|${input.discountRate}|${sched}|${k}`, STORE_MAX.cols, () => {
+        const p = priceRow(row, input.inflation, f, input.discountRate, k);
+        return {
           ...(b ? { sched: b } : {}),
           ...(b ? { endPer: (p.pay[0][p.pay[0].length - 1] ?? 0) / PROBE } : {}),
           years: y,
@@ -829,8 +886,9 @@ function columnsFor(pr: Pricing, input: AutoMixInput, f: Forecast, maxYears: num
           pay60: p.pay.map((e) => e.slice(0, 60).map((x) => x / PROBE)),
           payLife: p.pay.map((e) => e.map((x) => x / PROBE)),
           fRate: irrOf(p.pay[0], PROBE) ?? undefined,
-          price,
+        };
         });
+        out.push({ key: `${famOf({ track, segment, sched: b })}|${y}`, track, segment, ...per, price });
       }
     }
   return out;

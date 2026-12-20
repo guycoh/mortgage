@@ -33,7 +33,7 @@
 // years while the objective improves. scripts/automix-check.mts compares the
 // result with brute force over every term combination on small cases.
 
-import { solve, type Model } from "yalps";
+import { solveModel } from "./simplex";
 import type { TrackKey } from "@/app/aa107test/lib/market";
 import { FIXED_MIN, LINKED_MAX, MAX_AP_TRANCHES, MAX_HOUSING_TRANCHES, MIN_TRANCHE, SHARE_TRACKS, TRACK_SHARE_MAX, TRACK_SHARE_SLACK, trackCap } from "./rules";
 import { boundMax, boundMin, boundTracks, linkedCap, type MixBounds } from "./bounds";
@@ -986,8 +986,8 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
       C.set(`ub:${b}`, { max: 1 });
       add(b, `ub:${b}`, 1);
     }
-  const model: Model = { direction: "minimize", objective: "obj", constraints: C, variables: V, binaries: relaxed ? [] : binList };
-  const sol = solve(model, { tolerance: 1e-7, maxIterations: cap, checkCycles: true });
+  // (simplex.ts: yalps' own steps, faster, and a model met before is answered from memory.)
+  const sol = solveModel({ objective: "obj", constraints: C, variables: V, binaries: relaxed ? [] : binList }, 1e-7, cap);
   const incumbent = sol.status === "timedout" && Number.isFinite(sol.result);
   if (sol.status !== "optimal" && !incumbent)
     return { ok: false, status: sol.status, refinance: [], amounts: {}, objective: NaN, setupHousing: 0, setupAp: 0 };
