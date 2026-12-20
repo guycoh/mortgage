@@ -298,6 +298,12 @@ for (const [at, master, profile, flag] of [
     const product = NONBANK_LENDERS.tracks.find((x) => x.lender === named && x.lien === p.lender?.lien && x.use === "long" && x.purpose === "any");
     if (named) ok(!!product && on <= (product.ltv ?? 80) / (Number(product.ltv) > 1 ? 100 : 1) + 1e-6, `K ${p.goal}: ${named} named for a loan at ${on.toFixed(2)} of the home`);
   }
+  // One line, one cost: a note measured on the loans alone does not stand on a line read on the household.
+  const free = build([row({ amount: 900_000, rate: 5, months: 250, purpose: "housing" }), row({ group: "loan", amount: 260_000, rate: 12, months: 60, source_monthly: 5_784 } as never)], { age: 45, income: 45_000, propertyValue: 2_500_000, freeProperty: 1_500_000, cashOut: 150_000 });
+  for (const p of free.proposals.filter((x) => x.status === "ok" && x.onFreeProperty)) {
+    const own = Math.abs(p.stress[0].totalPaid - p.stress[0].todayTotalPaid);
+    for (const c of p.caveats) for (const m of c.matchAll(/₪([\d,]+) יותר בסך הכול/g)) ok(Math.abs(Number(m[1].replace(/,/g, "")) - own) <= 2, `K ${p.goal} on the free property: "${c.slice(0, 120)}", the line's own is ₪${Math.round(own)}`);
+  }
   // Asked twice in one session, the same sheet: no note written into what is remembered.
   const strip = (x: unknown) => JSON.stringify(x, (k, v) => (k === "ms" ? undefined : v));
   const two = [row({ amount: 900_000, rate: 6.6, months: 220, purpose: "housing" }), row({ group: "loan", amount: 180_000, rate: 11, months: 60, source_monthly: 3_914 } as never)];

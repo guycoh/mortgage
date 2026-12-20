@@ -9240,9 +9240,16 @@ function liftOf(ctx: Ctx, p: Proposal, mortRows: ImportedLoan[], proposals: Prop
     reasons: [],
     // (Nor its totals, as on every composed line: measured on the loans alone, against their own reference where money
     // is asked for. The reasons read the household's: made-up households 212/7, 213/15.)
-    caveats: p.caveats.filter((c) => !/סך התשלומים|₪[\d,]+ בחודש|שמשלמים היום/.test(c)),
+    caveats: p.caveats.filter((c) => !/סך התשלומים|בסך הכול|₪[\d,]+ בחודש|שמשלמים היום/.test(c)),
   };
-  return withHousehold(ctx, { ...lifted, reasons: figureReasons(ctx, lifted, p.reasons[0] ?? "", p.reasons.slice(1).filter((x) => !/ההחזר|משלמים|סך התשלומים|בתרחיש/.test(x))) });
+  // (Its first sentence too, where it states the loans' own payment and price: made-up household 703/13.)
+  const own = p.reasons.filter((x) => !/ההחזר|משלמים|סך התשלומים|בתרחיש/.test(x));
+  const line = withHousehold(ctx, { ...lifted, reasons: figureReasons(ctx, lifted, own[0] ?? "ההלוואות מאוחדות כנגד הנכס הנוסף, והמשכנתא נשארת כמות שהיא.", own.slice(1)) });
+  // Solved on the loans alone, it is an offer only where it is one for the household: within its payment, the saving;
+  // under its payment, the relief (703/24: ₪35,140 a month as a saving line of a household that pays ₪14,709).
+  const R = ctx.ref.monthly;
+  const over = p.goal === "savings" ? m.monthly > Math.max(ctx.budget, R) + 0.5 : m.monthly > R + 0.5;
+  return over && line.status === "ok" ? { ...line, status: "no-gain", note: `ההחזר של משק הבית כולו היה ${nis(m.monthly)}, מעל ${nis(p.goal === "savings" ? Math.max(ctx.budget, R) : R)}.` } : line;
 }
 
 /**
@@ -9466,8 +9473,12 @@ function nonbankFallback(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): 
   const limited = bankLimits(ctx).length > 0 || ctx.homeNonbank;
   // (A goal folded onto another, sameAs, is solved too: its primary may be replaced.)
   const refused = proposals.filter((p) => REFI_GOALS.includes(p.goal) && (p.status === "unavailable" || (limited && p.status === "no-gain")) && p.section === "refi");
-  if (!refused.length) return [];
-  const named = namedOffers(input, refused.map((p) => p.goal));
+  // A client whose mortgage is at a non-bank lender today: each goal the bank does answer is asked there too, and the bank
+  // keeps the line unless the other is materially better on that goal's own measure (made-up household 701/16: ₪3,015,000
+  // at the bank as "the most saved", ₪2,745,000 at הראל, and only the stability line hinted at it).
+  const both = ctx.homeNonbank ? proposals.filter((p) => p.status === "ok" && p.structure === "bank" && p.section === "refi" && (["savings", "balanced", "years", "stable"] as GoalId[]).includes(p.goal)) : [];
+  if (!refused.length && !both.length) return [];
+  const named = namedOffers(input, [...refused, ...both].map((p) => p.goal));
   const out: GoalId[] = [];
   for (const p of refused) {
     const np = named.find((x) => x.goal === p.goal);
@@ -9494,22 +9505,35 @@ function nonbankFallback(input: AutoMixInput, ctx: Ctx, proposals: Proposal[]): 
   // more on the saving line than on the stability one).
   const total = (p: Proposal) => p.stress[0]?.totalPaid ?? p.metrics.totalPaid;
   const step = MATERIAL.cost(todayCostOf(ctx));
+  const big = MATERIAL.monthly(ctx.ref.monthly);
+  const worth = (p: Proposal) => p.metrics.monthly + total(p) / RELIEF_PRICE_MAX;
+  const peak = (p: Proposal) => Math.max(...p.stress.map((x) => x.peakMonthly));
   const beats: Partial<Record<GoalId, (x: Proposal, own: Proposal) => boolean>> = {
     // (At no more than the reference in all, as the goal is solved: the bank's own total is not its bar.)
     years: (x, own) => x.metrics.months <= own.metrics.months - MATERIAL.months && total(x) <= ctx.ref.paid,
     savings: (x, own) => total(x) <= total(own) - step && x.metrics.monthly <= ctx.budget + 0.5,
+    balanced: (x, own) => worth(x) <= worth(own) - big,
+    stable: (x, own) => peak(x) <= peak(own) - big,
   };
   // (The saving first: the line it finds can end sooner than the years line, and is held against it.)
-  for (const goal of ["savings", "years"] as const) {
+  for (const goal of ["savings", "balanced", "years", "stable"] as const) {
     const at = proposals.findIndex((p) => p.goal === goal && (p.status === "ok" || (goal === "savings" && p.status === "no-gain")) && p.structure === "bank");
     const own = proposals[at];
-    if (!own || !proposals.some((p) => out.includes(p.goal) && p.status === "ok" && beats[goal]!(p, own))) continue;
-    const y = namedOffers(input, [goal]).find((p) => p.status === "ok" && !!p.lender);
-    if (!y || !(goal === "years" ? y.metrics.months <= own.metrics.months - MATERIAL.months : beats.savings!(y, own))) continue;
+    if (!own) continue;
+    const asked = both.some((p) => p.goal === goal);
+    if (!asked && ((goal !== "years" && goal !== "savings") || !proposals.some((p) => out.includes(p.goal) && p.status === "ok" && beats[goal]!(p, own)))) continue;
+    const y = (asked ? named : namedOffers(input, [goal])).find((p) => p.goal === goal && p.status === "ok" && !!p.lender);
+    if (!y || !beats[goal]!(y, own)) continue;
     const where = `אצל ${y.lender!.name}, ${y.structure === "secondLien" ? "בשעבוד שני מאחורי המשכנתא" : "בשעבוד ראשון במקום המשכנתא הקיימת"}`;
-    const lead = goal === "years"
-      ? `בבנק החוב נגמר בעוד ${yrs(own.metrics.months)}, בהחזר של ${nis(own.metrics.monthly)} בחודש. ${where} הוא נגמר בעוד ${yrs(y.metrics.months)}.`
-      : `${own.status === "ok" ? `בבנק משלמים בסך הכול ${nis(total(own))}` : "בבנק אין חיסכון שמצדיק מהלך"}. ${where} משלמים ${nis(total(y))}.`;
+    const more = total(y) > total(own) + 1 ? `, וסך התשלומים גבוה ב-${nis(total(y) - total(own))} מאשר בבנק` : "";
+    const lead =
+      goal === "years"
+        ? `בבנק החוב נגמר בעוד ${yrs(own.metrics.months)}, בהחזר של ${nis(own.metrics.monthly)} בחודש. ${where} הוא נגמר בעוד ${yrs(y.metrics.months)}, בהחזר של ${nis(y.metrics.monthly)}${more}.`
+        : goal === "savings"
+          ? `${own.status === "ok" ? `בבנק משלמים בסך הכול ${nis(total(own))}` : "בבנק אין חיסכון שמצדיק מהלך"}. ${where} משלמים ${nis(total(y))}.`
+          : goal === "balanced"
+            ? `בבנק ההחזר ${nis(own.metrics.monthly)} בחודש וסך התשלומים ${nis(total(own))}. ${where} ההחזר ${nis(y.metrics.monthly)} וסך התשלומים ${nis(total(y))}.`
+            : `בבנק ההחזר הגבוה ביותר בתרחיש הגרוע הוא ${nis(peak(own))}. ${where} הוא ${nis(peak(y))}${more}.`;
     proposals[at] = { ...y, section: "refi", sameAs: undefined, reasons: withLead(y.reasons, `${lead} המחיר הערכה, ויש לקבל הצעה מהמלווה.`) };
     out.push(goal);
   }
