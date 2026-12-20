@@ -3,6 +3,9 @@
 //   beside   with the two helpers in processes of their own, as the sheet runs it: what they hand over is taken
 //   fresh    AUTOMIX_NO_MEMO=1, nothing remembered              (--deep)
 //   script   AUTOMIX_NO_WASM=1, the JavaScript twin             (--deep)
+// --wide turns each case through a request for cash, the override, a typed budget, a free property and a fixed lender kind.
+// The modes are of one code: old against new is the report comparison, and the solver against yalps is
+// scripts/aa111-simplex-check.mts. The worker's own timer and error paths are not run here.
 // Run: npx tsx --tsconfig tsconfig.json scripts/aa111-speed-proof.mts <dir with cases/*.json and market.json> [ids…] [--deep] [--every n/k]
 import fs from "node:fs";
 import path from "node:path";
@@ -23,6 +26,7 @@ if (process.argv[2] === "--child") {
   const args = process.argv.slice(2);
   const dir = args[0];
   const deep = args.includes("--deep");
+  const wide = args.includes("--wide");
   const every = args.includes("--every") ? args[args.indexOf("--every") + 1].split("/").map(Number) : null;
   const ids = args.slice(1).filter((x, i, a) => !x.startsWith("--") && a[i - 1] !== "--every");
   const { market, forecast } = JSON.parse(fs.readFileSync(path.join(dir, "market.json"), "utf8"));
@@ -40,7 +44,7 @@ if (process.argv[2] === "--child") {
     const mo = owed.filter((l) => l.group !== "loan").reduce((a, l) => a + Number(l.amount || 0), 0);
     const base = { master: c.master, analysis: c.analysis ?? undefined, market, forecast, inflation: 2, discountRate: 4.5, forecastOn: true };
     const monthly = buildAutoMix({ ...base, goals: ["years"], profile: DEFAULT_PROFILE } as never as AutoMixInput).today.monthly;
-    const input = { ...base, profile: { ...DEFAULT_PROFILE, age: 42, income: Math.max(4000, Math.round(monthly / 30) * 100), propertyValue: mo > 0 ? Math.round(mo / 5000) * 10000 : 2_000_000 } } as never as AutoMixInput;
+    const input = { ...base, profile: { ...DEFAULT_PROFILE, age: 42, income: Math.max(4000, Math.round(monthly / 30) * 100), propertyValue: mo > 0 ? Math.round(mo / 5000) * 10000 : 2_000_000, ...(wide ? [{ cashOut: 150_000 }, { override: true }, { budget: Math.round(monthly * 0.9) }, { freeProperty: 1_400_000 }, { tier: "nonbank" }][files.indexOf(f) % 5] : {}) } } as never as AutoMixInput;
     // Beside: the helpers start, the main build runs as far as it can, and again as each part comes in.
     const t0 = performance.now();
     const help: Help = { ready: new Map(), expecting: new Set(HELPER_PARTS) };

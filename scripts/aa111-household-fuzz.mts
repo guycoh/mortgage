@@ -2,7 +2,8 @@
 // Run: npx tsx --tsconfig tsconfig.json scripts/aa111-household-fuzz.mts [--seed 1] [--n 40] [--one 7]
 import { AGE_AT_END, buildAutoMix, DEFAULT_PROFILE, type AutoMixInput } from "../app/aa111test/lib/automix";
 import { isNonbankLender } from "../app/aa111test/lib/nonbank";
-import { MATERIAL } from "../app/aa111test/lib/automix/rules";
+import { MATERIAL, RELIEF_PRICE_MAX } from "../app/aa111test/lib/automix/rules";
+import { NONBANK_LENDERS, lenderLtv } from "../app/aa111test/lib/automix/tiers";
 import { analyseReports } from "../app/aa102test/lib/analysis";
 import { AUTOMIX_SOURCE } from "../app/aa102test/lib/provenance";
 import type { ImportedLoan } from "../app/aa102test/lib/credit";
@@ -61,13 +62,15 @@ function house(): House {
     master.push(row({ amount: between((owed * w) / total, (owed * w) / total, 1), source_bank: bank, path_id, rate, months: between(14, 340), purpose: chance(0.7) ? "housing" : "any", anchor_interval: path_id > 3 ? 60 : 0, source_start_date: day(between(2012, 2025), between(1, 12)) } as never));
   });
   if (kind !== "none" && chance(0.12)) master.push(row({ amount: between(20_000, 110_000), rate: 3, path_id: 3, months: between(60, 240), source_bank: bankA, source_eligibility: true, purpose: "housing" } as never));
+  // A mortgage row past its term with money still on it: its lien stands.
+  if (kind !== "none" && chance(0.07)) master.push(row({ amount: between(15_000, 120_000), rate: 6, months: 0, source_bank: lender[kind](0), purpose: "any", source_monthly: between(600, 2_500), loan_end_date: "2025-06-01" } as never));
   for (let i = between(kind === "none" ? 1 : 0, 6); i > 0; i--) {
     const months = chance(0.05) ? 0 : between(3, 96);
     const amount = months ? between(4_000, 180_000) : between(300, 40_000);
     master.push(row({ group: "loan", path_id: pick([1, 2]), amount, rate: chance(0.05) ? 0 : between(4.5, 14.5, 0.05), months, source_bank: pick([...BANKS, ...CARDS, OTHERS[0]]), is_guarantor: chance(0.06), ...(months ? {} : { source_monthly: between(400, 3_000) }) } as never));
   }
   const today = master.filter((l) => !l.is_guarantor).reduce((a, l) => a + (Number((l as never as { source_monthly: number }).source_monthly) || 0), 0);
-  const profile = { ...DEFAULT_PROFILE, age: between(24, 81), income: between(Math.max(5_000, today * 0.9), Math.max(12_000, today * 4), 100), propertyValue: value, ...(chance(0.2) ? { cashOut: between(50_000, value * 0.3, 1_000) } : {}), ...(chance(0.08) ? { tier: pick(["bank", "nonbank"] as const) } : {}), ...(chance(0.12) ? { override: true } : {}) };
+  const profile = { ...DEFAULT_PROFILE, age: between(24, 81), income: between(Math.max(5_000, today * 0.9), Math.max(12_000, today * 4), 100), propertyValue: value, ...(chance(0.2) ? { cashOut: between(50_000, value * 0.3, 1_000) } : {}), ...(chance(0.08) ? { tier: pick(["bank", "nonbank"] as const) } : {}), ...(chance(0.12) ? { override: true } : {}), ...(chance(0.12) ? { freeProperty: between(350_000, 2_500_000, 10_000) } : {}), ...(chance(0.08) ? { budget: between(today * 0.7, today * 1.2, 10) } : {}) };
   let analysis: unknown;
   if (chance(0.75)) {
     const a = analyseReports([], []);
@@ -93,7 +96,7 @@ for (let i = 0; i < N; i++) {
   if (ONE >= 0 && i !== ONE) continue;
   const run = (profile: Partial<typeof DEFAULT_PROFILE> = {}, more: object = {}) =>
     buildAutoMix({ master: h.master, market, forecast, forecastOn: true, inflation: 2, discountRate: 4.5, ...(h.analysis ? { analysis: h.analysis } : {}), profile: { ...h.profile, ...profile }, ...more } as never as AutoMixInput);
-  const at = `#${i} ${h.kind} (${h.profile.age}, ₪${h.profile.income}, ₪${h.profile.propertyValue}${h.profile.cashOut ? `, +₪${h.profile.cashOut}` : ""}${h.profile.override ? ", override" : ""}${h.profile.tier !== "auto" ? `, ${h.profile.tier}` : ""})`;
+  const at = `#${i} ${h.kind} (${h.profile.age}, ₪${h.profile.income}, ₪${h.profile.propertyValue}${h.profile.cashOut ? `, +₪${h.profile.cashOut}` : ""}${h.profile.override ? ", override" : ""}${h.profile.freeProperty ? `, free ₪${h.profile.freeProperty}` : ""}${h.profile.budget ? `, budget ₪${h.profile.budget}` : ""}${h.profile.tier !== "auto" ? `, ${h.profile.tier}` : ""})`;
   const t0 = performance.now();
   let r: ReturnType<typeof run>;
   try {
@@ -119,8 +122,10 @@ for (let i = 0; i < N; i++) {
   const liens = h.master.filter((l) => l.group === "mortgage" && !l.is_guarantor && Number(l.amount) > 0);
   if (liens.length && liens.every((l) => isNonbankLender(l.source_bank)))
     for (const p of good) {
+      // (On the client's other, free property a bank holds the first lien.)
+      if (p.onFreeProperty) continue;
       const bankMoney = p.structure === "bank" || (!!p.twoLenders && p.tranches.some((x) => !x.lender));
-      ok(!bankMoney || !p.rows.some((x) => x.group === "mortgage" && x.source_type !== AUTOMIX_SOURCE && !x.is_guarantor), `${at} ${p.goal}: a bank's money beside a non-bank first lien`);
+      ok(!bankMoney || !p.rows.some((x) => x.group === "mortgage" && x.source_type !== AUTOMIX_SOURCE && !x.is_guarantor && !(Number(x.months) === 0 && Number(x.amount) <= 2 * Number((x as never as { source_monthly: number }).source_monthly || 0))), `${at} ${p.goal}: a bank's money beside a non-bank first lien`);
     }
   // 2. The lowest-payment lines are the lowest: in their section, and against a non-bank first lien solved on its own.
   const m = (g: string) => good.find((p) => p.goal === g)?.metrics.monthly ?? Infinity;
@@ -160,6 +165,40 @@ for (let i = 0; i < N; i++) {
     } else
       for (const f of [{ income: pf.income! * 1.3 }, { income: pf.income! * 3 }, { age: Math.min(pf.age!, 45) }, { income: pf.income! * 2, propertyValue: pf.propertyValue! * 1.3 }, { income: pf.income! * 4, age: Math.min(pf.age!, 45), propertyValue: pf.propertyValue! * 1.5 }])
         ok(!(least(f) < ref - 0.5), `${at}: says nothing opens, and ${JSON.stringify(f)} does`);
+  }
+  // 4b. "מאוזן" of both products: relief at the owner's price or a saving, inside the engine's own third of CPI-linked money.
+  const tog = good.find((p) => p.goal === "together");
+  if (tog) {
+    const cost = tog.stress[0] ? tog.stress[0].totalPaid - tog.stress[0].todayTotalPaid : 0;
+    const relief = ref - tog.metrics.monthly;
+    ok(cost <= RELIEF_PRICE_MAX * Math.max(0, relief) + MATERIAL.neutral(r.today.totalPaid) + 1, `${at}: a balanced combined line pays ₪${Math.round(cost)} for ₪${Math.round(relief)} of relief`);
+    // (On everything the property secures, before and after.)
+    const share = (ls: ImportedLoan[]) => {
+      const on = ls.filter((l) => !l.is_guarantor && (l.group === "mortgage" || l.source_type === AUTOMIX_SOURCE));
+      const all = on.reduce((a, l) => a + Number(l.amount), 0);
+      return all ? on.filter((l) => Number(l.path_id) === 3 || Number(l.path_id) === 5).reduce((a, l) => a + Number(l.amount), 0) / all : 0;
+    };
+    if (!tog.onFreeProperty) ok(share(tog.rows) <= Math.max(1 / 3, share(h.master)) + 0.01, `${at}: a balanced combined line ${share(tog.rows).toFixed(2)} CPI-linked (today ${share(h.master).toFixed(2)})`);
+  }
+  // 4c. What a line says of itself: nothing twice; what rises, rises; the lender to ask would take this loan.
+  for (const p of good) {
+    ok(new Set(p.caveats).size === p.caveats.length, `${at} ${p.goal}: the same note twice`);
+    const ten = p.caveats.map((c) => c.match(/₪([\d,]+) היום, עולה לפי התחזית ל-₪([\d,]+)/)).find(Boolean);
+    const num = (x: string) => Number(x.replace(/,/g, ""));
+    if (ten) ok(num(ten[2]) > num(ten[1]) && num(ten[1]) <= p.metrics.monthly + 1, `${at} ${p.goal}: "${ten[0]}" on a line of ₪${Math.round(p.metrics.monthly)}`);
+    const ask = p.caveats.map((c) => c.match(/האמצע של האישורים במשרד\. (.+?) כבר אישר/)).find(Boolean);
+    if (ask && p.lender) {
+      const theirs = p.tranches.filter((x) => (p.tranches.some((y) => y.lender) ? x.lender === p.lender!.key : true)).reduce((s2, x) => s2 + x.amount, 0);
+      const value = p.onFreeProperty ? h.profile.freeProperty! : h.profile.propertyValue!;
+      const secured = p.onFreeProperty ? theirs : p.rows.filter((l) => !l.is_guarantor && (l.group === "mortgage" || l.source_type === AUTOMIX_SOURCE)).reduce((s2, l) => s2 + Number(l.amount), 0);
+      const product = NONBANK_LENDERS.tracks.find((x) => x.lender === ask[1] && x.lien === p.lender!.lien && x.use === "long" && x.purpose === "any");
+      ok(!!product && (product.minAmount ?? 0) <= theirs && (product.maxAmount ?? Infinity) >= theirs && (product.minValue ?? 0) <= value && secured / value <= (lenderLtv(product, h.profile.age) ?? 0.8) + 1e-6, `${at} ${p.goal}: ${ask[1]} would not lend ₪${theirs} on ${(secured / value).toFixed(2)} of ₪${value}`);
+    }
+  }
+  // 4d. The same question again, in the same session, is the same sheet.
+  if (i % 3 === 0) {
+    const strip = (x: unknown) => JSON.stringify(x, (k, v) => (k === "ms" ? undefined : v));
+    ok(strip(run()) === strip(r), `${at}: asked again, another answer`);
   }
   // 5. Texts a person reads.
   for (const t of [...r.findings.flatMap((f) => [f.title, f.detail]), ...r.proposals.flatMap((p) => [p.label, p.tagline, p.note ?? "", ...p.reasons, ...p.caveats])]) ok(!/NaN|undefined|Infinity|null|\[object/.test(t), `${at}: "${t.slice(0, 140)}"`);

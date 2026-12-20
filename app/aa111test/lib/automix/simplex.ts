@@ -8,8 +8,8 @@
 //   · a model solved before in this worker is answered from memory (a third of a large household's models are exact
 //     repeats, met again by another goal or a nested build). The key is four running sums over every number of the
 //     tableau with its place, its size and the node cap.
-// AUTOMIX_NO_MEMO=1 remembers nothing and AUTOMIX_NO_WASM=1 runs the JavaScript twin; scripts/aa111-speed-proof.mts
-// holds all of them, and yalps itself, to the same answers.
+// AUTOMIX_NO_MEMO=1 remembers nothing and AUTOMIX_NO_WASM=1 runs the JavaScript twin: scripts/aa111-speed-proof.mts holds
+// whole sheets to the same bytes both ways, and scripts/aa111-simplex-check.mts the solver to yalps' own answers.
 
 import { CORE } from "./simplex-core";
 

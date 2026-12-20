@@ -277,6 +277,35 @@ for (const [at, master, profile, flag] of [
   ok(at70(0.6) < at70(0.75), `J freesbe: ${at70(0.6)} at 60% of the home, ${at70(0.75)} at 75%`);
 }
 
+/* K. what the third independent review caught (2026-12-20) */
+{
+  // A bank, or a new first-lien lender, beside a non-bank lien that is past its term.
+  const left = [row({ source_bank: NONBANK, amount: 600_000, rate: 9, path_id: 1, months: 240 }), row({ source_bank: NONBANK, amount: 60_000, rate: 9, path_id: 1, months: 0, loan_end_date: "2025-01-01" } as never)];
+  const r = build(left, { age: 45, income: 40_000, propertyValue: 2_500_000 });
+  for (const p of r.proposals.filter((x) => x.status === "ok" && x.tranches.length && x.structure !== "secondLien")) ok(!p.rows.some((x) => x.group === "mortgage" && Number(x.months) === 0 && Number(x.amount) > 0), `K ${p.goal}: new first-lien money beside a lien of ₪60,000 past its term`);
+  ok(r.proposals.some((p) => /מועד פירעונה חלף/.test(p.note ?? "")), "K a lien past its term: no line says it stands in the way");
+  const over = build(left, { age: 45, income: 40_000, propertyValue: 2_500_000, override: true });
+  ok(over.proposals.some((p) => p.status === "ok" && !p.rows.some((x) => x.group === "mortgage" && Number(x.months) === 0)), "K built past it: nothing repays the lien");
+  // The lowest mix is not the balanced one: no price on its relief, and all of it CPI-linked.
+  const deep = build([row({ amount: 1_500_000, rate: 6.4, path_id: 1, months: 230 }), row({ group: "loan", amount: 160_000, rate: 4.5, months: 180, source_monthly: 1_224 } as never)], { age: 59, income: 60_000, propertyValue: 2_560_000 });
+  const tog = deep.proposals.find((p) => p.goal === "together" && p.status === "ok");
+  if (tog) ok((tog.stress[0].totalPaid - tog.stress[0].todayTotalPaid) <= 360 * (deep.today.monthly - tog.metrics.monthly) + 2_000 && tog.metrics.linkedShare <= 0.35, `K the balanced combined line: ${tog.metrics.linkedShare.toFixed(2)} CPI-linked, ₪${Math.round(tog.stress[0].totalPaid - tog.stress[0].todayTotalPaid)} more for ₪${Math.round(deep.today.monthly - tog.metrics.monthly)} a month`);
+  // The lender to ask takes the loan as the line stands: here 83% of the home, past מימון ישיר's 80%.
+  const high = build([row({ amount: 1_468_800, rate: 6.1, months: 250 }), row({ group: "loan", amount: 243_805, rate: 10, months: 60, source_monthly: 5_180 } as never)], { age: 45, income: 45_000, propertyValue: 2_160_000, cashOut: 79_000 });
+  for (const p of high.proposals.filter((x) => x.status === "ok")) {
+    const named = p.caveats.map((c) => c.match(/האמצע של האישורים במשרד\. (.+?) כבר אישר/)?.[1]).find(Boolean);
+    const on = sum(p.rows.filter((l) => !l.is_guarantor && (l.group === "mortgage" || l.source_type === AUTOMIX_SOURCE)).map((l) => Number(l.amount))) / 2_160_000;
+    const product = NONBANK_LENDERS.tracks.find((x) => x.lender === named && x.lien === p.lender?.lien && x.use === "long" && x.purpose === "any");
+    if (named) ok(!!product && on <= (product.ltv ?? 80) / (Number(product.ltv) > 1 ? 100 : 1) + 1e-6, `K ${p.goal}: ${named} named for a loan at ${on.toFixed(2)} of the home`);
+  }
+  // Asked twice in one session, the same sheet: no note written into what is remembered.
+  const strip = (x: unknown) => JSON.stringify(x, (k, v) => (k === "ms" ? undefined : v));
+  const two = [row({ amount: 900_000, rate: 6.6, months: 220, purpose: "housing" }), row({ group: "loan", amount: 180_000, rate: 11, months: 60, source_monthly: 3_914 } as never)];
+  const pf2 = { age: 41, income: 33_000, propertyValue: 2_400_000 };
+  const first = strip(build(two, pf2));
+  ok(strip(build(two, pf2)) === first && strip(build(two, pf2)) === first, "K the same question twice gives two sheets");
+}
+
 for (const f of failures) console.log(`  x ${f}`);
 console.log(`${checks} checks, ${failures.length} failures`);
 process.exit(failures.length ? 1 : 0);

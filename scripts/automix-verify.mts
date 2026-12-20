@@ -400,7 +400,9 @@ export function verifier(market: MarketSnapshot, forecast: Forecast | null, { lo
           const lk = theirs.filter((x) => x.track === "kz" || x.track === "mz").reduce((s, x) => s + x.amount, 0);
           const side = after.all - on;
           // (A second lender the book does not name is marked on no tranche: its part cannot be told from the bank's here.)
-          if (side > 1 && !(line.twoLenders && !theirs.length)) check((after.linked * after.all - lk) / side <= Math.max(0.5, now.linked) + 0.005, `${tag(p.goal)}: CPI-linked share of the bank's credit ${((after.linked * after.all - lk) / side).toFixed(3)} > max(½, today ${now.linked.toFixed(3)})`);
+          // (And where the bank lends nothing new, what it keeps is what the other lender left it.)
+          const bankNew = p.tranches.reduce((s, x) => s + x.amount, 0) - on;
+          if (side > 1 && bankNew > 1 && !(line.twoLenders && !theirs.length)) check((after.linked * after.all - lk) / side <= Math.max(0.5, now.linked) + 0.005, `${tag(p.goal)}: CPI-linked share of the bank's credit ${((after.linked * after.all - lk) / side).toFixed(3)} > max(½, today ${now.linked.toFixed(3)})`);
         }
       }
     }
