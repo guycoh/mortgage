@@ -406,8 +406,73 @@ export function canonical(debts: SolverDebt[]): SolverDebt[] {
   });
 }
 
-export function solveOnce(debtsIn: SolverDebt[], cols: Column[], s: Spec, relaxed = false, oneTerm = false, cap = NODE_CAP): Plan {
+/**
+ * ONE QUESTION, ONE MODEL ONCE (Astra speed review A2, widened 2026-12-20 from one search to the whole run). The search
+ * revisits models it has solved (the same flips from another start, the same neighbourhood around a best that did not
+ * move), and so do the goals and the nested builds of one household: a third of all its solves. A question is its debts,
+ * its columns and its spec, by what they state: the debts by every field the solver reads (SolverDebt), a column by its
+ * key and its priced figures (index.ts columnsFor hands every build the same arrays for the same price). Plans are not
+ * changed after they are made.
+ */
+const ids = new Map<string, number>();
+const idOf = (s: string) => {
+  let n = ids.get(s);
+  if (n === undefined) ids.set(s, (n = ids.size + 1));
+  return n;
+};
+const debtIds = new WeakMap<SolverDebt, number>();
+const debtId = (d: SolverDebt) => {
+  let n = debtIds.get(d);
+  if (n === undefined)
+    debtIds.set(
+      d,
+      (n = idOf(
+        JSON.stringify([
+          d.id, d.group, d.segment, d.lender, d.balance, d.fee, d.openFee, d.grant, d.months, d.fixed, d.linked, d.track, d.bullet, d.monthly, d.bankCharge, d.paid, d.typedPaid,
+          d.pv, d.typedPv, d.typedInterest, d.peak, d.early, d.ahead, d.lock, d.forced, d.cure,
+        ])
+      ))
+    );
+  return n;
+};
+const figureIds = new WeakMap<object, number>();
+let figures = 0;
+const figuresId = (c: Column) => {
+  let n = figureIds.get(c.paid);
+  if (n === undefined) figureIds.set(c.paid, (n = ++figures));
+  return n;
+};
+const plans = new Map<string, Plan>();
+const PLANS_MAX = 40_000;
+/** The debts in canonical order, and what they state: worked out once for an array that did not change. */
+const ordered = new WeakMap<SolverDebt[], { from: SolverDebt[]; debts: SolverDebt[]; key: number }>();
+function inOrder(debtsIn: SolverDebt[]) {
+  const had = ordered.get(debtsIn);
+  if (had && had.from.length === debtsIn.length && had.from.every((d, i) => d === debtsIn[i])) return had;
   const debts = canonical(debtsIn);
+  const made = { from: debtsIn.slice(), debts, key: idOf(`#${debts.map(debtId).join(",")}`) };
+  ordered.set(debtsIn, made);
+  return made;
+}
+
+export function solveOnce(debtsIn: SolverDebt[], cols: Column[], s: Spec, relaxed = false, oneTerm = false, cap = NODE_CAP): Plan {
+  if (NO_MEMO) return solveAfresh(canonical(debtsIn), cols, s, relaxed, oneTerm, cap);
+  const { debts, key: owed } = inOrder(debtsIn);
+  let list = "";
+  for (const c of cols) list += `${c.key}~${figuresId(c)},`;
+  const key = `${owed}|${idOf(list)}|${relaxed ? 1 : 0}${oneTerm ? 1 : 0}|${cap}|${JSON.stringify(s)}`;
+  const hit = plans.get(key);
+  if (hit) {
+    STATS.cacheHits++;
+    return hit;
+  }
+  const p = solveAfresh(debts, cols, s, relaxed, oneTerm, cap);
+  if (plans.size >= PLANS_MAX) plans.clear();
+  plans.set(key, p);
+  return p;
+}
+
+function solveAfresh(debts: SolverDebt[], cols: Column[], s: Spec, relaxed: boolean, oneTerm: boolean, cap: number): Plan {
   const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
   let out: Plan | null = null;
   try {
@@ -450,16 +515,37 @@ export const SHARE_SLACK = 100;
 /** The opening solve's cap (solveTerms): enough for a normal file, short of proving a hard one has no point. */
 export const FIRST_CAP = Math.round(500 * EFFORT);
 
+/**
+ * The rows' names, made once. A model names some sixty rows for every column, and making the same names again for each
+ * of 31,000 models was a fifth of a large household's time (speed pass, 2026-12-20).
+ */
+const named = (make: (j: number) => string) => {
+  const made: string[] = [];
+  return (j: number) => made[j] ?? (made[j] = make(j));
+};
+const WC = named((k) => `wc${k}`);
+const RP = named((k) => `rp${k}`);
+const GA = named((j) => `ga${j}`);
+const AH = named((j) => `ah${j}`);
+const LT = named((j) => `lt${j}`);
+const PK = named((j) => `pk${Math.floor(j / 100)}_${j % 100}`);
+const WSH: Record<string, string> = { prime: "wsh:prime", klz: "wsh:klz", kz: "wsh:kz", mlz: "wsh:mlz", mz: "wsh:mz" };
+
 function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed: boolean, oneTerm: boolean, cap: number, includeExpenses = false): Plan {
   // A deadline binds new money too: no column may end after it.
   const cols = s.finish === null ? colsIn : colsIn.filter((c) => c.years * 12 <= s.finish!);
   const C = new Map<string, { min?: number; max?: number; equal?: number }>();
   const V = new Map<string, Map<string, number>>();
   const bins: string[] = [];
+  // (A column's coefficients are added one after another: its map is kept at hand.)
+  let lastV = "";
+  let lastM: Map<string, number> | undefined;
   const add = (v: string, c: string, k: number) => {
     if (!k) return;
-    let m = V.get(v);
+    let m = v === lastV ? lastM : V.get(v);
     if (!m) V.set(v, (m = new Map()));
+    lastV = v;
+    lastM = m;
     m.set(c, (m.get(c) ?? 0) + k);
   };
   const nE = cols[0]?.paid.length ?? debts[0]?.paid.length ?? 1;
@@ -499,9 +585,9 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
   let objConst = s.wMonthly * keptMonthly + costW * (1 - lam) * (keptPaid[0] / U);
   const modelWorst = (costW && lam > 0) || s.worstPaidCap != null;
   if (modelWorst) {
-    for (const k of stressK) C.set(`wc${k}`, { min: keptPaid[k] / U });
+    for (const k of stressK) C.set(WC(k), { min: keptPaid[k] / U });
     add("t", "obj", costW * lam);
-    for (const k of stressK) add("t", `wc${k}`, 1);
+    for (const k of stressK) add("t", WC(k), 1);
     if (s.worstPaidCap != null) {
       C.set("worstCap", { max: s.worstPaidCap / U });
       add("t", "worstCap", 1);
@@ -548,20 +634,20 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
     for (const c of use) if (c.early[k][i] > top) top = c.early[k][i];
     return keptEarly[k][i] + lendable * top > capAt(k);
   };
-  const pkRows = new Set<string>();
+  const pkRows: { k: number; i: number; row: string }[] = [];
   if (s.peakCap !== null)
     for (const k of stressK)
       EARLY.forEach((_, i) => {
         if (!guardRow(k, i)) return;
-        pkRows.add(`pk${k}_${i}`);
-        C.set(`pk${k}_${i}`, { max: capAt(k) - keptEarly[k][i] });
+        pkRows.push({ k, i, row: PK(k * 100 + i) });
+        C.set(PK(k * 100 + i), { max: capAt(k) - keptEarly[k][i] });
       });
   // The guard at the months the samples missed (Spec.guardAt), every debt kept as the constant.
   const guardAt = s.guardAt ?? [];
-  guardAt.forEach((g, j) => C.set(`ga${j}`, { max: g.cap - sum(debts.map((d) => g.debt[d.id] ?? 0)) }));
+  guardAt.forEach((g, j) => C.set(GA(j), { max: g.cap - sum(debts.map((d) => g.debt[d.id] ?? 0)) }));
   // The break-even position test (index.ts gatesPass), at each AHEAD month.
   const aheadCap = s.ahead?.cap ?? null;
-  if (aheadCap) aheadCap.forEach((cap, j) => C.set(`ah${j}`, { max: (cap - sum(debts.map((d) => d.ahead?.[j] ?? 0))) / U }));
+  if (aheadCap) aheadCap.forEach((cap, j) => C.set(AH(j), { max: (cap - sum(debts.map((d) => d.ahead?.[j] ?? 0))) / U }));
   // Stability's rise: P ≥ Σ every row's own peak in economy k (an upper bound of
   // the mix's peak there), and the rise is P less the typed month-one payment.
   const rise = !!s.wRise || s.riseCap != null || s.riseShare != null || s.peakTop != null;
@@ -569,13 +655,13 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
   if (rise) {
     if (life)
       life.forEach((g, j) => {
-        C.set(`lt${j}`, { min: g.base + sum(debts.map((d) => g.debt[d.id] ?? 0)) });
-        add("P", `lt${j}`, 1);
+        C.set(LT(j), { min: g.base + sum(debts.map((d) => g.debt[d.id] ?? 0)) });
+        add("P", LT(j), 1);
       });
     else
       for (const k of stressK) {
-        C.set(`rp${k}`, { min: sum(debts.map((d) => d.peak[k])) });
-        add("P", `rp${k}`, 1);
+        C.set(RP(k), { min: sum(debts.map((d) => d.peak[k])) });
+        add("P", RP(k), 1);
       }
     if (s.wRise) {
       add("P", "obj", s.wRise);
@@ -622,7 +708,7 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
   const keptOn = (t: TrackKey) => sum(debts.filter((d) => d.group === "mortgage" && d.track === t).map((d) => d.balance)) + (s.secured?.tracks?.[t] ?? 0);
   if (s.legacy) C.set("link_h", { max: 0 });
   const wsh = s.shareCap && !s.legacy ? SHARE_TRACKS.filter((t) => use.some((c) => c.track === t) || keptOn(t) > 0).map((t) => ({ t, cap: Math.max(trackCap(mortgageBal > 0 ? keptOn(t) / mortgageBal : 0), boundMin(s.bounds, t)) })) : [];
-  for (const { t, cap } of wsh) C.set(`wsh:${t}`, { max: -(keptOn(t) - cap * mortgageBal) / U + TRACK_SHARE_SLACK / U });
+  for (const { t, cap } of wsh) C.set(WSH[t], { max: -(keptOn(t) - cap * mortgageBal) / U + TRACK_SHARE_SLACK / U });
   // The advisor's bounds (Spec.bounds), the same form on the same base: today's
   // balance on the track less what is refinanced off it plus the new money on it,
   // at least min and at most max of the mortgage after the move. ₪100 of slack
@@ -658,7 +744,7 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
     const seg = c.segment === "housing" ? "h" : "ap";
     add(v, `fund_${seg}`, 1);
     add(v, "obj", s.wMonthly * c.monthly * U + costW * (1 - lam) * c.paid[0]);
-    if (modelWorst) for (const k of stressK) add(v, `wc${k}`, -c.paid[k]);
+    if (modelWorst) for (const k of stressK) add(v, WC(k), -c.paid[k]);
     if (s.budget !== null) add(v, "budget", c.monthly * U);
     if (s.floor != null) add(v, "floor", c.monthly * U);
     if (s.paidCap != null) add(v, "paid0", c.paid[0]);
@@ -673,12 +759,12 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
     if (s.typedInterestCap != null) add(v, "tint", c.typedInterest);
     if (s.typedCostCap != null) add(v, "tcost", c.typedPaid - 1);
     if (s.ptiCap !== null) add(v, "pti", (bankLaw ? c.bankInterest ?? c.monthly : c.monthly) * U);
-    if (s.peakCap !== null) for (const k of stressK) EARLY.forEach((_, i) => pkRows.has(`pk${k}_${i}`) && add(v, `pk${k}_${i}`, c.early[k][i] * U));
-    if (aheadCap) aheadCap.forEach((_, j) => add(v, `ah${j}`, c.ahead?.[j] ?? 0));
-    guardAt.forEach((g, j) => add(v, `ga${j}`, (g.col[c.key] ?? 0) * U));
+    for (const g of pkRows) add(v, g.row, c.early[g.k][g.i] * U);
+    if (aheadCap) aheadCap.forEach((_, j) => add(v, AH(j), c.ahead?.[j] ?? 0));
+    guardAt.forEach((g, j) => add(v, GA(j), (g.col[c.key] ?? 0) * U));
     if (rise) {
-      if (life) life.forEach((g, j) => add(v, `lt${j}`, -(g.col[c.key] ?? 0) * U));
-      else for (const k of stressK) add(v, `rp${k}`, -c.peak[k] * U);
+      if (life) life.forEach((g, j) => add(v, LT(j), -(g.col[c.key] ?? 0) * U));
+      else for (const k of stressK) add(v, RP(k), -c.peak[k] * U);
       if (s.wRise) add(v, "obj", -s.wRise * c.monthly * U);
       if (s.riseCap != null) add(v, "rise", -c.monthly * U);
       if (s.riseShare != null) add(v, "riseS", -(1 + s.riseShare) * c.monthly * U);
@@ -686,7 +772,7 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
     if (newMoneyLaw) add(v, `fix_${seg}`, (FIXED[c.track] ? 1 : 0) - FIXED_MIN);
     if (bankLaw) add(v, "fix_all", (FIXED[c.track] ? 1 : 0) - phi);
     add(v, "link_all", (LINKED[c.track] ? 1 : 0) - psi);
-    for (const { t, cap } of wsh) add(v, `wsh:${t}`, (c.track === t ? 1 : 0) - cap);
+    for (const { t, cap } of wsh) add(v, WSH[t], (c.track === t ? 1 : 0) - cap);
     for (const b of bnd) add(v, b.row, (c.track === b.t ? 1 : 0) - b.k);
     if (balloonCols && c.sched && endCap !== null) add(v, "bl_end", c.endPer ?? 1e6);
     if (balloonCols && c.sched === 4 && endCap === null) add(v, "bl_full", 1);
@@ -844,7 +930,7 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
     const o = -(s.wMonthly * d.monthly + costW * (1 - lam) * (d.paid[0] / U));
     if (k === null) add(z, "obj", o);
     else if (k === 1) fixedObj += o;
-    if (modelWorst) for (const kk of stressK) put(`wc${kk}`, d.paid[kk] / U);
+    if (modelWorst) for (const kk of stressK) put(WC(kk), d.paid[kk] / U);
     if (s.budget !== null) put("budget", -d.monthly);
     if (s.floor != null) put("floor", -d.monthly);
     if (s.paidCap != null) put("paid0", -d.paid[0] / U);
@@ -860,12 +946,12 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
     if (s.typedCostCap != null) put("tcost", -costOfDebt(d) / U);
     if (s.ptiCap !== null) put("pti", -charge(d));
     if ((s.lendMin ?? 0) > 0 && cureAll === 0) put(seg === "h" ? "sz_h" : "sz_ap", -1);
-    if (s.peakCap !== null) for (const kk of stressK) EARLY.forEach((_, i) => pkRows.has(`pk${kk}_${i}`) && put(`pk${kk}_${i}`, -d.early[kk][i]));
-    if (aheadCap) aheadCap.forEach((_, j) => put(`ah${j}`, -(d.ahead?.[j] ?? 0) / U));
-    guardAt.forEach((g, j) => put(`ga${j}`, -(g.debt[d.id] ?? 0)));
+    for (const g of pkRows) put(g.row, -d.early[g.k][g.i]);
+    if (aheadCap) aheadCap.forEach((_, j) => put(AH(j), -(d.ahead?.[j] ?? 0) / U));
+    guardAt.forEach((g, j) => put(GA(j), -(g.debt[d.id] ?? 0)));
     if (rise) {
-      if (life) life.forEach((g, j) => put(`lt${j}`, g.debt[d.id] ?? 0));
-      else for (const kk of stressK) put(`rp${kk}`, d.peak[kk]);
+      if (life) life.forEach((g, j) => put(LT(j), g.debt[d.id] ?? 0));
+      else for (const kk of stressK) put(RP(kk), d.peak[kk]);
       if (s.wRise) {
         if (k === null) add(z, "obj", s.wRise * d.monthly);
         else if (k === 1) fixedObj += s.wRise * d.monthly;
@@ -894,7 +980,7 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
       // sign as fix_all above (it was added, which counted a refinanced linked
       // debt twice and an unlinked one as negative).
       put("link_all", -((d.linked ? 1 : 0) - psi) * (d.balance / U));
-      for (const { t, cap } of wsh) put(`wsh:${t}`, -((d.track === t ? 1 : 0) - cap) * (d.balance / U));
+      for (const { t, cap } of wsh) put(WSH[t], -((d.track === t ? 1 : 0) - cap) * (d.balance / U));
       for (const b of bnd) put(b.row, -((d.track === b.t ? 1 : 0) - b.k) * (d.balance / U));
       // A balloon refinanced frees its balance and fee for like-for-like balloon money.
       if (balloonCols && s.balloon!.likeForLike && d.bullet) put("bl_lfl", -(d.balance + d.fee) / U);
@@ -1109,26 +1195,7 @@ export function termsOf(plan: Plan, cols: Column[]): Record<string, number> {
 
 export function solveTerms(debtsIn: SolverDebt[], cols: Column[], s: Spec, seeds: Seed[] = [], startIn?: Plan, rounds = Math.round(6 * EFFORT)): Plan {
   const debts = canonical(debtsIn);
-  // ONE SEARCH, ONE MODEL ONCE (Astra speed review, A2). The search revisits models it has solved: the same flips
-  // from another start, the same neighbourhood around a best that did not move (a large household: 27% of all
-  // solves). Within one search the debts and the grid are fixed, so a model is its columns (as places in this
-  // grid) and its spec: a revisited one is answered from here, the identical answer, never solved again. Plans are
-  // not changed after they are made (nothing below writes to one).
-  const at = new Map<Column, number>(cols.map((c, i) => [c, i]));
-  const memo = new Map<string, Plan>();
-  const once = (sub: Column[], spec: Spec, relaxed = false, oneTerm = false, cap = NODE_CAP): Plan => {
-    const idx = sub.map((c) => at.get(c));
-    if (idx.some((i) => i === undefined)) return solveOnce(debts, sub, spec, relaxed, oneTerm, cap);
-    const key = `${idx.join(",")}|${JSON.stringify(spec)}|${relaxed ? 1 : 0}${oneTerm ? 1 : 0}|${cap}`;
-    const hit = NO_MEMO ? undefined : memo.get(key);
-    if (hit) {
-      STATS.cacheHits++;
-      return hit;
-    }
-    const p = solveOnce(debts, sub, spec, relaxed, oneTerm, cap);
-    memo.set(key, p);
-    return p;
-  };
+  const once = (sub: Column[], spec: Spec, relaxed = false, oneTerm = false, cap = NODE_CAP): Plan => solveOnce(debts, sub, spec, relaxed, oneTerm, cap);
   // A start on columns outside this search's grid is no start (a מאוזן probe
   // solved on the whole grid handed to a box restricted to the anchors' terms:
   // fuzz seed 31 Z470 threw on it).
