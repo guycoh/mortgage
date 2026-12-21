@@ -100,7 +100,8 @@ for (let i = 0; i < N; i++) {
   const t0 = performance.now();
   let r: ReturnType<typeof run>;
   try {
-    r = run();
+    // (The first lines, posted before the rest is built, carry nothing of the engine's own either.)
+    r = run({}, { onPartial: (x: { proposals: object[] }) => ok(!x.proposals.some((p) => "twin" in p), `${at}: a posted line carries the saving goal's other answer`) });
   } catch (e) {
     ok(false, `${at}: threw ${String(e).slice(0, 160)}`);
     continue;

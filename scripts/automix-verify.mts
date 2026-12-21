@@ -89,6 +89,60 @@ export function verifier(market: MarketSnapshot, forecast: Forecast | null, { lo
     );
   }
 
+  /**
+   * /aa111test (2026-12-21): two mixes on equal terms, computed here apart from the engine (its pace.ts). Every mix is
+   * paid the same sum each month, the most any of them asks for that month; what is over goes to the debt that costs most
+   * over the next month. Beside the totals per economy: the present value at `rate`, and paid-until-then plus the balance
+   * left after five and ten years.
+   */
+  function onEqualTerms(mixes: ImportedLoan[][], floor: number, rate: number) {
+    const out = mixes.map(() => ({ race: [] as number[], rise: 0, climb: 0, top: 0, early: 0, pv: 0, five: 0, ten: 0 }));
+    ECONOMIES.forEach((e, k) => {
+      const all = mixes.map((rows) =>
+        owedOnly(rows).filter((l) => Number(l.months) > 0 && Number(l.amount) > 0).map((l) => {
+          const sch = Number(l.amortization_schedule_id) || 1;
+          return { ...scheduleIn(l, forecast, e), lump: sch === 3 || sch === 4 ? Math.round(Number(l.months)) : 0 };
+        })
+      );
+      const end = Math.max(...all.flat().map((x) => x.pay.length));
+      const asks = Array.from({ length: end }, (_, m) => Math.max(floor, ...all.map((x) => x.reduce((a, l) => a + (m + 1 === l.lump ? 0 : l.pay[m] ?? 0), 0))));
+      all.forEach((x, i) => {
+        let last = 0;
+        const run = (asks: number[]) => {
+          const share = x.map(() => 1);
+          let total = 0;
+          last = 0;
+          for (let m = 0; m < end; m++) {
+            const due = x.reduce((a, l, j) => a + share[j] * (l.pay[m] ?? 0), 0);
+            let over = asks[m] - due;
+            total += due;
+            if (due > 0.5) last = m;
+            const next = x.map((l, j) => ({ j, owed: share[j] * (l.bal[m] ?? 0), cost: l.bal[m] > 0 ? ((l.bal[m + 1] ?? 0) + (l.pay[m + 1] ?? 0)) / l.bal[m] : 0 }));
+            for (const n of next.filter((n) => n.owed > 0.5 && m + 1 < x[n.j].pay.length).sort((a, b) => b.cost - a.cost)) {
+              const put = Math.max(0, Math.min(over, n.owed));
+              share[n.j] *= 1 - put / n.owed;
+              total += put;
+              over -= put;
+            }
+          }
+          return total;
+        };
+        const total = run(asks);
+        out[i].race.push(total);
+        if (k) return;
+        const paid = Array.from({ length: end }, (_, m) => x.reduce((a, l) => a + (l.pay[m] ?? 0), 0));
+        out[i].rise = Math.max(...paid.map((v, m) => v - x.reduce((a, l) => a + (m + 1 === l.lump ? l.pay[m] ?? 0 : 0), 0)));
+        out[i].climb = out[i].rise - paid[0];
+        out[i].top = Math.max(...asks.slice(0, last + 1));
+        out[i].early = paid.slice(0, 120).reduce((a, b) => a + b, 0);
+        const until = (n: number) => paid.slice(0, n).reduce((a, b) => a + b, 0) + x.reduce((a, l) => a + (l.bal[n - 1] ?? 0), 0);
+        Object.assign(out[i], { pv: pvOf(paid, rate), five: until(60), ten: until(120) });
+      });
+    });
+    return out;
+  }
+  const FAIR_REASON = "כשמשלמים בשניהם אותו סכום";
+
   /** Tallies across every build this verifier saw (the corpus prints them). */
   const tally = { slivers: 0, slivMarked: 0, balanced: 0, tLow: 1, tSum: 0, tN: 0 };
 
@@ -540,6 +594,7 @@ export function verifier(market: MarketSnapshot, forecast: Forecast | null, { lo
           together: (relief > -0.5 && (ref ? true : d.monthly < 0)) || (fP < 0 && tP <= neutral && relief >= -0.5),
           togetherPayment: relief > 0.5 && (fP <= relief * LINE_PRICE + neutral || !!input.profile.override),
           togetherSavings: fP < 0 && tP <= neutral,
+          ...({ steady: fP < 0 && tP <= neutral, togetherSteady: fP < 0 && tP <= neutral } as object),
           // קיצור שנים never costs more than the reference, forecast or typed.
           years: (ref ? p.metrics.months < ref.months : d.months < 0) && fP <= neutral && tP <= neutral,
           savings: fP < 0 && tP <= neutral,
@@ -775,6 +830,38 @@ export function verifier(market: MarketSnapshot, forecast: Forecast | null, { lo
         check(!dominated, `${name}: stable dominates savings on payment, forecast, worst case and PV`);
       }
     }
+    check(!r.proposals.some((p) => "twin" in p && p.twin), `${name}: a line carries the saving goal's other answer to the sheet`);
+    // חיסכון בהחזר יציב (/aa111test): beside a saving line only, a mix of its own, cheaper than it at an equal payment, no
+    // worse on the other readings, and its sentence holds the figures of this file.
+    for (const [from, goal] of [["savings", "steady"], ["togetherSavings", "togetherSteady"]]) {
+      const p = r.proposals.find((x) => (x.goal as string) === goal);
+      if (!p) continue;
+      const own = r.proposals.find((x) => x.goal === from && x.status === "ok");
+      check(p.status === "ok" && !!own, `${name}: ${goal} stands without its saving line`);
+      if (!own) continue;
+      const nt = MATERIAL.neutral(p.stress[0]?.todayTotalPaid ?? 0);
+      const step = MATERIAL.cost(due ? own.stress[0].todayTotalPaid : r.today.totalCost);
+      const [a, b] = onEqualTerms([p.rows, own.rows, input.master], Math.max(r.today.monthly, p.metrics.monthly, own.metrics.monthly), input.discountRate);
+      const more = p.stress[0].totalPaid - own.stress[0].totalPaid;
+      const why = p.reasons.find((x) => x.startsWith("לעומת ")) ?? "";
+      const bad = [
+        p.metrics.monthly > budget + 0.5 && "over the budget",
+        a.climb >= b.climb && "its payment does not climb less than the saving's",
+        why && Math.abs(b.early - a.early) >= 1500 && !why.includes(`${b.early > a.early ? "פחות" : "יותר"}, ובסך הכול`) && "states the ten years the wrong way round",
+        why && Math.abs(Number((why.match(/ועד ₪([\d,]+) בהמשך/)?.[1] ?? "0").replace(/,/g, "")) - (Math.max(a.top, b.top) - Math.max(r.today.monthly, p.metrics.monthly, own.metrics.monthly) >= 60 ? Math.max(a.top, b.top) : 0)) > (why.includes("בהמשך") ? 60 : 0) && `states another top than ₪${fmt(Math.max(a.top, b.top))}`,
+        a.rise > b.rise + 1 && "its payment rises higher than the saving's",
+        why && !(Math.abs(Number(why.match(/ומפנים את ההפרש לפירעון מוקדם, משלמים כאן ₪([\d,]+) פחות/)?.[1]?.replace(/,/g, "")) - (b.race[0] - a.race[0])) <= Math.max(200, 0.01 * (b.race[0] - a.race[0]))) && `states another gain than ₪${fmt(b.race[0] - a.race[0])}`,
+        why && Math.abs(b.early - a.early) >= 1500 && !(Math.abs(Number(why.match(/הראשונות משלמים כאן ₪([\d,]+)/)?.[1]?.replace(/,/g, "")) - Math.abs(b.early - a.early)) <= 200) && `states another ten-year figure than ₪${fmt(b.early - a.early)}`,
+        b.race[0] - a.race[0] < 0.8 * step && `gains only ₪${fmt(b.race[0] - a.race[0])} at an equal payment`,
+        a.pv > b.pv + nt + 1 && "dearer in present value",
+        a.ten > b.ten + nt + 1 && "worse after ten years",
+        a.five > b.five + step + nt + 1 && "worse after five years",
+        !why && "does not say what it costs beside the saving",
+        why && Math.abs(more) > nt && !why.includes(`${fmt(Math.abs(more))} ${more > 0 ? "יותר" : "פחות"}`) && "states another total",
+        r.proposals.some((x) => x !== p && x.status === "ok" && JSON.stringify(x.rows.map((l) => [l.path_id, l.amount, l.months, l.rate])) === JSON.stringify(p.rows.map((l) => [l.path_id, l.amount, l.months, l.rate]))) && "is another line's mix",
+      ].filter(Boolean);
+      check(!bad.length, `${name}: ${goal}: ${bad.join(", ")}`);
+    }
     check(r.recommended === null || r.proposals.some((p) => p.goal === r.recommended && p.status === "ok"), `${name}: recommended ${r.recommended} is not an ok proposal`);
     // F. The first offered goal that costs no more than the reference; a goal that
     // buys something at a price only when a budget below today's payment asks for it.
@@ -782,7 +869,7 @@ export function verifier(market: MarketSnapshot, forecast: Forecast | null, { lo
       const fP = (p: Proposal) => (p.stress[0] ? p.stress[0].totalPaid - p.stress[0].todayTotalPaid : 0);
       const nt = MATERIAL.neutral(r.proposals.find((p) => p.stress[0])?.stress[0].todayTotalPaid ?? 0);
       const offered = (g: GoalId) => r.proposals.find((p) => p.goal === g && p.status === "ok" && !p.sameAs && sound(p));
-      const first = (["balanced", "savings", "stable", "years", "consolidate", "consolidateSavings", "consolidateNonbank"] as GoalId[]).find((g) => {
+      const first = (["balanced", "savings", "stable", "years", "consolidate", "consolidateSavings", "consolidateNonbank", ...(lowest ? ["togetherSavings"] : [])] as GoalId[]).find((g) => {
         const p = offered(g);
         return p && fP(p) <= nt;
       });
@@ -792,7 +879,36 @@ export function verifier(market: MarketSnapshot, forecast: Forecast | null, { lo
       const both = offered("together");
       const alone = first ? offered(first) : undefined;
       const want = both && fP(both) <= nt && (!alone || W(both) < W(alone) - 1) ? "together" : first ?? (asked ? (["balanced", "payment"] as GoalId[]).find((g) => offered(g)) : undefined) ?? null;
-      check(r.recommended === want, `${name}: recommended ${r.recommended} where the rule picks ${want}`);
+      const rec = r.proposals.find((p) => p.goal === r.recommended && p.status === "ok");
+      const pick = want && r.proposals.find((p) => p.goal === want);
+      if (lowest && rec && pick && rec !== pick) {
+        // /aa111test: another line takes the first pick's place only by value: within today's payment and a tenth of it
+        // above the pick, no worse on any reading, and a gain that is worth the relief given up.
+        const now = due?.reference.monthly ?? r.today.monthly;
+        const [a, b] = onEqualTerms([rec.rows, pick.rows], Math.max(r.today.monthly, ...r.proposals.filter((p) => p.status === "ok").map((p) => p.metrics.monthly)), input.discountRate);
+        const more = rec.metrics.monthly - pick.metrics.monthly;
+        const gain = b.race[0] - a.race[0];
+        const said = rec.reasons.find((x) => x.startsWith("מומלץ על פני") && x.includes(FAIR_REASON)) ?? "";
+        const high = (p: Proposal) => Math.max(...p.stress.map((x) => x.peakMonthly));
+        const top = (x: number[]) => Math.max(...x);
+        const why = [
+          rec.metrics.monthly > Math.max(now, pick.metrics.monthly) + 1 && "over today's payment",
+          !!input.profile.budget && rec.metrics.monthly > input.profile.budget + 1 && "over the typed budget",
+          more > 0.1 * now + 1 && `pays ₪${fmt(more)} a month more`,
+          // (Its own stream here, so within twice the neutral residue; the reader's figures come from the engine's.)
+          gain <= 0 && "no cheaper at an equal payment",
+          a.five > b.five + MATERIAL.cost(r.today.totalCost) + nt && "worse after five years",
+          high(rec) > high(pick) + 2 * MATERIAL.monthly(now) && "a higher worst payment",
+          said.includes("בעוד עשר שנים") && a.ten >= b.ten && "claims a better ten years",
+          said.includes("בתרחיש הגרוע") && top(a.race) > top(b.race) + nt && "claims a better worst case",
+          top(a.race) > top(b.race) + 2 * nt && "dearer in the worst economy",
+          a.pv > b.pv + nt + 1 && "dearer in present value",
+          a.ten > b.ten + nt + 1 && "worse after ten years",
+          gain < 24 * more - 2 * nt && `gains ₪${fmt(gain)} for ₪${fmt(more)} a month`,
+          !said && "gives no reason",
+        ].filter(Boolean);
+        check(!why.length, `${name}: recommended ${r.recommended} over ${want}: ${why.join(", ")}`);
+      } else check(r.recommended === want, `${name}: recommended ${r.recommended} where the rule picks ${want}`);
       if (r.recommended === null && r.proposals.some((p) => p.status === "ok")) wave.recNull++;
     }
   }

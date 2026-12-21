@@ -317,7 +317,7 @@ function ProdTag({ sect }: { sect: Sect }) {
 }
 
 /** Which mix opens when the engine recommends none: the order its own recommendation walks, the lowest payment last. */
-const OPEN_ORDER: GoalId[] = ["cashOut", "balanced", "savings", "stable", "years", "together", "togetherSavings", "consolidate", "consolidateSavings", "consolidateNonbank", "payment", "togetherPayment", "consolidatePayment", "refiNonbank"];
+const OPEN_ORDER: GoalId[] = ["cashOut", "balanced", "savings", "stable", "years", "together", "togetherSavings", "consolidate", "consolidateSavings", "consolidateNonbank", "steady", "togetherSteady", "payment", "togetherPayment", "consolidatePayment", "refiNonbank"];
 
 /**
  * WHAT THE BARS MEASURE: the mortgage after the move, by track, the base the
@@ -430,6 +430,8 @@ const CLOSED_SHOWN = 6;
 const FINDINGS_SHOWN = 3;
 /** "למה התמהיל הזה": the reasons on screen before the rest fold behind "עוד". */
 const REASONS_SHOWN = 2;
+/** (חיסכון בהחזר יציב, when recommended, has two sentences no advisor may miss: why it is, and what it costs more in all.) */
+const reasonsShown = (p: Proposal) => REASONS_SHOWN + ((p.goal === "steady" || p.goal === "togetherSteady") && p.reasons[1]?.startsWith("מומלץ") ? 1 : 0);
 
 export default function AutoMix({ master, forecast, forecastOn, inflation, discountRate, clientName, analysis, profileUrl, onApply, onClose }: Props) {
   const reduce = useReducedMotion();
@@ -1184,7 +1186,8 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
    * a line of its own; a bounded side that is the answer without bounds, or cannot be built, says so in words.
    */
   const compareView = () => {
-    const refi = offered.filter((p) => (p.section ?? "refi") === "refi");
+    // (חיסכון בהחזר יציב is read beside the saving, never built inside bounds.)
+    const refi = offered.filter((p) => (p.section ?? "refi") === "refi" && p.goal !== "steady");
     type Line = ReturnType<typeof linesFor>[number];
     const rows: { key: GoalId; line: Line | null }[] = refi.flatMap((p) =>
       bres ? linesFor(p).map((line): { key: GoalId; line: Line | null } => ({ key: line.q.goal, line })) : [{ key: p.goal, line: null }]
@@ -1766,7 +1769,7 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
                               </span>
                             )}
                           </button>
-                          {boundsKey && sect === "refi" && boundedRows(p)}
+                          {boundsKey && sect === "refi" && p.goal !== "steady" && boundedRows(p)}
                         </div>
                       </Fragment>
                     );
@@ -2214,23 +2217,23 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
                       <h3>למה התמהיל הזה</h3>
                       {/* The first two say why; the rest, one press away, behind the same counted row as the caveats. */}
                       <ul className="mx-reasons">
-                        {current.reasons.slice(0, REASONS_SHOWN).map((r, i) => (
+                        {current.reasons.slice(0, reasonsShown(current)).map((r, i) => (
                           <li key={i}>
                             <Rich text={r} />
                           </li>
                         ))}
                       </ul>
-                      {current.reasons.length > REASONS_SHOWN && (
+                      {current.reasons.length > reasonsShown(current) && (
                         <Disclosure
                           id="reasons"
                           inline
                           title="עוד"
-                          meta={<span className="mx-acc-n" data-tone="quiet">{current.reasons.length - REASONS_SHOWN}</span>}
+                          meta={<span className="mx-acc-n" data-tone="quiet">{current.reasons.length - reasonsShown(current)}</span>}
                           open={!!more.reasons}
                           onToggle={() => flip("reasons")}
                         >
                           <ul className="mx-reasons">
-                            {current.reasons.slice(REASONS_SHOWN).map((r, i) => (
+                            {current.reasons.slice(reasonsShown(current)).map((r, i) => (
                               <li key={i}>
                                 <Rich text={r} />
                               </li>

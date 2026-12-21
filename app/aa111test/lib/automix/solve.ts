@@ -168,6 +168,12 @@ export type Spec = {
   /** Weight on cost; λ is the share of it that is the worst economy. */
   wCost: number;
   lambda: number;
+  /**
+   * What the cost weight measures in the forecast: every shekel paid (absent), or its present value at the board's
+   * discount rate. A total in shekels rewards paying more a month at dearer money; the present value ranks mixes
+   * nearly as the equal-payment race does (pace.ts), and it is linear, so the solver can minimise it.
+   */
+  measure?: "pv";
   /** Cap on the typed month-one payment of the whole mix. */
   budget: number | null;
   /**
@@ -584,7 +590,8 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
   // ---- objective pieces
   const costW = s.wCost;
   const lam = Math.min(1, Math.max(0, s.lambda));
-  let objConst = s.wMonthly * keptMonthly + costW * (1 - lam) * (keptPaid[0] / U);
+  const cost0 = (x: { paid: Vec; pv?: number }) => (s.measure === "pv" ? x.pv ?? x.paid[0] : x.paid[0]);
+  let objConst = s.wMonthly * keptMonthly + costW * (1 - lam) * (sum(debts.map(cost0)) / U);
   const modelWorst = (costW && lam > 0) || s.worstPaidCap != null;
   if (modelWorst) {
     for (const k of stressK) C.set(WC(k), { min: keptPaid[k] / U });
@@ -745,7 +752,7 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
     const v = `x:${c.key}`;
     const seg = c.segment === "housing" ? "h" : "ap";
     add(v, `fund_${seg}`, 1);
-    add(v, "obj", s.wMonthly * c.monthly * U + costW * (1 - lam) * c.paid[0]);
+    add(v, "obj", s.wMonthly * c.monthly * U + costW * (1 - lam) * cost0(c));
     if (modelWorst) for (const k of stressK) add(v, WC(k), -c.paid[k]);
     if (s.budget !== null) add(v, "budget", c.monthly * U);
     if (s.floor != null) add(v, "floor", c.monthly * U);
@@ -929,7 +936,7 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
     if (k === null) bins.push(z);
     if (k === 1) (seg === "h" ? forcedH : forcedAp).any = true;
     put(`fund_${seg}`, -(d.balance + d.fee + (d.openFee ?? 0)) / U);
-    const o = -(s.wMonthly * d.monthly + costW * (1 - lam) * (d.paid[0] / U));
+    const o = -(s.wMonthly * d.monthly + costW * (1 - lam) * (cost0(d) / U));
     if (k === null) add(z, "obj", o);
     else if (k === 1) fixedObj += o;
     if (modelWorst) for (const kk of stressK) put(WC(kk), d.paid[kk] / U);

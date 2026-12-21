@@ -85,7 +85,14 @@ export type GoalId =
    * מחזור ואיחוד לחיסכון מרבי — mortgage and loans together at no higher a payment than the budget, the least paid
    * overall: the relief the loans free goes into shorter, cheaper mortgage money.
    */
-  | "togetherSavings";
+  | "togetherSavings"
+  /**
+   * חיסכון בהחזר יציב — the mix that is cheapest for a client who pays the same sum every month, where it is another one
+   * than חיסכון מקסימלי. Its payment climbs less over the years; what it pays in all is said beside it. Never asked for by name: it is read beside the saving.
+   */
+  | "steady"
+  /** The same beside מחזור ואיחוד, חיסכון מקסימלי. */
+  | "togetherSteady";
 
 export type PropertyType = "single" | "replacement" | "investment";
 
@@ -178,6 +185,8 @@ export type AutoMixInput = {
    * bank's מחזור with each lender's איחוד, not only with the one that won the איחוד goal itself.
    */
   lenderAlts?: boolean;
+  /** A nested build whose caller reads the savings goal's other answer too (Proposal.twin). */
+  fair?: boolean;
   /**
    * Internal: the household's one reference (today + the cheapest clearing of debt due now), handed by a build to the
    * nested builds it makes on the same master and the same override, so every line of the household is measured
@@ -458,6 +467,8 @@ export type Proposal = {
   bankRefused?: string;
   /** Other lenders' answers to the same goal (AutoMixInput.lenderAlts): read by the combined lines, never shown. */
   alts?: Proposal[];
+  /** On a saving line: the mix that is cheapest at an equal payment (index.ts fairSaving), until steadyLines sets it out as its own line. Between builds only, never shown. */
+  twin?: Proposal;
   /**
    * Which product this is (owner, 2026-12-02: "significant separation between איחוד הלוואות and מחזור"):
    * "refi" = מחזור המשכנתא (the mortgage only; consumer loans stay as they are), "consolidate" = איחוד
