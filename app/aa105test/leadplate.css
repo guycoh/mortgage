@@ -1,0 +1,41 @@
+/* The lead at the far end of the title row (components/LeadPlate.tsx), prefix
+   .ldp-*. Two lines in the height of a one-line row: the plate takes no more room
+   than the keys beside it, so nothing under it moves when the lead is known. */
+
+.ldp {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+  margin-block: -5px;
+}
+/* beside the export keys, a hairline says where the keys end */
+.lgr-masthead-tools:has(.mxp-keys) + .ldp { padding-inline-start: 18px; border-inline-start: 1px solid var(--line-2); }
+
+.ldp-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: var(--primary-tint);
+  color: var(--primary-deep);
+}
+
+.ldp-text { min-width: 0; display: grid; gap: 3px; }
+.ldp-name {
+  margin: 0;
+  overflow: hidden;
+  max-width: 300px;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.ldp-phone { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; color: var(--lgr-2); user-select: all; }
+.ldp-name::selection,
+.ldp-phone::selection { background: var(--primary-tint-2); }
