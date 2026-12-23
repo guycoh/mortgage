@@ -1,0 +1,1096 @@
+/* ============================================================================
+   /aa102test — יכולת החזר.
+
+   theme.css is the design system; this file adds only what a third instrument
+   needs. There is not one hard-coded neutral below — every colour, radius,
+   shadow and curve is a token from the sheet the other two tools are built on.
+
+   THE SHAPE OF THE PAGE, and why it is this shape.
+
+   /aa1 laid the same information out as a 3-column strip, a 4-column grid whose
+   COLUMNS were people and whose ROWS were unlabelled (you learned that row two
+   was income by reading a placeholder), and three summary cards of equal weight
+   — one of which quietly held the only conclusion the tool actually reaches.
+   The two ceilings and the monthly payment sat in different cards and were
+   never compared, which is the single comparison the tool exists to make.
+
+   This is the same figures, re-ordered into the sentence an advisor says out
+   loud:
+
+     1. THE DEAL          a recessed well of assumptions. Purpose first, as five
+                          chips that each state their own מימון מקסימלי, because
+                          that rule is the reason the field exists. Then the
+                          asset, the equity and the terms — borderless, chrome
+                          only under the pointer. Inputs recede; results
+                          elevate.
+     2. THE HOUSEHOLD     a ledger. People are ROWS and the four things you know
+                          about a person are COLUMNS with real headers. Its foot
+                          carries the two sums and the one figure everything
+                          downstream is a fraction of: הכנסה פנויה.
+     3. THE VERDICT       one lit surface, one 46px figure — the monthly payment
+                          — and under it the only gauge on the page: the payment
+                          against the 35% and 40% ceilings, which is the answer.
+
+   FOUR TYPE SIZES carry the hierarchy: 46 hero / 24 sums / 16 field / 12.5
+   label. Everything financial is tabular he-IL.
+
+   COLOUR. Violet is the mortgage and the payment, exactly as everywhere else.
+   The verdict uses the status palette and only the status palette — pos inside
+   the recommended ceiling, warn between the two, neg past the maximum — because
+   rule 6 says identity and status never trade jobs, and here the identity of
+   the debt is not in question. Nothing else on the page is coloured.
+
+   Prefixed lgr-ab- so it cannot collide with the ledger or the reverse tool.
+   ========================================================================== */
+
+/* ======================================================== 1. the deal card */
+/* Three rows that read as one sentence: whose numbers and what for; then the
+   EQUATION — the two figures you type, the operator between them, and the
+   mortgage they produce, all at one size; then the same three numbers as a
+   bar. The first build put these inputs in a recessed grey well at the
+   smallest size on the page — "inputs recede" taken one step too far, since
+   these two inputs are the deal itself. */
+
+.lgr-ab-deal { margin-bottom: 16px; overflow: hidden; }
+
+/* --- row one: whose file this is, and what the mortgage is for --- */
+.lgr-ab-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 18px;
+  padding: 11px 14px 11px;
+  border-bottom: 1px solid var(--line);
+  background: var(--card-2);
+}
+
+/* WHOSE FIGURES, and where they came from. A pre-filled number that looks typed
+   is a number nobody rechecks, so the bar states its provenance out loud
+   instead of hiding it in a chip at the far end. */
+.lgr-ab-who {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  flex: none;
+  padding-inline: 6px 20px;
+  border-inline-end: 1px solid var(--line-2);
+}
+.lgr-ab-who-ico {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border-radius: 11px;
+  background: var(--card-3);
+  color: var(--lgr-4);
+  transition: background var(--t) var(--ease), color var(--t) var(--ease);
+}
+/* Green only once something has actually landed — the tone is the claim. */
+.lgr-ab-who[data-live] .lgr-ab-who-ico { background: var(--pos-tint); color: var(--pos); }
+.lgr-ab-who-t { font-size: 13.5px; font-weight: 700; letter-spacing: -0.012em; color: var(--ink); }
+.lgr-ab-who-s { margin-top: 1px; font-size: 11.5px; font-weight: 600; color: var(--lgr-4); white-space: nowrap; }
+.lgr-ab-who[data-live] .lgr-ab-who-s { color: var(--pos); }
+
+/* --- THE PURPOSE, as five chips instead of a dropdown --- */
+/* It is the most consequential control on the page — it alone sets אחוז מימון
+   מקסימלי — and a native select showed one option at a time with its rule
+   printed underneath as a footnote. Five chips show all five rules at once, so
+   choosing between them is a comparison rather than a memory test.
+
+   The fill is a SINGLE OBJECT THAT MOVES (Motion layoutId, same spring as the
+   tool switch overhead). One chip lighting up as another goes out reads as five
+   buttons; a fill with a position reads as one control. */
+.lgr-ab-purpose-wrap { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1; }
+.lgr-ab-purpose-l {
+  flex: none;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--lgr-3);
+  white-space: nowrap;
+}
+/* The track takes the room the bar has left. Five content-sized chips huddled
+   against the label left a third of the row empty, which read as an alignment
+   accident rather than as a control. */
+.lgr-ab-purpose {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: stretch;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--line-2);
+  border-radius: 13px;
+  background: var(--card-3);
+  box-shadow: inset 0 1px 2px rgba(23, 23, 30, 0.05);
+}
+.lgr-ab-chip {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 7px 13px 8px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  font-family: var(--ui);
+  color: var(--lgr-3);
+  cursor: pointer;
+  transition: color 180ms var(--ease);
+}
+.lgr-ab-chip:hover:not([data-on="true"]) { color: var(--ink); }
+.lgr-ab-chip[data-on="true"] { color: var(--primary-deep); }
+.lgr-ab-chip:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--focus-ring-strong); }
+/* The travelling face. White with a real contact shadow — it lifts out of the
+   sunken track rather than tinting a piece of it. */
+.lgr-ab-chip-fill {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 0.5px 1px rgba(0, 0, 0, 0.08), 0 2px 5px -2px rgba(0, 0, 0, 0.14),
+    inset 0 0 0 1px var(--primary-line);
+}
+.lgr-ab-chip-in { position: relative; z-index: 1; display: block; }
+.lgr-ab-chip-t {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+/* The rule the chip carries. Muted until it is the chosen one, then it is the
+   figure this whole page is bounded by and it says so in the ink. */
+.lgr-ab-chip-n {
+  display: block;
+  margin-top: 2px;
+  font-family: var(--num);
+  font-variant-numeric: tabular-nums lining-nums;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--lgr-4);
+  transition: color 180ms var(--ease);
+}
+.lgr-ab-chip[data-on="true"] .lgr-ab-chip-n { color: var(--primary); }
+
+/* --- row two: the equation --- */
+/* Top-aligned so every label sits on one line and every figure on the next;
+   the operators are dropped to the figures' own line. */
+.lgr-ab-eq {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px 18px;
+  padding: 16px 22px 12px;
+}
+
+/* ONE MEMBER of the equation: label over figure over a reserved caption line —
+   so answering a field never moves the row. */
+.lgr-ab-term { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; }
+.lgr-ab-term-l {
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  color: var(--lgr-3);
+  white-space: nowrap;
+}
+/* The result's label carries the ink — it is the figure the section exists to
+   produce, and its name should be found first. */
+.lgr-ab-term[data-out="true"] .lgr-ab-term-l { color: var(--ink); font-weight: 700; }
+
+/* THE FIELD IS THE FIGURE. Chrome only under the pointer or the caret, exactly
+   like the reverse tool's hero — negative margin so the resting figure aligns
+   with its label rather than sitting 10px in from it. */
+.lgr-ab-term-well {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 7px;
+  margin-inline: -10px;
+  padding: 2px 10px 3px;
+  border-radius: 10px;
+  background: transparent;
+  box-shadow: 0 0 0 1px transparent;
+  transition: background var(--t) var(--ease), box-shadow 120ms var(--ease);
+}
+.lgr-ab-term-well:hover { background: var(--card-3); }
+.lgr-ab-term-well:focus-within {
+  background: #fff;
+  background-image: none;
+  box-shadow: 0 0 0 1px var(--line-2), 0 0 0 3px var(--focus-ring-strong);
+}
+/* Unanswered: a dashed rule under the figure line — the one affordance on
+   fields that otherwise have no chrome at all. */
+.lgr-ab-term-well[data-empty] {
+  background-image: repeating-linear-gradient(90deg, var(--edge) 0 4px, transparent 4px 7px);
+  background-size: calc(100% - 20px) 1.5px;
+  background-position: bottom 1px center;
+  background-repeat: no-repeat;
+}
+.lgr-ab-term-in {
+  field-sizing: content;
+  min-width: 2ch;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  outline: none;
+  font-family: var(--num);
+  font-variant-numeric: tabular-nums lining-nums;
+  font-size: 27px;
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  line-height: 1.15;
+  color: var(--ink);
+  direction: ltr;
+  text-align: left;
+}
+.lgr-ab-term-in::placeholder { font-weight: 400; color: var(--lgr-placeholder); opacity: 1; }
+.lgr-ab-term-cur { font-size: 16px; font-weight: 500; color: var(--lgr-4); }
+
+/* THE RESULT — same size, no well: output is stated, not typed. Violet-deep,
+   because the figure IS the mortgage and that is its ink everywhere here. */
+.lgr-ab-term-v {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 7px;
+  padding: 2px 0 3px;
+  font-family: var(--num);
+  font-variant-numeric: tabular-nums lining-nums;
+  font-size: 27px;
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  line-height: 1.15;
+  color: var(--primary-deep);
+  unicode-bidi: isolate;
+  white-space: nowrap;
+}
+.lgr-ab-term-v[data-empty] { color: var(--lgr-placeholder); font-weight: 400; }
+.lgr-ab-term-v[data-empty] .lgr-ab-term-cur { color: inherit; opacity: 0.7; }
+
+/* The reserved caption line. Quiet fact by default, warn when it is the
+   shortfall speaking. */
+.lgr-ab-term-c {
+  display: block;
+  min-height: 16px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--lgr-4);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.lgr-ab-term-c[data-warn="true"] { color: var(--warn); font-weight: 700; }
+
+/* The operators — on the figures' line, in the quietest ink that still reads.
+   Their top margin is the label line's height plus its gap. */
+.lgr-ab-eq-op {
+  margin-top: 21px;
+  font-family: var(--num);
+  font-size: 23px;
+  font-weight: 400;
+  line-height: 1.3;
+  color: var(--lgr-placeholder);
+  user-select: none;
+}
+
+/* The rule between the equation and the terms priced on top of it. */
+.lgr-ab-eq-sep { align-self: stretch; width: 1px; margin-inline: 8px; background: var(--line); }
+
+/* ONE ASSUMPTION. Borderless by default: the value is the interface, and the
+   box only exists while you are pointing at it or typing in it. A row of six of
+   these reads as a sentence of facts rather than as a form standing between you
+   and the result. */
+.lgr-ab-a { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; text-align: center; }
+.lgr-ab-a-l {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 5px;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  color: var(--lgr-3);
+  white-space: nowrap;
+}
+.lgr-ab-a-l i { font-style: normal; font-size: 11px; font-weight: 500; color: var(--lgr-4); }
+
+/* 1fr / value / 1fr, so whatever the ₪ or the "30 שנ׳" beside a figure weighs,
+   the figure itself lands under the middle of its own label. */
+.lgr-ab-a-well {
+  display: inline-grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: baseline;
+  padding: 4px 10px 5px;
+  border-radius: 10px;
+  background: transparent;
+  box-shadow: 0 0 0 1px transparent;
+  transition: background var(--t) var(--ease), box-shadow 120ms var(--ease);
+}
+.lgr-ab-a-well > .lgr-ab-a-fix:first-child { justify-self: end; padding-inline-end: 5px; }
+.lgr-ab-a-well > .lgr-ab-a-fix:last-child { justify-self: start; padding-inline-start: 5px; }
+/* AN UNANSWERED FIELD. A dashed rule drawn as a background, so it costs no
+   layout and cannot shift the row — the one affordance on a bar whose fields
+   otherwise have no chrome at all. */
+.lgr-ab-a-well[data-empty] {
+  background-image: repeating-linear-gradient(90deg, var(--edge) 0 4px, transparent 4px 7px);
+  background-size: 100% 1.5px;
+  background-position: bottom center;
+  background-repeat: no-repeat;
+}
+/* On the deal card's white ground the hover surface is a tint, not white. */
+.lgr-ab-a-well:hover { background-color: var(--card-3); }
+.lgr-ab-a-well:focus-within {
+  background-color: #fff;
+  background-image: none;
+  box-shadow: 0 0 0 1px var(--line-2), 0 0 0 3px var(--focus-ring-strong);
+}
+.lgr-ab-a-in {
+  /* The box is exactly its text. `size` counts characters against the font's
+     AVERAGE advance, and tabular digits at -0.025em are not that. */
+  field-sizing: content;
+  min-width: 1.5ch;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  outline: none;
+  font-family: var(--num);
+  font-variant-numeric: tabular-nums lining-nums;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+  color: var(--ink);
+  direction: ltr;
+  text-align: center;
+}
+.lgr-ab-a-in::placeholder { font-weight: 400; color: var(--lgr-placeholder); opacity: 1; }
+/* שווי הנכס moves every other figure on the page, so it is the one assumption
+   allowed to be bigger than its neighbours. */
+.lgr-ab-a[data-big] .lgr-ab-a-in { font-size: 26px; font-weight: 700; letter-spacing: -0.035em; }
+.lgr-ab-a[data-big] .lgr-ab-a-fix { font-size: 17px; }
+.lgr-ab-a-in[type="number"] { -moz-appearance: textfield; appearance: textfield; }
+.lgr-ab-a-in[type="number"]::-webkit-outer-spin-button,
+.lgr-ab-a-in[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.lgr-ab-a-fix { font-size: 15px; font-weight: 500; color: var(--lgr-4); }
+/* nowrap: "30 שנ׳" has a space in it, and on a tight bar it took the licence. */
+.lgr-ab-a-yrs { font-size: 12px; font-weight: 600; color: var(--lgr-4); white-space: nowrap; }
+
+/* --- THE DEAL, AS ONE BAR --- */
+/* שווי הנכס is the bar's whole length; the dark stretch is the client's own
+   money, the violet stretch is the bank's, and the flag across it is the
+   purpose's rule. The three readouts above state the same facts as figures —
+   this is the version a client sitting across the desk reads in one glance:
+   the dark part has to reach the flag. */
+.lgr-ab-fund {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 22px 14px;
+  border-top: 1px solid var(--line);
+}
+.lgr-ab-fund-l { flex: none; font-size: 12.5px; font-weight: 600; color: var(--lgr-3); white-space: nowrap; }
+.lgr-ab-fund-track {
+  position: relative;
+  display: flex;
+  flex: 1;
+  height: 30px;
+  /* room for the flag's label above the bar */
+  margin-top: 14px;
+  border-radius: 8px;
+  background: var(--card-3);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06);
+}
+.lgr-ab-fund-seg {
+  position: relative;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  min-width: 0;
+  transition: width 0.4s var(--ease);
+}
+/* The client's own money — the ink, because it is the part that is already
+   real. Identity colour goes to the debt, exactly as everywhere else. */
+.lgr-ab-fund-seg[data-k="equity"] {
+  background: linear-gradient(180deg, #4a4d55, #3a3d45);
+  border-start-start-radius: 8px;
+  border-end-start-radius: 8px;
+}
+/* The stretch the equity should have covered and does not. It reads as a gap
+   in the bar, not as a third kind of money: the well's own ground, washed
+   warn, hatched so it says "missing" rather than "allocated". */
+.lgr-ab-fund-seg[data-k="gap"] {
+  background: repeating-linear-gradient(-45deg, var(--warn-tint) 0 5px, #fff 5px 9px);
+  box-shadow: inset 0 0 0 1px var(--warn-line);
+}
+.lgr-ab-fund-seg[data-k="loan"] {
+  background: linear-gradient(180deg, #6b64de, var(--primary));
+  border-start-end-radius: 8px;
+  border-end-end-radius: 8px;
+}
+/* One label per segment, in the segment's own light. Clipped by the segment
+   rather than wrapped — JSX already drops it below 16%. */
+.lgr-ab-fund-t {
+  padding-inline: 11px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.85);
+  white-space: nowrap;
+}
+.lgr-ab-fund-t b {
+  font-family: var(--num);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  color: #fff;
+  unicode-bidi: isolate;
+}
+/* THE FLAG — the purpose's rule, drawn through the bar and past its top edge so
+   the label can sit above the money it measures. It turns warn when the equity
+   falls short, because at that moment it is the thing being violated. */
+.lgr-ab-fund-tick {
+  position: absolute;
+  top: -7px;
+  bottom: -3px;
+  width: 2px;
+  translate: 0;
+  background: var(--ink);
+  border-radius: 1px;
+  pointer-events: none;
+}
+.lgr-ab-fund-tick em {
+  position: absolute;
+  top: -14px;
+  inset-inline-start: 50%;
+  translate: 6px 0;
+  font-style: normal;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0;
+  color: var(--lgr-2);
+  white-space: nowrap;
+}
+/* RTL: the label hangs to the tick's left; translate flips with direction. */
+[dir="rtl"] .lgr-ab-fund-tick em,
+.lgr-root .lgr-ab-fund-tick em { translate: -6px 0; inset-inline-start: auto; inset-inline-end: 50%; }
+.lgr-ab-fund-tick[data-short] { background: var(--warn); }
+.lgr-ab-fund-tick[data-short] em { color: var(--warn); }
+
+/* The strip's figures restated under the bar — a narrow-screen affordance,
+   dormant wherever the in-segment labels have the room to speak for
+   themselves. Styled here, shown by the 620px block. */
+.lgr-ab-fund-cap { display: none; flex-wrap: wrap; gap: 4px 16px; font-size: 11.5px; font-weight: 600; color: var(--lgr-3); }
+.lgr-ab-fund-cap > span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.lgr-ab-fund-cap > span::before { content: ""; width: 8px; height: 8px; border-radius: 3px; flex: none; }
+.lgr-ab-fund-cap > span[data-k="equity"]::before { background: #3a3d45; }
+.lgr-ab-fund-cap > span[data-k="loan"]::before { background: var(--primary); }
+.lgr-ab-fund-cap > span[data-k="gap"] { color: var(--warn); }
+.lgr-ab-fund-cap > span[data-k="gap"]::before {
+  background: repeating-linear-gradient(-45deg, var(--warn-tint) 0 3px, #fff 3px 5px);
+  box-shadow: inset 0 0 0 1px var(--warn-line);
+}
+.lgr-ab-fund-cap b {
+  font-family: var(--num);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  color: var(--ink);
+  unicode-bidi: isolate;
+}
+.lgr-ab-fund-cap > span[data-k="gap"] b { color: var(--warn); }
+
+/* Tertiary: it undoes, it does not act. Text until you point at it. */
+.lgr-ab-reset {
+  align-self: center;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  font-family: var(--ui);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--lgr-4);
+  cursor: pointer;
+  transition: background var(--t) var(--ease), color var(--t) var(--ease);
+}
+.lgr-ab-reset:hover { background: var(--card-3); color: var(--ink); }
+.lgr-ab-reset:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--focus-ring-strong); }
+
+/* ====================================================== 2. the household sheet */
+/* PEOPLE ARE ROWS. In /aa1 the people were columns and the rows were unlabelled
+   — which row was income and which was loans could only be learned by reading a
+   placeholder inside a box. Four real column headers and three named rows costs
+   nothing and removes the guessing. */
+
+.lgr-ab-sheet { margin-bottom: 20px; overflow: hidden; }
+
+.lgr-ab-tbl { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.lgr-ab-tbl col.lgr-ab-c-who { width: 25%; }
+.lgr-ab-tbl col.lgr-ab-c-age { width: 13%; }
+
+.lgr-ab-tbl thead th {
+  padding: 11px 14px 10px;
+  text-align: start;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: -0.005em;
+  color: #2f323a;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--line-2);
+}
+.lgr-ab-tbl thead th i {
+  font-style: normal;
+  margin-inline-start: 5px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--lgr-4);
+}
+.lgr-ab-tbl tbody td,
+.lgr-ab-tbl tbody th { padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+/* The row header is a name, not a caption — it carries no extra weight of its
+   own, because the block inside it already sets its own. */
+.lgr-ab-tbl tbody th { text-align: start; font-weight: 400; }
+.lgr-ab-tbl tbody tr > * { transition: background var(--t) var(--ease) var(--t-exit-delay); }
+/* Reading across one person's figures is the job — the row you are on says so. */
+.lgr-ab-tbl tbody tr:hover > * { background: var(--card-2); transition-delay: 0ms; }
+.lgr-ab-tbl tbody tr:focus-within > * { background: var(--primary-wash); }
+.lgr-ab-tbl tbody tr:last-child > * { border-bottom: 0; }
+
+/* WHO THIS ROW IS. A glyph in a disc, the name at reading weight, and — for the
+   guarantor — the rule that makes their income count differently. */
+.lgr-ab-name { display: flex; align-items: center; gap: 11px; padding-inline-start: 6px; min-width: 0; }
+.lgr-ab-name-ico {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border-radius: 11px;
+  background: var(--primary-tint);
+  color: var(--primary);
+}
+.lgr-ab-tbl tr[data-half] .lgr-ab-name-ico { background: var(--card-3); color: var(--lgr-3); }
+.lgr-ab-name > span:last-child { display: block; min-width: 0; }
+.lgr-ab-name-t { display: block; font-size: 14px; font-weight: 700; letter-spacing: -0.015em; color: var(--ink); }
+.lgr-ab-name-s { display: block; margin-top: 1px; font-size: 11.5px; font-weight: 500; color: var(--lgr-4); }
+
+/* AN EDITABLE FIELD. Bordered and placeholdered, because on a sheet that also
+   prints calculated figures the border IS the difference. Big: 44px tall, 16px
+   tabular — these are the numbers the whole page is built out of. */
+.lgr-ab-in {
+  width: 100%;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-sm);
+  background: #fff;
+  font-family: var(--num);
+  font-variant-numeric: tabular-nums lining-nums;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+  outline: none;
+  direction: ltr;
+  text-align: right;
+  transition: border-color var(--t) var(--ease), box-shadow 120ms var(--ease);
+}
+.lgr-ab-in::placeholder { font-weight: 400; color: var(--lgr-placeholder); opacity: 1; letter-spacing: 0; }
+.lgr-ab-in:hover { border-color: var(--edge); }
+.lgr-ab-in:focus { border-color: var(--focus); box-shadow: 0 0 0 2px var(--focus-ring-strong); }
+/* The ₪ sits inside the field, quiet, and never moves — money fields are the
+   ones an advisor tabs through fastest, and a mark anchored to the box tells
+   them which column they are in without reading a header.
+   The wrapper is LTR ON PURPOSE. The input inside it is LTR (a figure must
+   never be walked by the bidi algorithm) and right-aligned, so its digits grow
+   towards the box's LEFT edge; a mark placed with `inset-inline-start` under
+   the RTL cell would land on the right — the same edge as the digits — and the
+   two would sit on top of each other the moment a seven-figure income was
+   typed. Made LTR, the mark leads the number and the padding that reserves its
+   room is measured from the same side. */
+.lgr-ab-field { position: relative; display: block; direction: ltr; }
+.lgr-ab-field > .lgr-ab-in { padding-inline-start: 26px; }
+.lgr-ab-cur {
+  position: absolute;
+  inset-inline-start: 12px;
+  top: 50%;
+  translate: 0 -50%;
+  font-family: var(--num);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--lgr-4);
+  pointer-events: none;
+}
+/* NOT APPLICABLE — a stated blank, so an empty cell never reads as a field that
+   failed to render. */
+.lgr-ab-nil { display: block; padding-inline: 12px; font-size: 15px; color: var(--lgr-placeholder); }
+
+/* WHAT THIS ROW CONTRIBUTES — calculated, and it looks it: flat on the paper,
+   no border, no placeholder. That is the sheet's whole rule for telling a
+   figure you type from a figure you are given, and it is why this column can
+   sit between two columns of inputs without being mistaken for one. */
+.lgr-ab-calc {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-inline: 12px;
+  font-family: var(--num);
+  font-variant-numeric: tabular-nums lining-nums;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+  white-space: nowrap;
+}
+/* THE HALVING, stated where its effect is. A guarantor's income counts at 50%
+   and /aa1 applied it in silence; this is the rule riding on the figure it
+   produced, rather than a note hanging off the field it consumed. */
+.lgr-ab-calc-b {
+  padding: 2px 7px;
+  border-radius: 7px;
+  background: var(--card-3);
+  color: var(--lgr-3);
+  font-family: var(--ui);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+/* The column head is a calculated column too, so it says so in the same ink as
+   the figures under it rather than in the input columns' near-black. */
+.lgr-ab-tbl thead th[data-calc] { color: var(--lgr-3); }
+.lgr-ab-c-sum { width: 17%; }
+
+/* --- the totals row: sums UNDER the columns they add up --- */
+.lgr-ab-tf th,
+.lgr-ab-tf td {
+  padding: 10px 8px 12px;
+  border-top: 1px solid var(--line-2);
+  vertical-align: top;
+}
+.lgr-ab-tf th {
+  padding-inline-start: 14px;
+  text-align: start;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: -0.005em;
+  color: var(--lgr-2);
+  white-space: nowrap;
+}
+/* On the column's own end edge — the same 12px inset the inputs above align
+   their digits to, so a total sits directly under the figures it sums. The
+   mini-labels are gone: the column head names the column. */
+.lgr-ab-tf-v {
+  display: block;
+  padding-inline-end: 12px;
+  font-family: var(--num);
+  font-variant-numeric: tabular-nums lining-nums;
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.025em;
+  color: var(--ink);
+  direction: ltr;
+  unicode-bidi: isolate;
+  text-align: right;
+  white-space: nowrap;
+}
+.lgr-ab-tf-v[data-empty] { color: var(--lgr-placeholder); font-weight: 400; letter-spacing: 0.02em; }
+
+/* --- THE RESULT BAND — the ledger closes --- */
+/* Double-ruled off the totals, full width, one figure. הכנסה פנויה is what
+   every ceiling downstream is a fraction of, so it gets the close-of-ledger
+   treatment: name in full ink, the formula said quietly beside it, the figure
+   at a size only the verdict's hero beats. */
+.lgr-ab-free {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 13px 16px 15px;
+  border-top: 1.5px solid var(--ink);
+  background: var(--card-2);
+}
+.lgr-ab-free-l {
+  flex: none;
+  font-family: var(--display);
+  font-size: 14.5px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.lgr-ab-free-f {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--lgr-4);
+  white-space: nowrap;
+}
+.lgr-ab-free-v {
+  margin-inline-start: auto;
+  font-family: var(--num);
+  font-variant-numeric: tabular-nums lining-nums;
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  color: var(--ink);
+  direction: ltr;
+  unicode-bidi: isolate;
+  white-space: nowrap;
+}
+.lgr-ab-free-v[data-empty] { color: var(--lgr-placeholder); font-weight: 400; letter-spacing: 0.02em; }
+.lgr-ab-free[data-neg] .lgr-ab-free-v { color: var(--neg); }
+
+/* ========================================================= 3. the verdict */
+/* THE ONE LIT SURFACE. Everything above it is either recessed or ruled; this is
+   the only block on the page carrying real elevation, because it is the only
+   block that answers the question. */
+
+.lgr-ab-hero {
+  position: relative;
+  overflow: hidden;
+  padding: 15px 20px 17px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r);
+  background: #fff;
+  box-shadow: var(--shadow-hover);
+}
+.lgr-ab-hero[data-empty] { box-shadow: var(--shadow); }
+
+/* THE CARD CARRIES ITS VERDICT. A 3px rule down the start edge and the faintest
+   wash out of that corner — atmosphere, not signal: the chip says it in words
+   and the gauge says it in a position, so this never has to be decoded, only
+   felt. Status colour doing status work, which is the one job it has here. */
+.lgr-ab-hero[data-tone="ok"] { --tone: var(--pos); }
+.lgr-ab-hero[data-tone="warn"] { --tone: var(--warn); }
+.lgr-ab-hero[data-tone="over"] { --tone: var(--neg); }
+.lgr-ab-hero[data-tone]::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: 3px;
+  background: var(--tone);
+}
+.lgr-ab-hero[data-tone]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  /* RTL: 100% 0% is the start corner — where the rule and the figure are. */
+  background: radial-gradient(115% 90% at 100% 0%, color-mix(in srgb, var(--tone) 6%, transparent), transparent 62%);
+}
+.lgr-ab-hero > * { position: relative; z-index: 1; }
+
+/* ONE BAND, ONE BASELINE. Caption, figure and the qualifying sentence read
+   ACROSS rather than stacking — the first build put all three in the start
+   corner, so a card with no gauge and no chip (nothing entered in the
+   household yet) was two thirds empty air. */
+.lgr-ab-band { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; }
+.lgr-ab-band-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; min-width: 0; }
+.lgr-ab-hero-cap {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: -0.005em;
+  color: var(--lgr-2);
+  white-space: nowrap;
+}
+.lgr-ab-hero-fig {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  font-family: var(--num);
+  font-variant-numeric: tabular-nums lining-nums;
+  font-size: 40px;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  line-height: 1.1;
+  color: var(--ink);
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+.lgr-ab-hero-cur { font-size: 20px; font-weight: 500; color: var(--lgr-4); }
+.lgr-ab-hero-fig[data-empty] { color: var(--lgr-placeholder); font-weight: 600; font-size: 30px; }
+.lgr-ab-hero-fig[data-empty] .lgr-ab-hero-cur { color: inherit; opacity: 0.7; font-size: 17px; }
+/* Inline text, not a flex row: the figures inside it are bidi-isolated and need
+   ordinary word spacing around them. */
+.lgr-ab-hero-sub { font-size: 13px; line-height: 1.5; color: var(--lgr-3); }
+.lgr-ab-hero-sub b { font-weight: 700; color: var(--ink); }
+.lgr-ab-hero-sub .lgr-ab-dot { margin-inline: 7px; color: var(--lgr-placeholder); }
+
+/* nothing entered yet — the mark sits on the band's own line rather than in a
+   52px tile, because a tile is a block and this state has no block to fill */
+.lgr-ab-hero-mark {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  align-self: center;
+  border-radius: 10px;
+  background: var(--primary-tint);
+  color: var(--primary);
+}
+
+/* THE VERDICT CHIP. The only place on this page a status colour is allowed a
+   fill, because it is the only claim the page makes rather than reports. */
+.lgr-ab-verdict {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 16px 10px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--tone-line);
+  background: var(--tone-tint);
+  color: var(--tone);
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+.lgr-ab-verdict[data-tone="ok"] { --tone: var(--pos); --tone-tint: var(--pos-tint); --tone-line: var(--pos-line); }
+.lgr-ab-verdict[data-tone="warn"] { --tone: var(--warn); --tone-tint: var(--warn-tint); --tone-line: var(--warn-line); }
+.lgr-ab-verdict[data-tone="over"] { --tone: var(--neg); --tone-tint: var(--neg-tint); --tone-line: var(--neg-line); }
+
+/* --- the gauge: the payment against its two ceilings --- */
+/* THE ONE BAR ON THE PAGE. Its full length is the MAXIMUM ceiling, so the track
+   itself is the capacity and the fill is what this mortgage spends of it. The
+   recommended ceiling is a rule across it at 87.5% (35 is seven eighths of 40),
+   and the stretch past that rule carries the warn wash — so "how close to the
+   edge is this" is answered by looking, not by comparing three figures in three
+   cards the way /aa1 asked you to. */
+
+/* Ruled off the band above it: the price is one statement, how it sits against
+   the household's capacity is the next. */
+.lgr-ab-gauge { margin-top: 15px; padding-top: 15px; border-top: 1px solid var(--line); }
+.lgr-ab-track {
+  position: relative;
+  height: 16px;
+  border-radius: 99px;
+  /* start edge is the RIGHT edge in RTL, so the gradient runs to the left */
+  background: linear-gradient(to left, var(--card-3) 0 87.5%, var(--warn-tint) 87.5% 100%);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06);
+  overflow: hidden;
+}
+.lgr-ab-fill {
+  height: 100%;
+  border-start-end-radius: 99px;
+  border-end-end-radius: 99px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--tone) 82%, #fff), var(--tone));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  transition: width 0.45s var(--ease), background 0.25s var(--ease);
+}
+.lgr-ab-fill[data-tone="ok"] { --tone: var(--pos); }
+.lgr-ab-fill[data-tone="warn"] { --tone: var(--warn); }
+.lgr-ab-fill[data-tone="over"] { --tone: var(--neg); }
+/* The recommended line. Drawn over the fill so it is legible whichever side of
+   it the payment lands on. */
+.lgr-ab-mark {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 87.5%;
+  width: 2px;
+  background: #fff;
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.22);
+}
+
+/* The two ceilings and the ratio, named under the bar they describe. Three
+   cells, so the eye reads them as one strip rather than as loose captions. */
+.lgr-ab-scale {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 28px;
+  margin-top: 12px;
+}
+.lgr-ab-scale-i { display: flex; align-items: baseline; gap: 8px; font-size: 12.5px; font-weight: 600; color: var(--lgr-3); white-space: nowrap; }
+.lgr-ab-scale-i b {
+  font-family: var(--num);
+  font-variant-numeric: tabular-nums lining-nums;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+/* No swatches. A dot beside each ceiling read as a legend for the bar, and the
+   bar's colours are not zones — the wash marks the stretch BETWEEN the two
+   ceilings and the fill's hue is the verdict. A legend that has to be explained
+   is furniture. */
+.lgr-ab-scale-i[data-end="true"] { margin-inline-start: auto; }
+/* יחס החזר is the sentence the whole gauge compresses into. */
+.lgr-ab-ratio { display: flex; align-items: baseline; gap: 9px; font-size: 12.5px; font-weight: 600; color: var(--lgr-3); }
+.lgr-ab-ratio b {
+  font-family: var(--num);
+  font-variant-numeric: tabular-nums lining-nums;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  color: var(--tone, var(--ink));
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+.lgr-ab-ratio[data-tone="ok"] { --tone: var(--pos); }
+.lgr-ab-ratio[data-tone="warn"] { --tone: var(--warn); }
+.lgr-ab-ratio[data-tone="over"] { --tone: var(--neg); }
+
+/* A rule that failed, or a household whose loans have eaten its income. It
+   earns its tint — it is the one thing on the page that must stop the reader. */
+.lgr-ab-notice {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 16px;
+  padding: 11px 14px;
+  border: 1px solid var(--neg-line);
+  border-radius: var(--r-sm);
+  background: var(--neg-tint);
+  color: var(--neg);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* --------------------------------------------------------------- the footnote */
+
+.lgr-ab-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 18px;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--lgr-4);
+}
+
+/* ------------------------------------------------------------------ narrow */
+/* Desktop-first. The household stays a table down to 620px — three people whose
+   figures cannot be read against each other are not a household — and the
+   assumptions row wraps group by group. */
+
+@media (max-width: 1080px) {
+  .lgr-ab-chip { padding-inline: 9px; }
+  .lgr-ab-chip-t { font-size: 12.5px; }
+  .lgr-ab-eq { gap: 12px 14px; padding-inline: 16px; }
+  .lgr-ab-term-in,
+  .lgr-ab-term-v { font-size: 23px; }
+}
+
+@media (max-width: 900px) {
+  .lgr-ab-purpose-wrap { width: 100%; }
+  .lgr-ab-hero-fig { font-size: 38px; }
+  .lgr-ab-hero-cur { font-size: 19px; }
+  /* the terms and the reset drop to their own line; the equation keeps its
+     three members and two operators together */
+  .lgr-ab-eq-sep { display: none; }
+}
+
+@media (max-width: 620px) {
+  /* --- the deal card. The who-block takes its own line; the purpose stacks
+     its label over a 2-up grid of chips — five nowrap chips sharing one 390px
+     row were overlapping each other's text, which is the one thing a control
+     must never do. --- */
+  .lgr-ab-top { padding: 10px 12px; }
+  .lgr-ab-who { border-inline-end: 0; padding-inline: 2px; }
+  /* flex-basis 100%, not the inherited basis-0: the wrap must take its own
+     row, not split one with the client block. */
+  .lgr-ab-purpose-wrap { flex: 1 1 100%; flex-direction: column; align-items: stretch; gap: 7px; }
+  .lgr-ab-purpose-l { padding-inline-start: 2px; }
+  .lgr-ab-purpose { display: grid; grid-template-columns: 1fr 1fr; }
+  .lgr-ab-chip { padding-block: 8px 9px; }
+
+  /* --- THE EQUATION BECOMES A GRID. Two typed figures side by side, the
+     result full-width under them, then the terms — the written-out operators
+     go, because at this width they stranded on lines of their own, and an
+     "=" floating alone says less than the captions every member already
+     carries. The captions may wrap; reserving one line each. --- */
+  .lgr-ab-eq { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 14px 14px 12px; }
+  .lgr-ab-eq-op,
+  .lgr-ab-eq-sep { display: none; }
+  .lgr-ab-term[data-out="true"] { grid-column: 1 / -1; padding-top: 10px; border-top: 1px dashed var(--line-2); }
+  .lgr-ab-term-in,
+  .lgr-ab-term-v { font-size: 22px; }
+  .lgr-ab-term-c { white-space: normal; }
+  /* the terms sit flush start like the equation members above them */
+  .lgr-ab-a { align-items: flex-start; text-align: start; }
+  .lgr-ab-a-l { justify-content: flex-start; }
+  .lgr-ab-a-well { margin-inline-start: -10px; }
+  .lgr-ab-a-in { font-size: 18px; }
+  .lgr-ab-reset { grid-column: 1 / -1; justify-self: end; }
+
+  /* --- the funding strip: label above, bar, figures below. The in-segment
+     labels clipped mid-figure at this width, and a truncated amount reads as
+     a wrong amount. --- */
+  .lgr-ab-fund { flex-direction: column; align-items: stretch; gap: 2px; padding: 12px 14px 14px; }
+  /* flex:none — the base `flex: 1` was sizing the ROW layout's width; in a
+     column it becomes a zero height-basis and the bar vanishes. */
+  .lgr-ab-fund-track { flex: none; margin-top: 18px; }
+  .lgr-ab-fund-t { display: none; }
+  .lgr-ab-fund-cap { display: flex; margin-top: 9px; }
+
+  /* --- THE SHEET BECOMES PERSON-CARDS. Six columns at 390px meant headers
+     overlapping headers and inputs four digits wide. Each row is a block now:
+     the name on its own line, the fields 2-up beneath it, each stating its
+     own small label (data-l) because the column heads are gone. Cells whose
+     only content is a stated blank are furniture here and go. --- */
+  .lgr-ab-tbl,
+  .lgr-ab-tbl tbody,
+  .lgr-ab-tbl tfoot { display: block; }
+  .lgr-ab-tbl colgroup,
+  .lgr-ab-tbl thead { display: none; }
+  .lgr-ab-tbl tbody tr { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; padding: 12px 14px 14px; border-bottom: 1px solid var(--line); }
+  .lgr-ab-tbl tbody tr:last-child { border-bottom: 0; }
+  .lgr-ab-tbl tbody tr > * { padding: 0; border-bottom: 0; }
+  .lgr-ab-tbl tbody th[scope="row"] { grid-column: 1 / -1; }
+  .lgr-ab-name { padding-inline-start: 0; }
+  .lgr-ab-tbl tbody td::before {
+    content: attr(data-l);
+    display: block;
+    margin-bottom: 4px;
+    font-family: var(--ui);
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--lgr-4);
+  }
+  .lgr-ab-tbl tbody td:has(> .lgr-ab-nil) { display: none; }
+  .lgr-ab-calc { justify-content: flex-start; padding-inline: 0; }
+  /* per-cell washes paint a patchwork on a grid row — the row carries them */
+  .lgr-ab-tbl tbody tr:hover > *,
+  .lgr-ab-tbl tbody tr:focus-within > * { background: transparent; }
+  .lgr-ab-tbl tbody tr:focus-within { background: var(--primary-wash); }
+  .lgr-ab-in { height: 42px; font-size: 15px; }
+
+  /* the totals keep exactly the two cells that hold figures */
+  .lgr-ab-tf { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; padding: 11px 14px 13px; border-top: 1px solid var(--line-2); }
+  .lgr-ab-tf th,
+  .lgr-ab-tf td { border-top: 0; padding: 0; }
+  .lgr-ab-tf th { grid-column: 1 / -1; padding-inline-start: 0; }
+  .lgr-ab-tf td:empty { display: none; }
+  .lgr-ab-tf td::before {
+    content: attr(data-l);
+    display: block;
+    margin-bottom: 3px;
+    font-family: var(--ui);
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--lgr-4);
+  }
+  .lgr-ab-tf-v { padding-inline-end: 0; text-align: right; }
+
+  .lgr-ab-hero { padding: 16px; }
+  .lgr-ab-hero-fig { font-size: 31px; }
+  .lgr-ab-free { flex-wrap: wrap; }
+  .lgr-ab-free-f { order: 3; flex-basis: 100%; white-space: normal; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lgr-ab-a-well,
+  .lgr-ab-chip,
+  .lgr-ab-chip-n,
+  .lgr-ab-tbl tbody tr { transition: none; }
+  .lgr-ab-fill { transition: none; }
+}

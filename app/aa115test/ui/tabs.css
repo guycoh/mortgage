@@ -1,0 +1,170 @@
+/* ============================================================================
+   CREDIS, THE TABS: the tab as a place.
+
+   One rule for the three of them: a chosen tab wears the ground of the place it
+   opens, and its edge runs into that place without a corner. Nothing else marks
+   it: no track, no underline, no icon.
+
+     product   tone only: the mist of the page rises into the white bar     14.5
+     mix       white, edged, the widest and boldest: the figures and band    20
+     view      white, edged, a step smaller: the sheet                       16
+
+   So mist is where you choose and white is what you chose. The first tab of a
+   row runs off the screen's edge, which keeps every label on the page's one
+   vertical (client, mix, payment, view, first column).
+   ========================================================================== */
+.lgr-root[data-design="credis"] {
+  --tab-lift: rgba(255, 255, 255, 0.58);     /* under the pointer: lifted, not joined */
+  --tab-pad: 20px;
+  /* a spring, 400ms, written as linear() so it runs on the compositor */
+  --tab-spring: linear(0, 0.038, 0.128, 0.243, 0.366, 0.484, 0.591, 0.684, 0.762, 0.826, 0.877, 0.916, 0.945, 0.967, 0.982, 0.992, 0.999, 1.003, 1.006, 1.007, 1.007, 1.006, 1.006, 1.005, 1.004, 1.003, 1);
+
+  /* ------------------------------------------------- the plate that travels */
+  /* One per row, always mounted, placed by two numbers: --x (its left edge in
+     the row) and --w. Three pieces, so only transforms move: the two ends keep
+     their curves and the middle stretches. */
+  .cr-plate { --r: 16px; --f: #fff; --e: var(--tab-edge); position: absolute; inset: 0 auto -1px 0; width: 0; pointer-events: none; }
+  .cr-plate > i { position: absolute; inset-block: 0; left: 0; width: calc(var(--r) * 2); transition: transform 400ms var(--tab-spring); will-change: transform; }
+  /* its last row stays clear: an opaque layer on a half pixel paints a dark edge */
+  .cr-plate > i:nth-child(1) { width: 100px; inset-block: 0 -1px; border-block: 1px solid transparent; border-top-color: var(--e); background: var(--f) padding-box; transform-origin: 0 0; transform: translateX(calc((var(--x) + var(--r-n) - 1) * 1px)) scaleX(calc((var(--w) - 2 * var(--r-n) + 2) / 100)); }
+  .cr-plate > i:nth-child(2) { transform: translateX(calc((var(--x) - var(--r-n)) * 1px)); }
+  .cr-plate > i:nth-child(3) { transform: translateX(calc((var(--x) + var(--w) - var(--r-n)) * 1px)); }
+  .cr-plate:not([data-ready]) > i { transition: none; }
+  .cr-plate[data-live] > i { transition-duration: 90ms; transition-timing-function: linear; }
+  /* the outer curve */
+  .cr-plate > i:nth-child(n + 2)::before { content: ""; position: absolute; inset-block: 0; width: var(--r); background: var(--f); border-top: 1px solid var(--e); }
+  .cr-plate > i:nth-child(2)::before { left: var(--r); border-left: 1px solid var(--e); border-top-left-radius: var(--r); }
+  .cr-plate > i:nth-child(3)::before { left: 0; border-right: 1px solid var(--e); border-top-right-radius: var(--r); }
+  /* the inner curve, where the edge turns out along the place */
+  .cr-plate > i:nth-child(n + 2)::after { content: ""; position: absolute; bottom: 0; width: var(--r); height: var(--r); background: radial-gradient(circle at var(--at) 0, transparent calc(var(--r) - 1.3px), var(--e) calc(var(--r) - 0.8px), var(--e) calc(var(--r) - 0.4px), var(--f) var(--r)); }
+  .cr-plate > i:nth-child(2)::after { --at: 0; left: 1px; }
+  .cr-plate > i:nth-child(3)::after { --at: 100%; right: 1px; }
+
+  /* both weights are measured, so choosing a tab never nudges its neighbours */
+  .cr-tab-t { display: inline-block; }
+  :is(.cr-tab-t, .cr-mix-label) { text-align: start; }
+  :is(.cr-tab-t, .cr-mix-label)::after { content: attr(data-text); display: block; height: 0; overflow: hidden; visibility: hidden; font-weight: 600; white-space: pre; }
+
+  /* the chosen word turns to ink at once, before its ground arrives */
+  .cr-top .lgr-nav-tab[data-on="true"] { transition: none; }
+
+  /* under the pointer a tab lifts off the ground, whole and separate; pressed, it
+     turns white; let go, it joins its place */
+  .cr-mix-tab::before,
+  .cr-views > button::before,
+  .cr-top .lgr-nav-tab::after {
+    content: "";
+    position: absolute;
+    inset: 7px 7px 9px;
+    border-radius: 11px;
+    background: var(--tab-lift);
+    opacity: 0;
+    transform: scale(0.95);
+    transition: opacity 160ms var(--ease), transform 280ms var(--cr-out), background-color 120ms var(--ease);
+  }
+  :is(.cr-mix-tab:not([data-on]):hover, .cr-views > button[aria-selected="false"]:hover)::before,
+  .cr-top .lgr-nav-tab:not([data-on="true"]):hover::after { opacity: 1; transform: none; }
+  .cr-mix-tab:not([data-on]):has(> [role="tab"]:active)::before,
+  .cr-views > button[aria-selected="false"]:active::before { background: #fff; transform: scale(0.97); transition-duration: 90ms; }
+
+  /* ----------------------------------------------------- 1. which instrument */
+  .cr-top .lgr-nav-tabs { position: relative; align-self: stretch; height: auto; margin-block: 0; }
+  .cr-top .lgr-nav-tabs > .cr-plate { --r: 10px; --r-n: 10; --f: var(--cr-ground); --e: var(--cr-ground); top: 11px; }
+  .cr-top .lgr-nav-tab { padding-inline: 20px; padding-top: 3px; font-size: 14.5px; font-weight: 500; color: var(--lgr-3); }
+  .cr-top .lgr-nav-tab::before { display: none; }
+  .cr-top .lgr-nav-tab::after { inset: 15px 4px 9px; border-radius: 9px; background: #f4f7fb; }
+  .cr-top .lgr-nav-tab:is(:hover, [data-on="true"]) { color: var(--ink); }
+  .cr-top .lgr-nav-tab[data-on="true"] { font-weight: 600; }
+  .cr-top .lgr-nav-ico { display: none; }
+  /* unsaved work is marked over the word, so the mark never moves the tabs */
+  .cr-top .lgr-nav-dot { position: absolute; top: 19px; inset-inline-end: 10px; width: 6px; height: 6px; margin: 0; box-shadow: none; }
+  .cr-top .lgr-nav-tab:focus-visible { outline: none; }
+  .cr-top .lgr-nav-tab:focus-visible::after { opacity: 1; transform: none; background: none; box-shadow: 0 0 0 2px var(--focus); }
+  /* the other instruments stand on the same ground their tab is cut from */
+  .cr:has(> .cr-other) { background: var(--cr-ground); }
+
+  /* ------------------------------------------------------------ 2. which mix */
+  .cr-problem { margin-inline: var(--cr-gutter); }
+  .cr-mixes { position: relative; z-index: 1; display: flex; align-items: flex-end; gap: 10px; height: 60px; padding-inline: var(--cr-gutter); }
+  .cr-mixes:has(.cr-menu) { z-index: 45; }
+  .cr-mix-tabs { position: relative; display: flex; min-width: 0; margin-inline-start: calc(-1 * var(--tab-pad)); }
+  .cr-mix-tabs > .cr-plate { --r: 16px; --r-n: 16; }
+  .cr-mix-tab { position: relative; display: flex; align-items: center; min-width: 0; height: 52px; padding-inline-end: 9px; }
+  /* the open mix and the mortgage as it stands are never cut short */
+  .cr-mix-tab:is([data-on], [data-base]) { flex-shrink: 0; }
+  .cr-mix-tab > button[role="tab"] {
+    position: relative;
+    z-index: 1;
+    min-width: 0;
+    height: 100%;
+    padding-inline: var(--tab-pad) 6px;
+    border: 0;
+    background: none;
+    font-size: 20px;
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--lgr-3);
+    cursor: pointer;
+    transition: color 160ms var(--ease);
+  }
+  .cr-mix-tab:hover > button[role="tab"] { color: var(--ink); }
+  .cr-mix-tab[data-on] > button[role="tab"] { font-weight: 600; color: var(--ink); transition: none; }
+  .cr-mix-label { display: block; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cr-mix-tab > button[role="tab"]:focus-visible { outline: none; }
+  .cr-mix-tab > button[role="tab"]:focus-visible::after { content: ""; position: absolute; inset-block: 8px; inset-inline: 9px 0; border-radius: 9px; box-shadow: 0 0 0 2px var(--focus); }
+
+  .cr-mix-more { position: relative; z-index: 1; display: grid; place-items: center; width: 28px; height: 30px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--lgr-2); cursor: pointer; opacity: 0; transition: opacity 140ms var(--ease), background-color 140ms var(--ease), color 140ms var(--ease); }
+  .cr-mix-tab:is(:hover, [data-on], :focus-within) .cr-mix-more, .cr-mix-more[aria-expanded="true"] { opacity: 1; }
+  /* the key is small, the place to press it is not */
+  .cr-mix-more::after { content: ""; position: absolute; inset: -11px -9px -11px -4px; }
+  .cr-mix-more:is(:hover, [aria-expanded="true"]) { background: var(--cr-ground); color: var(--ink); }
+
+  /* renamed where it stands: same size, same place, the tab grows with the word */
+  .cr-mix-name { position: relative; z-index: 1; field-sizing: content; width: auto; min-width: 72px; max-width: 380px; height: 36px; margin-inline-start: calc(var(--tab-pad) - 10px); padding-inline: 10px; border: 0; border-radius: 9px; background: var(--cr-ground); font: inherit; font-size: 20px; font-weight: 600; letter-spacing: -0.015em; color: var(--ink); }
+  .cr-mix-name:focus-visible { outline: none; box-shadow: inset 0 0 0 1.5px var(--focus), 0 0 0 3px var(--focus-ring); }
+
+  .cr-mix-add { display: inline-flex; align-items: center; gap: 7px; height: 40px; margin-bottom: 6px; padding-inline: 14px; border: 0; border-radius: 11px; background: none; font-size: 15px; font-weight: 500; color: var(--lgr-2); white-space: nowrap; cursor: pointer; transition: background-color 150ms var(--ease), color 150ms var(--ease); }
+  .cr-mix-add:hover { background: var(--tab-lift); color: var(--ink); }
+  .cr-mix-add:active { background: #fff; }
+  /* seven mixes and more: the names keep the room */
+  .cr-mixes:has(.cr-mix-tab:nth-of-type(7)) .cr-mix-add { flex: none; width: 40px; padding: 0; justify-content: center; gap: 0; font-size: 0; }
+  /* eight and more: only the open mix keeps its key (a right click still opens any) */
+  .cr-mixes:has(.cr-mix-tab:nth-of-type(8)) {
+    --tab-pad: 17px;
+    /* a short name stays whole; it is the long ones that give way */
+    .cr-mix-tab { min-width: calc(var(--ch) * 8.6px + 36px); }
+    .cr-mix-tab:not([data-on]) { padding-inline-end: 11px; }
+    .cr-mix-tab:not([data-on]) .cr-mix-more { display: none; }
+    .cr-mix-tab > button[role="tab"] { font-size: 18px; }
+    .cr-mix-label { max-width: 210px; }
+    .cr-mix-tab:not([data-on]) .cr-mix-label { font-size: 17px; }
+  }
+
+  .cr-veil { position: fixed; inset: 0; z-index: 40; }
+  .cr-menu { position: absolute; z-index: 41; top: calc(100% + 5px); inset-inline-end: 0; min-width: 180px; padding: 6px; border-radius: 14px; background: #fff; box-shadow: 0 0 0 1px rgba(15, 26, 56, 0.08), 0 18px 40px -14px rgba(15, 26, 56, 0.38); transform-origin: top left; }
+  .cr-menu > button { display: flex; align-items: center; gap: 10px; width: 100%; height: 40px; padding-inline: 11px; border: 0; border-radius: 9px; background: none; font-size: 15px; font-weight: 500; text-align: start; cursor: pointer; }
+  .cr-menu > button > svg { color: var(--lgr-3); }
+  .cr-menu > button:hover { background: var(--card-3); }
+  .cr-menu > button[data-danger], .cr-menu > button[data-danger] > svg { color: var(--neg); }
+  .cr-menu > button[data-danger] { position: relative; margin-top: 11px; }
+  .cr-menu > button[data-danger]::before { content: ""; position: absolute; inset: -6px 5px auto; height: 1px; background: var(--line); }
+  .cr-menu > button[data-danger]:hover { background: var(--neg-tint); }
+
+  /* ----------------------------------------------------------- 3. which view */
+  .cr-views { position: relative; display: flex; align-self: stretch; margin-inline-start: -16px; }
+  .cr-views > .cr-plate { --r: 12px; --r-n: 12; top: 8px; }
+  .cr-views > button { position: relative; display: inline-flex; align-items: center; gap: 7px; padding-inline: 16px; padding-top: 6px; border: 0; background: none; font-size: 16px; font-weight: 500; color: var(--lgr-3); white-space: nowrap; cursor: pointer; transition: color 160ms var(--ease); }
+  .cr-views > button::before { inset: 11px 4px 5px; border-radius: 9px; }
+  .cr-views > button:hover { color: var(--ink); }
+  .cr-views > button[aria-selected="true"] { font-weight: 600; color: var(--ink); transition: none; }
+  .cr-views > button > * { position: relative; z-index: 1; }
+  .cr-views > button > b { font-size: 13.5px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--lgr-3); }
+  .cr-views > button:focus-visible { outline: none; }
+  .cr-views > button:focus-visible::after { content: ""; position: absolute; inset: 13px 7px 6px; border-radius: 8px; box-shadow: 0 0 0 2px var(--focus); }
+  /* the sheet starts at its tab, with no line of its own between them */
+  .cr-view.lgr-board { border-top: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lgr-root[data-design="credis"] .cr-plate > i { transition: none; }
+}

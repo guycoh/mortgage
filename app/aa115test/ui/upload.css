@@ -1,0 +1,110 @@
+/* The empty board's upload area (Upload.tsx), and the window while a file is
+   held over it. */
+
+.cr-sheet { position: relative; }
+.cr-sheet[data-blank] { min-height: calc(var(--cr-bar) + var(--up-head) + 326px); }
+.cr-main { --up-head: 42px; }
+@media (min-width: 1700px) { .cr-main { --up-head: 46px; } }
+/* the rows are there already, under it, and out of the keyboard's way */
+.cr-sheet[data-blank] .cr-view .lgr-table :is(tbody, tfoot) { visibility: hidden; }
+.cr-sheet[data-blank] .cr-view { position: absolute; inset-inline: 0; top: var(--cr-bar); bottom: 0; overflow: clip; }
+.cr-viewbar[data-blank] .v5-sheet-tools { opacity: 0.5; }
+
+.cr-up { position: absolute; z-index: 25; inset: var(--cr-bar) 0 0; padding: 20px var(--cr-gutter) var(--cr-gutter); background: #fff; }
+.cr-up[data-headed] { top: calc(var(--cr-bar) + var(--up-head)); }
+.cr-up-zone { position: relative; height: 100%; border-radius: 20px; background: #f3f7fd; transition: background-color 200ms var(--ease); }
+.cr-up-zone:has(.cr-up-hit:hover:not(:disabled)) { background: #eaf1fc; }
+
+/* the dashed line everyone knows, drawn so that its corners stay round */
+.cr-up-edge { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.cr-up-edge rect {
+  width: calc(100% - 2px);
+  height: calc(100% - 2px);
+  fill: none;
+  stroke: #8fa5cf;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-dasharray: 9 9;
+  transition: stroke 200ms var(--ease), stroke-width 200ms var(--ease);
+}
+.cr-up-zone:has(.cr-up-hit:hover:not(:disabled)) .cr-up-edge rect { stroke: var(--primary); }
+.cr-up-zone:has(.cr-up-hit:focus-visible) .cr-up-edge rect { stroke: var(--focus); stroke-width: 3; stroke-dasharray: none; }
+.cr-up[data-busy] .cr-up-edge rect { stroke: transparent; }
+
+.cr .cr-up-hit { position: absolute; inset: 0; width: 100%; padding: 0; border: 0; border-radius: inherit; outline: none; background: none; cursor: pointer; }
+.cr-up-hit:disabled { cursor: default; }
+
+.cr-up-in {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(56px, 8vw, 150px);
+  height: 100%;
+  pointer-events: none;
+}
+.cr-up-words { transition: opacity 200ms var(--ease); }
+.cr-up-words h2 { display: grid; margin: 0; font-size: clamp(32px, 2.4vw, 44px); font-weight: 600; line-height: 1.15; letter-spacing: -0.022em; white-space: nowrap; }
+.cr-up-words h2 > span { grid-area: 1 / 1; }
+.cr-up-words p { margin: 12px 0 0; font-size: clamp(17px, 1.15vw, 20px); line-height: 1.45; color: var(--lgr-2); }
+.cr-up-acts { display: flex; gap: 12px; margin-top: 28px; }
+.cr-up-acts .cr-key { height: 54px; padding-inline: 28px; border-radius: 13px; font-size: 17px; }
+.cr-up-acts > button { pointer-events: auto; }
+/* the area and its key answer as one */
+.cr-up-zone:has(.cr-up-hit:hover:not(:disabled)) .cr-key[data-main] { background: #1d3a94; box-shadow: 0 12px 24px -10px rgba(29, 58, 148, 0.75); }
+.cr-up-zone:has(.cr-up-hit:active:not(:disabled)) .cr-key[data-main] { background: var(--primary-press); box-shadow: none; }
+.cr-up-rest { visibility: hidden; }
+/* gone before the one instruction takes their place, and back once it has left */
+.cr-up-words :is(p, .cr-up-acts) { transition: opacity 200ms 130ms var(--ease); }
+.cr-up:is([data-busy], [data-armed]) :is(p, .cr-up-acts) { opacity: 0; transition: opacity 80ms var(--ease); }
+
+@media (prefers-reduced-motion: reduce) {
+  .cr-up .cr-up-words :is(p, .cr-up-acts) { transition: none !important; }
+}
+
+/* the paper's place on it */
+.cr-rest { height: min(100% - 52px, 520px); min-height: 240px; aspect-ratio: 595 / 842; margin-inline-end: 24px; }
+
+/* the debts take off: the area gives way to the rows under it */
+.cr-up[data-going] { pointer-events: none; opacity: 0; transition: opacity 320ms var(--ease); }
+
+/* --------------------------------------------- a file over the window */
+/* the whole window takes it, and says so at its own edge */
+.cr-main::after {
+  content: "";
+  position: fixed;
+  inset: 10px;
+  z-index: 75;
+  border: 3px solid var(--focus);
+  border-radius: 18px;
+  opacity: 0;
+  scale: 1.012;
+  pointer-events: none;
+  transition: opacity 160ms var(--ease), scale 320ms var(--cr-out);
+}
+.cr-main[data-file]::after { opacity: 1; scale: 1; }
+.cr-up[data-armed] .cr-up-zone { background: #e3edfd; }
+.cr-up[data-armed] .cr-up-edge rect { stroke: var(--focus); animation: cr-march 700ms linear infinite; }
+@keyframes cr-march { to { stroke-dashoffset: -18; } }
+
+/* ------------------------------------------------ the band, not yet filled */
+.cr-seat { position: relative; }
+.cr-seat[data-empty] { height: 70px; }
+.cr-ghost { position: absolute; inset: 0 var(--cr-gutter) auto; display: flex; gap: 2px; height: 50px; }
+.cr-ghost > span { position: relative; isolation: isolate; flex: 1 1 0; display: flex; align-items: center; padding-inline: 16px; font-size: 15px; font-weight: 500; color: color-mix(in oklab, var(--track) 45%, #0b1430); }
+.cr-ghost > span::before {
+  content: "";
+  position: absolute;
+  inset: calc(var(--swell, 0) * -7px) 0;
+  z-index: -1;
+  background: color-mix(in oklab, var(--track) calc(17% + var(--swell, 0) * 45%), #fff);
+  transition: background-color 420ms var(--cr-out), inset 420ms var(--cr-out);
+}
+.cr-main[data-file] .cr-ghost > span::before { transition-duration: 90ms; }
+.cr-ghost > span:first-child::before { border-start-start-radius: 11px; border-end-start-radius: 11px; }
+.cr-ghost > span:last-child::before { border-start-end-radius: 11px; border-end-end-radius: 11px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .cr-up[data-armed] .cr-up-edge rect { animation: none; stroke-dasharray: none; }
+}

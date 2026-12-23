@@ -1,0 +1,522 @@
+/* ============================================================================
+   תמהיל אופטימלי: the key on the board, and the screen it becomes.
+
+   ONE SHAPE. What is set stands on the mist: the facts and the list of goals.
+   What is read stands on one white sheet: the chosen mix. The chosen goal's row
+   is part of that sheet, so the choice and its detail are one white surface and
+   nothing else has to say "selected" (no fill, no stripe, no radio).
+
+   ONE GRID. A figure stands over its difference everywhere: list, lead, tables.
+   Numbers share a right edge, so units sit under units. The chosen mix's term
+   and cost stand on the table's own columns under them.
+
+   ONE FLOW, TOP TO BOTTOM. What an איחוד cannot be built without, then which
+   product, then which goal, then the mix. Terms, bounds and lenders are keys in
+   the head: there when wanted, out of the way when not.
+
+   After credis.css. Everything is under .cr-optimize, .mx-scrim or .mx-sheet.
+   ========================================================================== */
+
+html[data-design="credis"][data-optimizer] { background: #edf2f8; }
+html[data-design="credis"] .lgr-vars { --cr-gutter: 28px; }
+@media (max-width: 1600px) { html[data-design="credis"] .lgr-vars { --cr-gutter: 22px; } }
+.cr-flow[data-compact] .cr-bar[data-size="now"] { height: 44px; }
+.cr-flow[data-compact] .cr-bar[data-size="was"] { height: 26px; }
+.cr-flow[data-compact][data-linked] { grid-template-columns: 66px minmax(0, 1fr); }
+
+/* ----------------------------------------------------- opening and closing */
+/* --mx-from is an inset() set inline from the button's rectangle. Without it
+   the screen opens from a slightly smaller self. */
+html[data-design="credis"] .mx-scrim { contain: layout; padding: 0; background: transparent; animation: mx-open 420ms cubic-bezier(0.3, 0.9, 0.25, 1) backwards; }
+html[data-design="credis"] .mx-scrim::after { content: ""; position: absolute; z-index: 9; inset: 0; background: var(--primary-press); opacity: 0; pointer-events: none; animation: mx-ink 140ms cubic-bezier(0.4, 0, 1, 1) backwards; }
+html[data-design="credis"] .mx-scrim[data-leaving] { pointer-events: none; animation: mx-close 300ms cubic-bezier(0.4, 0, 0.2, 1) both; }
+/* a mix was made: it closes into its tab, and a chosen tab is white */
+html[data-design="credis"] .mx-scrim[data-leaving="tab"] { --mx-ink: #fff; }
+/* a colour and not an opacity: it is drawn with the closing itself and cannot run ahead of it while the board behind is busy */
+html[data-design="credis"] .mx-scrim[data-leaving]::after { opacity: 1; background: transparent; animation: mx-ink-back 170ms 110ms linear both; }
+@keyframes mx-open { from { clip-path: var(--mx-from, inset(6% 6% 6% 6% round 16px)); } to { clip-path: inset(0 0 0 0 round 0px); } }
+@keyframes mx-close { from { clip-path: inset(0 0 0 0 round 0px); } to { clip-path: var(--mx-from, inset(6% 6% 6% 6% round 16px)); } }
+@keyframes mx-cut { from { flex-grow: 0.6; } to { flex-grow: 1.7; } }
+@keyframes mx-ink { from { opacity: 1; } to { opacity: 0; } }
+@keyframes mx-ink-back { from { background-color: transparent; } to { background-color: var(--mx-ink, var(--primary-press)); } }
+@keyframes mx-rise { from { opacity: 0; transform: translateY(12px); } }
+@keyframes mx-tick { from { background-color: #d3e0f8; } }
+@keyframes mx-busy { from { opacity: 0.5; } to { opacity: 0.28; } }
+@keyframes mx-breathe { to { opacity: 0.55; } }
+
+.mx-sheet[data-design="credis"] {
+  width: 100%;
+  height: 100dvh;
+  max-height: none;
+  border-radius: 0;
+  box-shadow: none;
+  font-size: 14.5px;
+  --mx-g: var(--cr-gutter, 28px);
+  --mx-in: 10px;                       /* the row's own margin from the screen's edge */
+  --mx-lead: calc(var(--mx-g) - var(--mx-in));
+  --mx-list: max(690px, 47.917%);      /* the list's share of the screen; the foot follows it */
+  --mx-rule: #d5deeb;
+  --mx-edge: #cbd6e6;
+  --mx-foot: 70px;
+  --mx-well: #e9eef6;
+  --mx-well-hot: #dde5f0;
+  --mx-loan-ink: #a24c16;
+  --mx-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --mx-key: 0 0 0 1px rgba(15, 26, 56, 0.11), 0 1px 2px rgba(15, 26, 56, 0.07), 0 5px 10px -7px rgba(15, 26, 56, 0.3);
+  --mx-key-hot: 0 0 0 1px rgba(15, 26, 56, 0.17), 0 2px 3px rgba(15, 26, 56, 0.08), 0 9px 16px -9px rgba(15, 26, 56, 0.42);
+  background: var(--cr-ground);
+
+  /* ------------------------------------------------------------- head */
+  .mx-head { padding: 0 var(--mx-g); min-height: 60px; gap: 14px; border: 0; background: none; }
+  .mx-head h2 { font-weight: 600; letter-spacing: -0.02em; font-size: 22px; }
+  .mx-who { font-weight: 400; font-size: 17px; color: var(--lgr-2); }
+  .mx-x { margin: 0; width: 38px; height: 38px; border-radius: 10px; }
+  .mx-x:hover { background: #fff; }
+  .mx-tools { display: flex; gap: 8px; margin-inline: auto 6px; }
+  .mx-head:not(:has(.mx-tools)) > .mx-x { margin-inline-start: auto; }
+  .mx-tool > span { font-weight: 400; color: var(--lgr-2); }
+  .mx-tool > svg { color: var(--lgr-3); transition: rotate 200ms var(--mx-out); }
+  .mx-tool[aria-expanded="true"] > svg { rotate: 180deg; }
+  .mx-tool:disabled { background: transparent; box-shadow: inset 0 0 0 1px var(--mx-rule); color: #6c7893; cursor: default; }
+
+  .mx-pop { position: relative; }
+  .mx-pop-in {
+    position: absolute;
+    z-index: 20;
+    top: calc(100% + 8px);
+    inset-inline-end: 0;
+    width: 560px;
+    padding: 18px 20px 20px;
+    border-radius: 16px;
+    background: #fff;
+    box-shadow: 0 0 0 1px rgba(15, 26, 56, 0.09), 0 4px 10px rgba(15, 26, 56, 0.06), 0 28px 56px -20px rgba(15, 26, 56, 0.4);
+    max-height: calc(100dvh - 90px);
+    overflow-y: auto;
+    transform-origin: 20% 0;
+  }
+  .mx-pricing { display: grid; grid-template-columns: 1fr 104px 1.45fr; gap: 12px; margin: 0; padding: 0; border: 0; }
+  .mx-pricing > .mx-field { display: grid; gap: 7px; }
+  .mx-pricing > .mx-field > span:first-child { font-size: 14px; font-weight: 600; color: var(--ink); }
+  .mx-pricing .mx-sel { width: 100% !important; height: 42px; padding: 0 12px; border: 0; border-radius: 10px; background: var(--mx-well); box-shadow: none; font-size: 15px; font-weight: 500; }
+  .mx-pricing .mx-sel:hover { background: var(--mx-well-hot); }
+  .mx-pricing .mx-sel:is(:focus-visible, [data-open="true"]) { background: #fff; box-shadow: inset 0 0 0 1.5px var(--focus), 0 0 0 3px var(--focus-ring); }
+  .mx-rates-in { margin-top: 20px; }
+  .mx-rates-in h4 { margin: 0 0 4px; font-size: 15px; font-weight: 600; }
+  .mx-rates-in p { margin: 10px 0 0; font-size: 13.5px; line-height: 1.5; color: var(--lgr-2); text-wrap: pretty; }
+  .mx-rates-in .mx-table td { padding-block: 7px; }
+
+  /* ------------------------------------------- what the document cannot say */
+  .mx-facts { position: relative; z-index: 1; display: flex; margin: 0 var(--mx-g) 16px; border-radius: 18px; background: #fff; box-shadow: 0 0 0 1px rgba(15, 26, 56, 0.08), 0 1px 2px rgba(15, 26, 56, 0.05), 0 12px 24px -20px rgba(15, 26, 56, 0.4); }
+  /* what an איחוד waits for: a ground of its own until it is given */
+  .mx-req { flex: 1 1 58%; display: grid; grid-template-columns: max-content 1.2fr 1fr 0.8fr; gap: 14px; padding: 15px 20px 17px; border-radius: 18px; transition: background-color 300ms var(--ease), box-shadow 300ms var(--ease); }
+  .mx-req[data-state="plain"] { grid-template-columns: 1.2fr 1fr 0.8fr; }
+  .mx-req[data-state="open"] { background: #e3ebff; box-shadow: 0 0 0 1.5px #9db4f3; }
+  .mx-req-h { align-self: center; padding-inline-end: 14px; min-width: 196px; }
+  .mx-req-h > p { display: flex; align-items: center; gap: 6px; margin: 7px 0 0; font-size: 14px; font-weight: 500; line-height: 20px; color: var(--lgr-2); }
+  .mx-req[data-state="open"] .mx-req-h > p { color: #1f45c2; }
+  .mx-req[data-state="done"] .mx-req-h > p { color: var(--pos); }
+  .mx-req .mx-switch { font-size: 18px; font-weight: 600; letter-spacing: -0.01em; color: var(--ink); }
+  .mx-opt { flex: 1 1 42%; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 14px; padding: 15px 20px 17px; }
+
+  .mx-fact { display: grid; gap: 7px; align-content: start; min-width: 0; cursor: text; }
+  .mx-fact > span:first-child { font-size: 14px; font-weight: 600; line-height: 20px; white-space: nowrap; color: var(--ink); }
+  .mx-opt .mx-fact > span:first-child { font-weight: 500; }
+  .mx-fact-in { display: flex; align-items: center; justify-content: flex-end; direction: ltr; gap: 2px; height: 46px; padding: 0 14px; border-radius: 12px; background: var(--mx-well); color: var(--ink); font-size: 19px; font-weight: 600; letter-spacing: -0.015em; font-variant-numeric: tabular-nums; transition: background-color 160ms var(--ease), box-shadow 180ms var(--ease); }
+  .mx-fact-in > i { font-size: 0.76em; font-style: normal; font-weight: 500; color: var(--lgr-2); }
+  .mx-fact-in > input { flex: 0 1 auto; width: auto; min-width: 1ch; max-width: 100%; field-sizing: content; padding: 0; border: 0; outline: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: right; }
+  .mx-fact-in:not(:has(> i)) > input { min-width: 100%; }
+  .mx-fact-in > input::placeholder { color: #5d6985; font-weight: 400; opacity: 1; }
+  .mx-fact-in[data-hint] > i { color: #5d6985; }
+  .mx-fact:hover > .mx-fact-in { background: var(--mx-well-hot); }
+  .mx-fact[data-need] > .mx-fact-in { background: #fff; box-shadow: inset 0 0 0 1.5px #5c7be6; }
+  .mx-fact[data-need]:hover > .mx-fact-in { box-shadow: inset 0 0 0 1.5px var(--focus), 0 0 0 3px rgba(47, 85, 212, 0.12); }
+  .mx-fact[data-need] > .mx-fact-in > input::placeholder { color: #1f45c2; font-size: 16px; font-weight: 500; letter-spacing: 0; }
+  .mx-req[data-state="open"] .mx-fact:not([data-need]) > .mx-fact-in { background: rgba(255, 255, 255, 0.62); }
+  .mx-fact > .mx-fact-in:focus-within, .mx-req .mx-fact > .mx-fact-in:focus-within { background: #fff !important; box-shadow: inset 0 0 0 2px var(--focus), 0 0 0 4px var(--focus-ring); }
+
+  /* -------------------------------------------------------- two grounds */
+  .mx-split { grid-template-columns: var(--mx-list) minmax(0, 1fr); }
+  /* its scrollbar stands at the screen's edge, never between a row and its sheet */
+  .mx-side { position: relative; z-index: 1; margin-inline-end: -1px; border: 0; direction: ltr; }
+  .mx-side > * { direction: rtl; }
+  .mx-detail { margin-bottom: var(--mx-foot); padding: 26px clamp(28px, 2.2vw, 40px) 40px var(--mx-g); background: #fff; border-start-start-radius: 22px; box-shadow: inset -1px 1px 0 var(--mx-edge); }
+
+  .mx-body h3 { font-size: 17px; font-weight: 600; }
+  .mx-bar { height: 10px; border-radius: 4px; }
+
+  /* one key for the whole screen: white, raised, inked when it is on */
+  :is(.mx-tool, .mx-bd-chip, .mx-bd-cmp) {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 34px;
+    padding: 0 13px;
+    border: 0;
+    border-radius: 10px;
+    background: #fff;
+    box-shadow: var(--mx-key);
+    color: var(--ink);
+    font-size: 14.5px;
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 160ms var(--ease), box-shadow 200ms var(--mx-out), transform 200ms var(--mx-out), color 160ms var(--ease);
+  }
+  :is(.mx-tool, .mx-bd-chip, .mx-bd-cmp):hover { background: #fff; box-shadow: var(--mx-key-hot); }
+  :is(.mx-tool, .mx-bd-chip, .mx-bd-cmp):active { transform: scale(0.97); }
+  :is(.mx-tool, .mx-bd-chip, .mx-bd-cmp, .mx-x, .mx-more):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; box-shadow: none; }
+  .mx-tool[aria-pressed="true"], .mx-tool[aria-pressed="true"]:hover, .mx-bd-cmp[aria-pressed="true"], .mx-bd-cmp[aria-pressed="true"]:hover { background: var(--primary-press); color: #fff; box-shadow: none; }
+  .mx-bd-chip[aria-pressed="true"], .mx-bd-chip[aria-pressed="true"]:hover { background: oklch(from var(--trk) calc(l - 0.035) c h); color: #fff; box-shadow: none; }
+
+  .mx-tool { height: 38px; }
+
+  /* which product: the list under it holds that product's goals and nothing else */
+  .mx-prods { position: sticky; top: 0; z-index: 4; display: flex; gap: 2px; margin: 0 var(--mx-g) 6px; padding: 4px; border-radius: 15px; background: #d9e2ef; box-shadow: 0 0 0 6px var(--cr-ground); }
+  .mx-prods ~ .mx-goals > .mx-grid-h { top: 76px; }
+  .mx-prods ~ .mx-goals > .mx-today:not(.mx-ref) { top: 112px; }
+  .mx-prods ~ .mx-goals .mx-goal { scroll-margin-top: 170px; }
+  .mx-prods > button { position: relative; flex: 1 1 0; height: 62px; padding: 0 12px; border: 0; border-radius: 11px; background: none; color: #3a4765; font: inherit; font-size: 16px; font-weight: 600; letter-spacing: -0.01em; cursor: pointer; transition: color 160ms var(--ease), background-color 160ms var(--ease); }
+  .mx-prods > button:hover:not([aria-selected="true"]) { background: rgba(255, 255, 255, 0.45); color: var(--ink); }
+  .mx-prods > button[aria-selected="true"] { color: var(--ink); cursor: default; }
+  .mx-prods > button:disabled { background: none; color: var(--lgr-3); cursor: progress; }
+  .mx-prods > button:disabled > .mx-prod-in { animation: mx-breathe 900ms var(--ease) infinite alternate; }
+  .mx-prods > button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+  .mx-prod-plate { position: absolute; inset: 0; border-radius: 11px; background: #fff; box-shadow: 0 0 0 1px rgba(15, 26, 56, 0.06), 0 1px 2px rgba(15, 26, 56, 0.1), 0 6px 12px -8px rgba(15, 26, 56, 0.4); }
+  /* above the plate wherever it is: it passes under the words, not over them */
+  .mx-prod-in { position: relative; z-index: 1; display: grid; justify-items: center; gap: 2px; white-space: nowrap; }
+  .mx-prod-name { display: inline-flex; align-items: center; gap: 9px; }
+  /* the best payment in the product, so the three are read against each other before any is opened */
+  .mx-prod-line { display: inline-flex; align-items: center; gap: 8px; min-height: 22px; font-size: 14.5px; font-weight: 500; line-height: 1.3; letter-spacing: 0; color: var(--ink); }
+  .mx-prod-line[data-none] { font-weight: 400; color: var(--lgr-2); }
+  .mx-prod-line > em { padding: 1px 8px; border-radius: 7px; background: var(--primary-tint); color: var(--primary); font-size: 13px; font-style: normal; font-weight: 600; letter-spacing: 0; }
+
+  .mx-over, .mx-tier { margin: 0 var(--mx-g) 14px; padding: 11px 16px 12px; border: 0; border-radius: 13px; background: #fbeadf; box-shadow: none; font-size: 14.5px; line-height: 1.5; }
+  .mx-over .mx-more { background: rgba(255, 255, 255, 0.7); }
+  .mx-tier .mx-more, .mx-tier .mx-more:hover { padding: 0 4px; background: none; box-shadow: none; font-weight: 600; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+  .mx-bounds { padding: 6px var(--mx-g) 12px; border: 0; }
+  .mx-bounds > header > h3 { font-size: 15px; font-weight: 600; }
+  .mx-switch { font-size: 14px; font-weight: 500; }
+  .mx-switch > span { width: 40px; height: 24px; padding: 3px; background: #a3b1c7; }
+  .mx-switch[aria-checked="true"] > span { background: var(--primary); }
+  .mx-switch > span > i { width: 18px; height: 18px; transition: translate 260ms var(--mx-out); }
+  /* what belongs to the bounds stands on the bounds' own lines, so the switch never moves */
+  .mx-bounds[data-open] { position: relative; }
+  .mx-bounds[data-open] :is(.mx-bd-clear, .mx-bd-cmp, .mx-bd-state) { position: absolute; top: 51px; inset-inline-end: var(--mx-g); }
+  .mx-bounds[data-open] .mx-bd-clear { height: 32px; inset-inline-end: calc(var(--mx-g) + 104px); margin: 0; padding-inline: 11px; background: none; font-size: 13.5px; }
+  .mx-bounds[data-open] .mx-bd-clear:hover { background: #fff; }
+  /* why the bounds could not be built can be a whole sentence: it takes its own line under them */
+  .mx-bounds[data-open]:has(.mx-bd-state[data-failed]) { padding-bottom: 38px; }
+  .mx-bounds[data-open] .mx-bd-state[data-failed] { top: auto; bottom: 10px; inset-inline: var(--mx-g); }
+  .mx-bd-state { font-size: 13.5px; font-weight: 500; line-height: 32px; }
+  .mx-bd-state[data-failed] { line-height: 20px; }
+  .mx-bd-rows { gap: 6px 16px; }
+  .mx-bd-row > .mx-track { font-weight: 500; }
+  .mx-bd-in > span:first-child { font-size: 13.5px; font-weight: 500; }
+  .mx-bd-in > .mx-input { height: 32px; border-color: transparent; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--line-2); }
+  .mx-bd-in > .mx-input:hover { box-shadow: inset 0 0 0 1px var(--edge); }
+  .mx-bd-in > .mx-input:focus-within { box-shadow: inset 0 0 0 1.5px var(--focus), 0 0 0 3px var(--focus-ring); }
+  .mx-bd-in[data-bad] > .mx-input { box-shadow: inset 0 0 0 1.5px var(--neg); }
+  .mx-bd-in > .mx-input > input { font-size: 15px; }
+  .mx-bd-keys > span { font-size: 13px; font-weight: 500; }
+  .mx-bd-keys b { font-weight: 600; }
+  .mx-bd-cap { background: var(--cr-ground); }
+
+  /* --------------------------------------------------------- the goals */
+  .mx-goals { padding: 0 var(--mx-in) 26px 1px; }
+  .mx-goals [role="radiogroup"] { isolation: isolate; }
+  .mx-grid {
+    grid-template-columns: minmax(214px, 1.4fr) minmax(100px, 0.86fr) minmax(108px, 0.96fr) minmax(118px, 0.98fr);
+    column-gap: 14px;
+    padding-inline: var(--mx-lead) var(--mx-g);
+  }
+  /* names start on the same edge as the title, the facts and the bounds */
+  .mx-grid > .mx-radio, .mx-grid > span:first-child:empty { display: none; }
+  /* the heads and today stay in sight: they are what every goal is read against */
+  .mx-grid-h { font-weight: 600; color: var(--ink); position: sticky; top: 0; z-index: 3; min-height: 36px; padding-bottom: 6px; background: var(--cr-ground); font-size: 14px; }
+  .mx-today { position: sticky; top: 36px; z-index: 3; min-height: 52px; padding-block: 0 12px; background: var(--cr-ground); box-shadow: none; }
+  .mx-today.mx-ref { position: relative; top: auto; z-index: auto; padding-top: 10px; }
+  .mx-today::after { content: ""; position: absolute; inset-inline: var(--mx-lead) 0; bottom: 0; height: 1px; background: #aebbd1; }
+  .mx-prod-ico svg[data-fam="mortgage"] { color: var(--mortgage); }
+
+  .mx-ggroup { position: relative; isolation: auto; gap: 0; padding-block: 0; }
+  .mx-ggroup + .mx-ggroup { border-top: 0; }
+  .mx-ggroup + .mx-ggroup::before { content: ""; position: absolute; z-index: -1; inset-inline: var(--mx-lead) 0; top: 0; height: 1px; background: var(--mx-rule); transition: opacity 200ms var(--ease); }
+  .mx-ggroup:has([data-on])::before, .mx-ggroup:has([data-on]) + .mx-ggroup::before { opacity: 0; }
+
+  .mx-goal { position: relative; min-height: 61px; padding-block: 7px; border-radius: 0; border-start-start-radius: 14px; border-end-start-radius: 14px; scroll-margin-block: 104px 28px; }
+  .mx-goal:disabled, .mx-goal[aria-disabled="true"] { min-height: 44px; }
+  .mx-goal, .mx-goal:hover { background: none; }
+  /* reached for, a row lifts as a shape of its own; only the chosen one touches the sheet */
+  .mx-goal:not(.mx-bgoal)::before { content: ""; position: absolute; z-index: -1; inset: 3px 4px 3px 12px; border-radius: 14px; background: #fff; opacity: 0; transition: opacity 160ms var(--ease); }
+  .mx-goal:not(.mx-bgoal):hover:not([aria-disabled="true"]):not([data-on])::before { opacity: 0.72; }
+  .mx-goal:not(.mx-bgoal):active:not([aria-disabled="true"]):not([data-on])::before { opacity: 1; }
+  .mx-bgoal:hover:not(:disabled):not([data-on]) .mx-goal-name > b { color: var(--focus); }
+  .mx-goal:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: 14px; }
+  .mx-goal[data-on], .mx-goal[data-on]:hover { background: none; box-shadow: none; color: var(--ink); }
+
+  /* the goals that give nothing: one row under the choices */
+  .mx-dead { margin-inline: var(--mx-lead) var(--mx-g); border-top: 1px solid var(--mx-rule); }
+  .mx-dead > button { display: flex; align-items: center; justify-content: space-between; gap: 14px; width: 100%; min-height: 54px; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 15px; text-align: start; cursor: pointer; }
+  .mx-dead > button:hover b { color: var(--focus); }
+  .mx-dead > button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 8px; }
+  .mx-dead > button > span { display: flex; flex-wrap: wrap; gap: 2px 10px; }
+  .mx-dead > button b { font-weight: 600; transition: color 140ms var(--ease); }
+  .mx-dead > button > span > span { color: var(--lgr-2); }
+  .mx-dead > button > svg { flex: none; color: var(--lgr-3); transition: rotate 220ms var(--mx-out); }
+  .mx-dead[data-open] > button > svg { rotate: 180deg; }
+  .mx-dead > dl { display: grid; gap: 14px; margin: 0 0 14px; }
+  .mx-dead dl > div { display: grid; grid-template-columns: minmax(0, 190px) minmax(0, 1fr); gap: 20px; }
+  .mx-dead dt { font-size: 15px; font-weight: 500; }
+  .mx-dead dd { margin: 0; font-size: 14.5px; line-height: 1.5; color: var(--lgr-2); text-wrap: pretty; }
+  .mx-unadvised { margin: 0; padding: 14px var(--mx-g) 0 0; padding-inline: var(--mx-lead) var(--mx-g); font-size: 15px; line-height: 1.5; }
+  .mx-pending { margin: 0; padding: 14px var(--mx-lead) 0; border: 0; font-size: 15px; }
+
+  /* the best line of the product stands over the others, a size up */
+  .mx-ggroup[data-top] > .mx-goal { min-height: 76px; }
+  .mx-ggroup[data-top] .mx-goal-name > b { font-size: 18px; }
+  .mx-ggroup[data-top] .mx-grid > .mx-cell:nth-of-type(3) .mx-fig, .mx-ggroup[data-top] > .mx-grid > .mx-cell:nth-of-type(3) .mx-fig { font-size: 24px; }
+  .mx-rest { margin: 0; padding: 18px var(--mx-lead) 4px; font-size: 14px; font-weight: 600; color: var(--lgr-2); }
+  .mx-rest + .mx-ggroup::before { opacity: 0; }
+
+  /* the plate: the sheet reaching out to take the row, with the sheet's own inner corners */
+  .mx-plate { position: absolute; inset: 0; inset-inline-end: -1px; z-index: -1; background: #fff; border-start-start-radius: 14px; border-end-start-radius: 14px; box-shadow: 0 0 0 1px var(--mx-edge); clip-path: polygon(0 -16px, 16px -16px, 16px -1px, calc(100% + 1px) -1px, calc(100% + 1px) calc(100% + 1px), 16px calc(100% + 1px), 16px calc(100% + 16px), 0 calc(100% + 16px)); pointer-events: none; }
+  .mx-plate::before, .mx-plate::after { content: ""; position: absolute; inset-inline-end: 0; width: 16px; height: 16px; }
+  .mx-plate::before { bottom: 100%; background: radial-gradient(circle at 100% 0, transparent 14.6px, var(--mx-edge) 15px, var(--mx-edge) 15.8px, #fff 16.2px); }
+  .mx-plate::after { top: 100%; background: radial-gradient(circle at 100% 100%, transparent 14.6px, var(--mx-edge) 15px, var(--mx-edge) 15.8px, #fff 16.2px); }
+
+  .mx-goal-name { grid-template-columns: minmax(0, max-content) minmax(0, 1fr); row-gap: 8px; }
+  .mx-goal-name > b { flex-wrap: wrap; row-gap: 3px; font-size: 16px; font-weight: 600; white-space: normal; }
+  .mx-goal-name > .mx-bar { width: min(100%, 190px); height: 6px; border-radius: 3px; }
+  .mx-goal-name > b > em, .mx-goal[data-on] .mx-goal-name > b > em { padding: 2px 8px; border-radius: 7px; background: var(--primary-tint); box-shadow: none; color: var(--primary); font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+  .mx-goal-name > b > em.mx-top, .mx-goal[data-on] .mx-goal-name > b > em.mx-top { background: #e3e9f3; color: var(--ink); }
+  .mx-goal-name > b > em.mx-most, .mx-goal[data-on] .mx-goal-name > b > em.mx-most { background: #d9efe2; color: #0f6839; }
+  .mx-goal-name > b > em.mx-nb, .mx-goal[data-on] .mx-goal-name > b > em.mx-nb { background: #fbe9dd; color: var(--mx-loan-ink); }
+
+  /* the payment leads, then its difference, then the rest */
+  .mx-cell { gap: 1px; }
+  .mx-fig { letter-spacing: -0.02em; font-size: 16.5px; font-weight: 500; line-height: 1.3; }
+  .mx-grid > .mx-cell:nth-of-type(3) .mx-fig { font-size: 20px; font-weight: 600; }
+  .mx-delta { font-size: 14.5px; font-weight: 600; line-height: 1.3; }
+  .mx-delta[data-tone="flat"] { font-weight: 500; }
+  .mx-goal[data-on] .mx-goal-name > b, .mx-goal[data-on] .mx-fig, .mx-goal[data-on] .mx-none { color: var(--ink); }
+  .mx-goal-meta, .mx-goal[data-on] .mx-goal-meta { color: var(--lgr-2); }
+  .mx-goal .mx-goal-meta { grid-column: 1 / -1; margin-top: -4px; white-space: normal; font-size: 13px; }
+  .mx-goal[data-on] .mx-delta[data-tone="good"] { color: var(--pos); }
+  .mx-goal[data-on] .mx-delta[data-tone="bad"] { color: var(--neg); }
+  .mx-goal[data-on] .mx-delta[data-tone="flat"] { color: var(--lgr-3); }
+  .mx-goal[data-on] .mx-bar { background: none; box-shadow: none; }
+  .mx-none { gap: 2px; }
+  .mx-none-st { font-size: 15px; font-weight: 500; color: var(--lgr-2); }
+  .mx-none-why { font-size: 13.5px; line-height: 1.45; color: var(--lgr-2); text-wrap: pretty; }
+  /* what is missing has the blue of the wells it waits for */
+  .mx-goal[data-needs] .mx-none-st { color: var(--focus); }
+
+  /* a goal inside the bounds hangs off its goal, one step in and one step quieter */
+  .mx-bgoal { min-height: 52px; padding-block: 3px 9px; }
+  .mx-bgoal .mx-goal-name { grid-template-columns: max-content minmax(0, 1fr); padding-inline-start: 22px; row-gap: 6px; }
+  .mx-bgoal .mx-goal-name > .mx-radio { display: none; }
+  .mx-bgoal .mx-goal-name > .mx-bar { grid-column: 1 / -1; width: min(100%, 168px); height: 5px; }
+  .mx-bgoal .mx-goal-name > b { font-size: 15px; font-weight: 500; }
+  .mx-bgoal::before { z-index: 0; inset-inline-start: calc(var(--mx-lead) + 2px); top: -7px; width: 12px; height: 24px; border: 0 solid #a9b7ce; border-inline-start-width: 1.5px; border-bottom-width: 1.5px; border-end-start-radius: 7px; }
+  .mx-bgoal[data-on]::after { display: none; }
+  .mx-grid.mx-bgoal > .mx-cell .mx-fig { font-size: 15.5px; font-weight: 500; }
+  .mx-grid.mx-bgoal > .mx-cell:nth-of-type(3) .mx-fig { font-size: 17px; font-weight: 600; }
+  .mx-bgoal .mx-delta { font-size: 13.5px; }
+  .mx-delta-up { height: 21px; margin-inline-start: -7px; padding: 0 7px 0 6px; border-radius: 6px; background: #fff; }
+  .mx-goal[data-on] .mx-delta-up { background: #edf1f7; }
+
+  /* ------------------------------------------------------ the chosen mix */
+  .mx-col, .mx-table, .mx-kept, .mx-costs, .mx-checks { max-width: 920px; }
+  .mx-lead { border-bottom: 0; gap: 0; padding: 0; }
+  .mx-detail-h { font-weight: 600; letter-spacing: -0.025em; min-height: 34px; font-size: 26px; }
+  .mx-lead-desc { margin-top: 8px; font-size: 15px; }
+  .mx-prod:not([data-sect="consolidate"], [data-sect="together"], [data-sect="cash"]) { background: var(--mortgage-tint); box-shadow: none; color: var(--mortgage-deep); }
+  /* who and how, as words beside the name; a tint only where something is out of the ordinary */
+  .mx-lead-tags { gap: 0; }
+  .mx-lead-tags :is(.mx-prod, .mx-tag) { padding: 0; background: none; box-shadow: none; font-size: 15px; font-weight: 400; letter-spacing: 0; color: var(--lgr-2) !important; }
+  .mx-lead-tags > * + * { margin-inline-start: 11px; padding-inline-start: 11px !important; border-inline-start: 1px solid var(--edge); border-radius: 0; }
+  .mx-tag:not([data-tone]) { color: var(--mx-loan-ink); }
+  /* term and cost stand on the table's third and fourth columns below */
+  .mx-lead-figs { margin: 0; display: grid; grid-template-columns: 50% 20% 1fr; margin-top: 14px; }
+  .mx-lead-figs > div { border: 0; align-content: start; gap: 2px; padding: 0; }
+  .mx-lead-figs dt { font-weight: 600; color: var(--ink); font-size: 14.5px; }
+  .mx-lead-figs dd { display: grid; justify-items: start; gap: 1px; }
+  .mx-lead-v { font-size: 25px; font-weight: 500; line-height: 32px; letter-spacing: -0.02em; }
+  .mx-lead-figs .mx-delta { font-size: 16px; font-weight: 600; line-height: 22px; }
+  .mx-lead-figs > div:first-child dd { display: flex; align-items: baseline; gap: 16px; }
+  .mx-lead-figs > div:first-child .mx-lead-v { font-size: 50px; font-weight: 600; line-height: 54px; letter-spacing: -0.04em; }
+  .mx-lead-figs > div:first-child .mx-lead-v i { font-size: 0.56em; }
+  .mx-lead-figs > div:first-child .mx-delta { font-size: 20px; font-weight: 500; letter-spacing: -0.015em; }
+  .mx-lead-flow { margin-top: 20px; }
+
+  .mx-sec { margin-top: 30px; }
+  .mx-lead + .mx-sec { margin-top: 26px; }
+  .mx-sec > h3 { margin-bottom: 2px; font-size: 17px; }
+  .mx-table { font-size: 15px; }
+  .mx-table th, .mx-table td { padding-inline: 0 12px !important; text-align: start !important; }
+  .mx-table th { font-size: 14px; font-weight: 600; color: var(--ink); }
+  .mx-table td { padding-block: 9px; }
+  .mx-table tfoot td { font-weight: 600; border-top-width: 1px; }
+  .mx-table .mx-tag { padding: 2px 7px; border-radius: 6px; box-shadow: none; font-weight: 500; }
+  /* הכסף החדש and מה משתנה share five columns, so the eye runs straight down from one to the other */
+  .mx-sec > .mx-table[class="mx-table"] { table-layout: fixed; }
+  .mx-sec > .mx-table[class="mx-table"] th:nth-child(1) { width: 32%; }
+  .mx-sec > .mx-table[class="mx-table"] th:nth-child(2) { width: 18%; }
+  .mx-sec > .mx-table[class="mx-table"] th:nth-child(3) { width: 20%; }
+  .mx-sec > .mx-table[class="mx-table"] th:nth-child(4) { width: 13%; }
+  /* the costs go on under the total, in its columns: no box */
+  .mx-costs { margin-top: 0; padding: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; }
+  .mx-costs > div { display: grid; grid-template-columns: 83% 1fr; gap: 0; padding: 9px 0; font-size: 15px; }
+  .mx-costs > div:last-child { grid-template-columns: 70% 1fr; }
+  .mx-costs dd { font-weight: 500; }
+
+  .mx-kept { margin-top: 10px; border: 0; border-radius: 11px; background: #f3f6fb; }
+  .mx-kept-h { min-height: 44px; padding: 0 14px; border-radius: 11px; font-size: 15px; transition: background-color 160ms var(--ease); }
+  .mx-kept-h:hover { background: #eaeff7; }
+  .mx-kept ul { padding: 0 14px 6px; }
+  /* under the list: two rows to open, not two more sections to read */
+  .mx-side-accs { margin: 18px var(--mx-g) 40px; border-top: 1px solid var(--mx-rule); }
+  .mx-side-accs > .mx-acc { border-color: var(--mx-rule); }
+  .mx-side-accs .mx-acc-h > button:hover { background: rgba(255, 255, 255, 0.6); }
+  :is(.mx-ladder, .mx-findings) { padding: 0; border: 0; }
+  :is(.mx-ladder, .mx-findings) > h3 { display: none; }
+  .mx-more { margin-inline-start: 0; padding: 3px 10px; border-radius: 8px; background: var(--mx-well); color: var(--ink); font-size: 14px; font-weight: 500; transition: background-color 160ms var(--ease); }
+  .mx-more:hover { background: var(--mx-well-hot); }
+  .mx-table .mx-more { margin-block: -3px; }
+  .mx-side .mx-more { background: #fff; }
+  .mx-side .mx-more:hover { background: #fff; box-shadow: var(--mx-key); }
+  .mx-accs { margin-top: 30px; }
+  .mx-acc-h > button { min-height: 48px; padding: 0 4px; font-size: 15px; font-weight: 600; }
+  .mx-reasons li, .mx-caveats li { font-size: 15px; }
+
+  .mx-lead-tags > .mx-best { padding: 3px 10px !important; border: 0; border-radius: 8px; background: var(--primary-tint); color: var(--primary); font-size: 14px; font-weight: 600; letter-spacing: 0; }
+  .mx-lead-tags > .mx-best + * { border: 0; padding-inline-start: 0 !important; }
+
+  /* nothing can be offered as things stand: what is in the way, then the way past it */
+  &[data-empty] { width: 100%; max-width: none; height: 100dvh; }
+  .mx-stop, .mx-empty { flex: 1; margin: 0; padding: 40px max(var(--mx-g), calc(50% - 400px)) 48px; overflow-y: auto; background: #fff; box-shadow: inset 0 1px 0 var(--mx-edge); }
+  .mx-stop > h2 { margin: 0 0 14px; font-size: 26px; font-weight: 600; letter-spacing: -0.025em; }
+  .mx-blocks { margin: 0; }
+  .mx-blocks li { padding-block: 14px; border-color: var(--line); }
+  .mx-blocks li b { font-size: 17px; font-weight: 600; }
+  .mx-blocks li span > span, .mx-stop-note { font-size: 15.5px; }
+  .mx-stop-act { position: sticky; bottom: -28px; flex-wrap: wrap; align-items: flex-end; margin-top: 22px; padding: 18px 20px 20px; border: 0; border-radius: 16px; background: var(--cr-ground); }
+  .mx-stop-act > p { flex: 1 1 100%; max-width: none; font-size: 15.5px; }
+  .mx-stop-act .mx-field { flex: 1; gap: 7px; }
+  .mx-stop-act .mx-field > span:first-child { font-size: 14px; font-weight: 600; color: var(--ink); }
+  .mx-stop-act .mx-field > :not(span:first-child) { width: 100% !important; height: 44px; border: 0; border-radius: 11px; background: #fff; box-shadow: inset 0 0 0 1px var(--mx-edge); font-size: 15px; }
+  /* the bounded line hangs from the one it is measured against: no arrow needed */
+  .mx-delta-up > svg { display: none; }
+  .mx-stop-act.mx-stop-act > .lgr-btn.lgr-btn { height: 44px; padding-inline: 22px; border-radius: 11px; font-size: 15.5px; font-weight: 600; }
+  .mx-stop-act > .lgr-btn.lgr-btn-primary, .mx-stop-act > .lgr-btn.lgr-btn-primary:hover:not(:disabled) { background: var(--primary-press); color: #fff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.17), 0 1px 2px rgba(11, 27, 74, 0.4); }
+  .mx-stop-act > .lgr-btn.lgr-btn-primary:hover:not(:disabled) { background: #16297a; }
+  .mx-empty { display: flex; align-items: flex-start; gap: 12px; font-size: 17px; line-height: 1.55; border-radius: 0; }
+
+  /* an איחוד with no figures yet: the sheet says what it waits for and leads there */
+  .mx-ask-pane { display: grid; place-content: center; }
+  .mx-ask-pane > div { max-width: 46ch; margin-top: -60px; }
+  .mx-ask-pane h2 { margin: 0; font-size: 26px; font-weight: 600; letter-spacing: -0.025em; }
+  .mx-ask-pane p + p { margin-top: -8px; }
+  .mx-ask-pane p { margin: 10px 0 20px; font-size: 16px; line-height: 1.55; color: var(--lgr-2); text-wrap: pretty; }
+
+  .mx-unlock { padding: 14px 16px 16px; border: 0; border-radius: 12px; background: #f3f6fb; }
+  .mx-side .mx-unlock { margin-inline: var(--mx-lead) var(--mx-g); background: rgba(255, 255, 255, 0.6); }
+  .mx-unlock p { font-size: 15px; }
+  .mx-body .lgr-btn { height: 34px; padding-inline: 13px; border: 0; border-radius: 9px; background: #fff; box-shadow: var(--mx-key); color: var(--ink); font-size: 14px; font-weight: 500; }
+  .mx-body .lgr-btn:hover:not(:disabled) { background: #fff; box-shadow: var(--mx-key-hot); }
+  .mx-sev { border-radius: 7px; font-weight: 600; }
+
+  /* the two readings beside a mix: bounded against unbounded, and who lends */
+  .mx-cmp-lead { gap: 12px; }
+  .mx-cmp-bounds { font-size: 14.5px; }
+  .mx-cmp-bounds .mx-track { font-weight: 500; }
+  .mx-cmp { grid-template-columns: minmax(116px, 0.9fr) repeat(6, minmax(0, 1fr)); margin-top: 20px; }
+  .mx-cmp-grp { font-size: 15px; font-weight: 600; }
+  .mx-cmp-keys { font-size: 13.5px; font-weight: 600; color: var(--ink); }
+  .mx-cmp-name > b, .mx-cmp-fig { font-size: 14.5px; }
+  .mx-cmp-name > b { font-weight: 600; }
+  .mx-cmp-name > em { padding: 2px 8px; border-radius: 7px; font-size: 12.5px; font-weight: 600; }
+  .mx-cmp-side[data-b] .mx-cmp-fig { font-size: 15.5px; font-weight: 600; }
+  .mx-cmp .mx-delta { font-size: 13.5px; font-weight: 600; }
+  .mx-cmp .mx-delta-up { background: #edf1f7; }
+  .mx-cmp-side:hover:not([aria-disabled="true"]):not([aria-busy]) { background: #eef3fa; }
+  .mx-ln-verdict { margin-top: 8px; font-weight: 600; }
+  .mx-ln-t { font-size: 14.5px; }
+  .mx-ln-t :is(th, td) { padding-inline: 0 8px !important; }
+
+  /* ---------------------------------------------------------------- foot */
+  /* the action stands under the mix it makes; the list runs to the bottom of the screen */
+  .mx-foot { position: absolute; z-index: 6; inset-inline: var(--mx-list) 0; bottom: 0; height: var(--mx-foot); padding: 0 clamp(28px, 2.2vw, 40px) 0 var(--mx-g); border-color: var(--mx-rule); background: #fff; }
+  &[data-empty] .mx-foot { display: none; }
+  .mx-foot-acts { flex: 1; gap: 10px; margin: 0; }
+  .mx-foot-acts > .lgr-btn:first-child:not(:last-child) { order: 2; }
+  .mx-foot-acts > .lgr-btn-primary { flex: 0 1 auto; min-width: 280px; }
+  .mx-foot .lgr-btn { border: 0; background: #fff; height: 46px; padding-inline: 20px; border-radius: 12px; box-shadow: var(--mx-key); font-size: 15px; font-weight: 500; transition: background-color 160ms var(--ease), box-shadow 220ms var(--mx-out); }
+  .mx-foot .lgr-btn:hover:not(:disabled) { background: #fff; box-shadow: var(--mx-key-hot); }
+  .mx-foot .lgr-btn-primary { color: #fff; padding-inline: 22px 26px; background: var(--primary-press); font-weight: 600; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.17), 0 1px 2px rgba(11, 27, 74, 0.4), 0 10px 20px -12px rgba(11, 27, 74, 0.7); }
+  .mx-foot .lgr-btn-primary:hover:not(:disabled) { background: #16297a; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 2px 4px rgba(11, 27, 74, 0.35), 0 16px 26px -14px rgba(11, 27, 74, 0.85); }
+  .mx-foot .lgr-btn-primary:disabled { opacity: 1; background: #dce4f0; color: #5f6c89; box-shadow: none; }
+
+  /* -------------------------------------------------------------- motion */
+  /* A goal was picked ([data-moved]): the plate travels, the band re-cuts, the
+     digits that differ roll, and the table cells that differ are washed once.
+     What did not change does not move, so what moved is what changed. */
+  .mx-tick { display: inline-block; margin: -2px -6px; padding: 2px 6px; border-radius: 6px; }
+  .mx-detail[data-moved] .mx-tick { animation: mx-tick 420ms var(--ease); }
+  .cr-flow[data-compact] .cr-seg { transition-duration: 420ms; }
+
+  /* working: the figures step back and breathe; the ground, the plate and today stay put */
+  .mx-goals[data-busy], .mx-detail[data-busy] { opacity: 1; }
+  .mx-goals[data-busy] .mx-goal > :not(.mx-plate), .mx-detail[data-busy] > * { animation: mx-busy 800ms var(--ease) infinite alternate; }
+
+  /* the screen fills in behind its own opening; later panes rise without waiting */
+  .mx-head, .mx-facts, .mx-foot { animation: mx-rise 360ms 110ms var(--mx-out) backwards; }
+  .mx-facts { animation-delay: 140ms; }
+  .mx-side > *, .mx-detail > * { animation: mx-rise 300ms var(--mx-out) backwards; }
+  .mx-wait .mx-side > *, .mx-wait .mx-detail > * { animation-delay: 180ms; }
+  .mx-detail[data-moved] > * { animation: none; }
+  .mx-detail[data-moved][data-busy] > * { animation: mx-busy 800ms var(--ease) infinite alternate; }
+
+  /* ------------------------------------------------------------- loading */
+  /* The same screen, not yet filled: the heads are already true, every ghost
+     stands where its figure lands, and the band is cut and cut again. */
+  .mx-wait :is(i, b) { display: block; border-radius: 6px; background: #d5deeb; }
+  .mx-wait .mx-detail :is(i, b) { background: #e9eef6; }
+  .mx-wait .mx-prods { height: 70px; }
+  .mx-wait .mx-goal { cursor: default; }
+  .mx-wait .mx-goal::before { display: none; }
+  .mx-wait .mx-goal-name > i { width: 190px; height: 6px; grid-column: 1 / -1; }
+  .mx-wait .mx-cell { gap: 8px; }
+  .mx-wait :is(.mx-goal, .mx-today, .mx-ghost) { animation: mx-breathe 900ms var(--ease) infinite alternate; }
+  .mx-wait .mx-goal:nth-child(even) { animation-delay: -450ms; }
+  .mx-wait .mx-ghost-rows { padding-top: 64px; }
+  .mx-wait .mx-ghost-rows > i { height: 12px; margin-bottom: 29px; }
+  .mx-wait .mx-lead-figs { margin-top: 38px; align-items: start; }
+  .mx-wait .cr-ghost { height: 44px; gap: 2px; margin: 118px 0 0; margin-inline-start: 66px; }
+  .mx-wait .mx-col { position: relative; }
+  .mx-wait .cr-ghost > span { padding: 0; animation: mx-cut 1500ms var(--ease) infinite alternate; }
+  .mx-wait .cr-ghost > span:first-child { border-start-start-radius: 11px; border-end-start-radius: 11px; }
+  .mx-wait .cr-ghost > span:last-child { border-start-end-radius: 11px; border-end-end-radius: 11px; }
+  .mx-wait .cr-ghost > span:nth-child(2) { animation-delay: -420ms; }
+  .mx-wait .cr-ghost > span:nth-child(3) { animation-delay: -980ms; }
+  .mx-wait .cr-ghost > span:nth-child(4) { animation-delay: -240ms; }
+  .mx-wait .cr-ghost > span:nth-child(5) { animation-delay: -1240ms; }
+}
+
+/* one column on a narrow window: the row cannot reach the sheet, so it stands alone */
+@media (max-width: 1380px) {
+  .mx-sheet[data-design="credis"] {
+    .mx-side { direction: rtl; }
+    .mx-goals { padding-inline: var(--mx-in); }
+    .mx-goal, .mx-plate { border-radius: 14px; }
+    .mx-plate::before, .mx-plate::after { display: none; }
+    .mx-detail { border-radius: 0; }
+    .mx-foot { background: #fff; }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-design="credis"] .mx-scrim, html[data-design="credis"] .mx-scrim::after,
+  .mx-sheet[data-design="credis"] *, .mx-sheet[data-design="credis"] *::before { animation: none !important; transition-duration: 1ms !important; }
+  .mx-sheet[data-design="credis"] .mx-goals[data-busy] .mx-goal > :not(.mx-plate), .mx-sheet[data-design="credis"] .mx-detail[data-busy] > * { opacity: 0.4; }
+}

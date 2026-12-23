@@ -1,0 +1,133 @@
+/* ============================================================================
+   CREDIS — what the board asks (.cr-ask) and what it tells (.cr-told).
+   Both are portalled to <body>; .lgr-vars gives them the board's palette.
+   ========================================================================== */
+
+/* ------------------------------------------------------------- a question */
+.cr-ask {
+  position: fixed;
+  inset: 0;
+  z-index: 130;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(15, 26, 56, 0.46);
+}
+.cr-q {
+  width: min(100%, 500px);
+  padding: 28px 30px 26px;
+  border-radius: 22px;
+  background: #fff;
+  color: var(--ink);
+  box-shadow: 0 2px 6px rgba(11, 27, 74, 0.12), 0 30px 70px -18px rgba(11, 27, 74, 0.5);
+  outline: none;
+}
+.cr-q > h2 { margin: 0; font-size: 23px; font-weight: 600; line-height: 1.28; letter-spacing: -0.022em; text-wrap: balance; }
+.cr-q-body { margin-top: 9px; font-size: 16px; line-height: 1.5; color: var(--lgr-2); text-wrap: pretty; }
+.cr-q-body b { font-weight: 600; color: var(--ink); }
+
+/* two clients, side by side; "yes" closes the gap between them */
+.cr-q-pair { position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 20px; transition: gap 200ms cubic-bezier(0.3, 0, 0.1, 1); }
+.cr-q-pair > div { min-width: 0; display: grid; align-content: center; gap: 3px; min-height: 82px; padding: 12px 20px; background: var(--cr-ground); transition: border-radius 200ms cubic-bezier(0.3, 0, 0.1, 1); }
+.cr-q-pair > div:nth-child(1) { border-radius: 6px 16px 16px 6px; padding-inline-end: 28px; }
+.cr-q-pair > div:nth-child(2) { border-radius: 16px 6px 6px 16px; padding-inline-start: 28px; }
+.cr-q-pair span { font-size: 14px; color: var(--lgr-2); }
+.cr-q-pair b { font-size: 17px; font-weight: 600; line-height: 1.3; letter-spacing: -0.012em; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.cr-q-pair > i { position: absolute; inset: 0; margin: auto; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: #fff; color: var(--primary); transition: scale 160ms var(--ease), opacity 160ms var(--ease); }
+.cr-q-pair[data-joined] { gap: 0; }
+.cr-q-pair[data-joined] > div:nth-child(1) { border-radius: 0 16px 16px 0; }
+.cr-q-pair[data-joined] > div:nth-child(2) { border-radius: 16px 0 0 16px; }
+.cr-q-pair[data-joined] > i { scale: 0.4; opacity: 0; }
+
+.cr-q-acts { display: flex; gap: 10px; margin-top: 26px; }
+.cr-q-acts > .cr-key { height: 48px; font-size: 16px; }
+.cr-q-acts > .cr-key[data-main] { flex: 1; background: var(--primary-press); color: #fff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 1px 2px rgba(11, 27, 74, 0.4), 0 6px 14px -6px rgba(11, 27, 74, 0.5); }
+.cr-q-acts > .cr-key[data-main]:hover:not(:disabled) { background: #16297a; }
+.cr-q-acts > .cr-key:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.cr-q-acts > .cr-key:not([data-main]) { padding-inline: 24px; }
+.cr-q[data-weight="delete"] .cr-q-acts > .cr-key[data-main] { background: #b4271c; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 1px 2px rgba(110, 18, 10, 0.4), 0 6px 14px -6px rgba(140, 24, 14, 0.55); }
+.cr-q[data-weight="delete"] .cr-q-acts > .cr-key[data-main]:hover:not(:disabled) { background: #9d1f15; }
+
+/* ---------------------------------------------------------------- a notice */
+.cr-tells {
+  position: fixed;
+  inset: 68px 0 auto;
+  z-index: 200;
+  display: grid;
+  justify-items: center;
+  pointer-events: none;
+}
+.cr-told {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  width: fit-content;
+  max-width: min(680px, calc(100vw - 48px));
+  padding: 13px 18px 13px 10px;
+  border-radius: 16px;
+  background: #fff;
+  color: var(--ink);
+  box-shadow: 0 0 0 1px rgba(27, 44, 99, 0.09), 0 2px 5px rgba(11, 27, 74, 0.08), 0 18px 44px -12px rgba(11, 27, 74, 0.34);
+}
+.cr-told > svg { flex: none; color: var(--pos); }
+.cr-told[data-tone="err"] > svg { color: #c4291c; }
+.cr-told[data-tone="note"] > svg { color: var(--primary); }
+.cr-told-words { min-width: 0; padding-inline-end: 6px; }
+.cr-told-words > b { display: block; font-size: 16px; font-weight: 600; line-height: 1.4; letter-spacing: -0.01em; }
+.cr-told-words > p { margin: 1px 0 0; font-size: 15px; line-height: 1.45; color: var(--lgr-2); text-wrap: pretty; }
+.cr-told-words > p + p { margin-top: 7px; }
+.cr-told-words > p > span { display: block; max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--ink); }
+.cr-told-act { flex: none; height: 38px; padding-inline: 15px; border: 0; border-radius: 11px; background: var(--primary-tint); color: var(--primary); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; transition: background-color 140ms var(--ease); }
+.cr-told-act:hover { background: var(--primary-tint-2); }
+.cr-told-x { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border: 0; border-radius: 10px; background: none; color: var(--lgr-3); cursor: pointer; transition: background-color 140ms var(--ease), color 140ms var(--ease); }
+.cr-told-x:hover { background: var(--cr-ground); color: var(--ink); }
+.cr-told-act:focus-visible, .cr-told-x:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+
+/* the table's own notices: the same card, in the same place */
+html[data-design="credis"] .lgr-notifs { inset: calc(68px + var(--cr-told, 0px)) 0 auto; align-items: center; gap: 8px; }
+html[data-design="credis"] .lgr-notif {
+  align-items: center;
+  gap: 13px;
+  width: fit-content;
+  max-width: min(680px, calc(100vw - 48px));
+  padding: 13px 18px 13px 10px;
+  border: 0;
+  border-radius: 16px;
+  transform: none;
+  box-shadow: 0 0 0 1px rgba(27, 44, 99, 0.09), 0 2px 5px rgba(11, 27, 74, 0.08), 0 18px 44px -12px rgba(11, 27, 74, 0.34);
+}
+html[data-design="credis"] .lgr-notif-edge { display: none; }
+html[data-design="credis"] .lgr-notif-ico { width: auto; height: auto; margin: 0; background: none; box-shadow: none; }
+html[data-design="credis"] .lgr-notif-ico svg { width: 22px; height: 22px; }
+html[data-design="credis"] .lgr-notif-msg { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
+html[data-design="credis"] .lgr-notif-detail { margin-top: 1px; font-size: 15px; font-weight: 400; line-height: 1.45; color: var(--lgr-2); }
+html[data-design="credis"] .lgr-notif-x { align-self: center; width: 34px; height: 34px; margin: 0; border-radius: 10px; opacity: 1; color: var(--lgr-3); }
+html[data-design="credis"] .lgr-notif-x svg { width: 15px; height: 15px; }
+
+/* ------------------------------------------------- every window over the page */
+/* A window takes the scrollbar's strip too, and the page under it does not step
+   sideways: its place is held (--sbw, Board), its grounds carried across it. */
+html[data-design="credis"] { scrollbar-gutter: auto; }
+html[data-design="credis"] body { overflow-y: scroll; scrollbar-color: #b3bfd6 #f3f6fb; }
+html[data-design="credis"] body[style*="overflow: hidden"] { padding-right: var(--sbw, 0px); }
+html[data-design="credis"] body[style*="overflow: hidden"] .cr-top { box-shadow: var(--sbw, 0px) 0 0 #fff; }
+html[data-design="credis"] body[style*="overflow: hidden"] .cr-stage { box-shadow: var(--sbw, 0px) 0 0 var(--cr-ground); }
+html[data-design="credis"] body[style*="overflow: hidden"] .cr-stage > :is(.cr-figs, .cr-seat) { box-shadow: var(--sbw, 0px) 0 0 #fff; }
+html[data-design="credis"] .lgr-vars.fixed.inset-0 { animation: cr-over 200ms ease-out; }
+@keyframes cr-over { from { background-color: transparent; } }
+
+/* the small windows that carry a form or a sum: the question's sheet */
+html[data-design="credis"] .lgr-ask { width: min(100%, 500px); border: 0; border-radius: 22px; box-shadow: 0 2px 6px rgba(11, 27, 74, 0.12), 0 30px 70px -18px rgba(11, 27, 74, 0.5) !important; }
+html[data-design="credis"] .lgr-ask-head { align-items: flex-start; padding: 26px 30px 0; border: 0; background: none; }
+html[data-design="credis"] .lgr-ask-head .lgr-title { font-size: 23px; font-weight: 600; line-height: 1.28; letter-spacing: -0.022em; }
+html[data-design="credis"] .lgr-ask-head .lgr-sub { margin-top: 5px; font-size: 15.5px; line-height: 1.45; color: var(--lgr-2); }
+html[data-design="credis"] .lgr-ask-head .lgr-act { width: 36px; height: 36px; margin-block: -3px; border: 0; border-radius: 11px; background: none; color: var(--lgr-3); }
+html[data-design="credis"] .lgr-ask-head .lgr-act:hover { background: var(--cr-ground); color: var(--ink); }
+html[data-design="credis"] .lgr-ask-body { padding: 18px 30px 0; }
+html[data-design="credis"] .lgr-ask-q { margin: 0 0 14px; font-size: 16px; font-weight: 500; line-height: 1.45; }
+html[data-design="credis"] .lgr-ask-sheet { border: 0; border-radius: 16px; padding-block: 5px; background: var(--cr-ground); font-size: 15.5px; }
+html[data-design="credis"] .lgr-ask-line { min-height: 42px; padding: 7px 18px; border-color: #d9e1ed; }
+html[data-design="credis"] .lgr-ask-line > dt > em { font-size: 14px; color: var(--lgr-2); }
+html[data-design="credis"] .lgr-ask-line-sum { border-top: 1px solid var(--ink); background: none; font-weight: 600; }
+html[data-design="credis"] .lgr-ask-acts { flex-direction: row-reverse; justify-content: flex-end; gap: 10px; padding: 22px 30px 28px; border: 0; background: none; }

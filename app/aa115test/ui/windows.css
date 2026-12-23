@@ -1,0 +1,103 @@
+/* ============================================================================
+   CREDIS — the windows it shares with the other boards (copy, schedule,
+   document, report analysis). Same markup, this board's sheet: one scrim, one
+   radius, one head, type that is read and not looked for, no coloured edges.
+   ========================================================================== */
+html[data-design="credis"] body > .lgr-vars.fixed.inset-0 {
+  background: rgba(15, 26, 56, 0.46) !important;
+  backdrop-filter: none;
+
+  & > .lgr-card { border: 0; border-radius: 22px; box-shadow: 0 2px 6px rgba(11, 27, 74, 0.12), 0 30px 70px -18px rgba(11, 27, 74, 0.5) !important; }
+
+  /* the head */
+  & > .lgr-card:not(.lgr-ask) > .lgr-head { gap: 14px; min-height: 72px; padding: 14px 26px; }
+  & .lgr-title { font-size: 21px; font-weight: 600; letter-spacing: -0.02em; }
+  & > .lgr-card:not(.lgr-ask) > .lgr-head .lgr-chip { height: 30px; padding-inline: 11px; border: 0; border-radius: 9px; background: var(--cr-ground); color: var(--lgr-2); font-size: 14px; font-weight: 500; }
+  & > .lgr-card:not(.lgr-ask) > .lgr-head :is(.lgr-sub, span.text-\[11\.5px\]) { font-size: 14.5px; color: var(--lgr-2) !important; }
+  & .lgr-head .lgr-btn { height: 40px; padding-inline: 15px; border-radius: 11px; font-size: 14.5px; }
+  & .lgr-head .lgr-act { width: 40px; height: 40px; border: 0; border-radius: 11px; background: none; box-shadow: none; color: var(--lgr-3); }
+  & .lgr-head .lgr-act:hover { background: var(--cr-ground); color: var(--ink); }
+  & .lgr-btn { border-radius: 11px; }
+
+  /* its figures */
+  & .lgr-label, & .lgr-kpi .lgr-label { font-size: 14px; font-weight: 500; color: var(--ink); }
+  & > .lgr-card > .grid.border-b > div { padding: 14px 26px 16px; }
+  & > .lgr-card > .grid.border-b .lgr-money { margin-top: 4px; font-size: 21px !important; font-weight: 600 !important; letter-spacing: -0.02em; }
+  & .lgr-kpis { padding-inline: 10px; }
+  & .lgr-kpi { padding: 16px 16px 17px; }
+  & .lgr-kpi-rule { display: none; }
+  & .lgr-kpi-num { font-size: 26px; }
+  & .lgr-kpi-sub { font-size: 14px; color: var(--lgr-2); }
+
+  /* its tables */
+  & .lgr-table { font-size: 15px; }
+  & .lgr-table th { height: 46px; font-size: 14px; font-weight: 600; color: var(--ink); background: #fff; }
+  & .lgr-table .lgr-row > td { height: 40px; }
+  & .lgr-table .lgr-row > td:first-child { padding-inline-start: 26px; font-size: 14.5px !important; color: var(--ink) !important; }
+  & .lgr-table th:first-child { padding-inline-start: 26px; width: 100px !important; }
+  & .lgr-table .lgr-row > td:first-child::after { display: none; }
+  & .lgr-table .lgr-row:hover > td { background: var(--cr-ground); }
+  & .lgr-table .lgr-row .lgr-money { font-size: 15px !important; color: var(--ink) !important; }
+  & .lgr-mini { font-size: 14px; }
+  & .lgr-mini th { height: 40px; font-size: 13.5px; }
+
+  /* the places in it: the board's own tabs, not a row of keys */
+  & .lgr-navbar { gap: 2px; padding: 8px 20px; }
+  & .lgr-tab { height: 40px; padding-inline: 14px; border: 0; border-radius: 11px; background: none; box-shadow: none; color: var(--lgr-2); font-size: 15px; font-weight: 500; translate: none; }
+  & .lgr-tab:hover { background: var(--cr-ground); color: var(--ink); box-shadow: none; }
+  & .lgr-tab[data-on="true"] { background: var(--primary-tint); color: var(--primary); font-weight: 600; }
+
+  /* what was found: one list, ruled; the word says how serious it is */
+  & .lgr-analysis { padding: 0 26px 30px; }
+  & .lgr-sec { padding: 24px 0; }
+  & .lgr-sec-ico { display: none; }
+  & .lgr-sec-head h3 { font-size: 19px; font-weight: 600; letter-spacing: -0.018em; }
+  & .lgr-sec-head .lgr-btn { height: 36px; font-size: 14px; }
+  & ul:has(> .lgr-flag), & ul:has(> li > .lgr-flag) { gap: 0; }
+  & .lgr-flag { gap: 14px; padding: 15px 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; box-shadow: none; transform: none; }
+  & .lgr-flag::before { display: none; }
+  & .lgr-flag[data-go]:hover { background: var(--primary-wash); box-shadow: 0 0 0 0 transparent, 12px 0 0 var(--primary-wash), -12px 0 0 var(--primary-wash); }
+  & .lgr-flag-sev { min-width: 88px; margin: 0; padding: 4px 9px; border-radius: 8px; font-size: 13.5px; }
+  & .lgr-flag-sev.static, & .lgr-flag-sev.\!static { min-width: 0; }
+  & .lgr-flag span.text-\[13px\] { font-size: 16px; font-weight: 600; }
+  & .lgr-flag .lgr-money { font-size: 16px !important; }
+  & .lgr-flag p { font-size: 15px; line-height: 1.5; color: var(--lgr-2) !important; }
+  & .lgr-flag .lgr-chip { height: 26px !important; padding-inline: 9px !important; border: 0; border-radius: 8px; background: var(--cr-ground); color: var(--ink); font-size: 13.5px !important; font-weight: 500; }
+  & .lgr-flag-go { font-size: 14px; }
+}
+
+/* the copy window: the answer that works is the solid key, and it fills the row */
+html[data-design="credis"] .lgr-ask .lgr-ask-acts > .lgr-btn { flex: 1; height: 48px; gap: 8px; border: 0; border-radius: 12px; background: #fff; box-shadow: inset 0 0 0 1px var(--line-2), 0 1px 2px rgba(15, 26, 56, 0.06); color: var(--ink); font-size: 15.5px; font-weight: 600; }
+html[data-design="credis"] .lgr-ask .lgr-ask-acts > .lgr-btn:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--edge), 0 6px 14px -8px rgba(15, 26, 56, 0.4); }
+html[data-design="credis"] .lgr-ask .lgr-ask-acts > :is(.lgr-btn-primary, .lgr-btn:has(+ :disabled)) { background: var(--primary-press); color: #fff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 1px 2px rgba(11, 27, 74, 0.4), 0 6px 14px -6px rgba(11, 27, 74, 0.5); }
+html[data-design="credis"] .lgr-ask .lgr-ask-acts > :is(.lgr-btn-primary, .lgr-btn:has(+ :disabled)):hover:not(:disabled) { background: #16297a; }
+html[data-design="credis"] .lgr-ask .lgr-ask-acts > .lgr-btn:disabled { display: none; }
+html[data-design="credis"] .lgr-ask .lgr-ask-acts .lgr-ask-btn-m { font-size: 15px !important; font-weight: 500 !important; opacity: 0.85; }
+html[data-design="credis"] .lgr-ask .lgr-ask-body:has(+ .lgr-ask-acts > :disabled) > .lgr-ask-q { display: none; }
+html[data-design="credis"] .lgr-ask .lgr-ask-line .lgr-money { font-size: 16px !important; }
+html[data-design="credis"] .lgr-ask .lgr-ask-line[data-quiet], html[data-design="credis"] .lgr-ask .lgr-ask-line[data-quiet] .lgr-money { color: var(--lgr-3); }
+html[data-design="credis"] .lgr-ask .lgr-ask-line > dt { color: var(--ink); }
+
+/* the page a client is shown keeps its own look; its key is the board's */
+html[data-design="credis"] .brf-send, html[data-design="credis"] .brf-send:hover { background: #0b1b4a; border-radius: 12px; }
+html[data-design="credis"] .brf-modal-back { background: rgba(15, 26, 56, 0.46); backdrop-filter: none; }
+html[data-design="credis"] .brf-modal-card { border-radius: 22px; }
+/* the summary and the cost map are CREDIS's too: its mark, its face, its ground */
+html[data-design="credis"] :is(.brf-root, .brf-desk) {
+  --font: "Google Sans Variable", "Assistant", system-ui, sans-serif;
+  --num: "Google Sans Variable", "Assistant", system-ui, sans-serif;
+  --desk: #edf2f8;
+  --ink: #0f1a38;
+  --ink-2: #26304d;
+}
+html[data-design="credis"] .brf-mark > svg { width: auto; height: 21px; }
+html[data-design="credis"] .brf-mark-sm > svg { height: 19px; }
+/* the cost map's table fits the laptop whole: its last column says what to do */
+@media (max-width: 1600px) {
+  html[data-design="credis"] .cm-page > .cm-sheet { max-width: none; }
+  html[data-design="credis"] .cm-sh-t :is(th, td) { padding-inline: 8px; }
+  html[data-design="credis"] .cm-sh-t { font-size: 13.5px; }
+  html[data-design="credis"] .cm-sh-name { min-width: 156px; }
+  html[data-design="credis"] .cm-sh-notes { min-width: 118px; }
+  html[data-design="credis"] .cm-sh-fut { min-width: 126px; }
+}

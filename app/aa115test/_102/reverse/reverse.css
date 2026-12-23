@@ -1,0 +1,719 @@
+/* ============================================================================
+   /aa102test — משכנתא הפוכה.
+
+   The simulator's stylesheet is the design system; this file adds only what a
+   different instrument needs. Every token comes from theme.css — there is not
+   one hard-coded neutral below.
+
+   SECOND PASS. The first one boxed everything: seven identical 42px fields, a
+   figure repeated across three surfaces, two progress bars measuring nearly
+   the same ratio, and two product cards carrying six colour applications each.
+   It read like a spreadsheet. What follows is the same information with the
+   decoration removed and the hierarchy put back:
+
+     ONE ELEVATED SURFACE   the hero. The assumptions sit on the bare canvas
+                            above it and the comparison is ruled, not floated,
+                            so exactly one thing on the page is lit.
+     FOUR TYPE SIZES        56 hero / 30 track headline / 15 row figure /
+                            12.5 label. If a number needs a fifth size it is
+                            not carrying its own weight.
+     CHROME ON DEMAND       an assumption has no border until you point at it.
+                            The value is the interface.
+     ACCENT, NOT SURFACE    a track is its icon, its name and its monthly
+                            figure in its own ink — not a tinted head, a
+                            gradient crown and a washed foot.
+
+   The two product colours, unchanged:
+     בלון מלא  --rm-balloon  the identity violet. Nothing is paid, the debt
+                             compounds — this is the mortgage, undisturbed.
+     גרייס      --rm-grace    teal, the tracks' --t2. Not orange: orange is
+                             הלוואה's identity everywhere else in this system
+                             and a grace mortgage is not a consumer loan.
+
+   Prefixed lgr-rm- so it cannot collide with the simulator's own classes.
+   ========================================================================== */
+
+.lgr-root {
+  --rm-balloon: var(--primary);
+  --rm-balloon-deep: var(--primary-deep);
+  --rm-balloon-tint: var(--primary-tint);
+  --rm-balloon-line: var(--primary-line);
+  --rm-balloon-wash: var(--primary-wash);
+
+  --rm-grace: #0d8b9b;
+  --rm-grace-deep: #0a6b78;
+  --rm-grace-tint: #e6f4f6;
+  --rm-grace-line: #bfe0e5;
+  --rm-grace-wash: #f3fafb;
+}
+
+/* ==================================================== 1. the assumptions bar */
+/* NOT A FORM. These are the facts the answer is computed from, and they are
+   secondary to it: no card, no field borders, muted labels, and figures a
+   third the size of the hero's. Grouped by what they are — the asset, the
+   people, the terms — with the toolbar's own hairline between groups. */
+
+/* A FLAT WHITE SHEET with one violet thread. The grey well earned its keep
+   against a bare canvas, but it read heavy — a slab of tint with hairline
+   fences inside it. This is the quieter statement of the same hierarchy: flat
+   white, hairline edge, NO shadow of any kind, so the hero below — which does
+   carry elevation — is still unmistakably the thing that comes out. The 3px
+   rule down the start edge is the product's ink marking whose figures these
+   are; it is the exact grammar the verdict card uses for its tone. Inside,
+   nothing is fenced: the who-block and the groups are separated by air and by
+   the label line, which is what a sheet of labelled facts needs. */
+.lgr-rm-assume {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 10px 0;
+  margin-bottom: 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r);
+  background: #fff;
+}
+.lgr-rm-assume::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: 3px;
+  background: var(--primary);
+}
+/* TOP-ALIGNED, so every label in the bar sits on one line and every value on
+   the next. Centred, the taller items (שווי הנכס at 26px, גיל קובע at 24)
+   split the difference against their 20px neighbours and the row of labels
+   came out 4px ragged. */
+.lgr-rm-grp {
+  display: flex;
+  align-items: flex-start;
+  gap: 22px;
+  padding-inline: 22px;
+}
+/* WHOSE FIGURES. Pinned at the start of the bar, beside the accent thread —
+   no fence after it: the icon disc, the bold title and 24px of air are
+   already three statements that a new region begins. */
+.lgr-rm-who {
+  display: flex;
+  align-self: center;
+  align-items: center;
+  gap: 11px;
+  flex: none;
+  padding-inline: 8px 24px;
+}
+.lgr-rm-who-ico {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border-radius: 11px;
+  background: var(--card-3);
+  color: var(--lgr-4);
+  transition: background var(--t) var(--ease), color var(--t) var(--ease);
+}
+/* Green only when something actually arrived from the card — the tone is the
+   claim, so it must not be made before the data lands. */
+.lgr-rm-who[data-live] .lgr-rm-who-ico { background: var(--pos-tint); color: var(--pos); }
+.lgr-rm-who-t { font-size: 13.5px; font-weight: 700; letter-spacing: -0.012em; color: var(--ink); }
+.lgr-rm-who-s { margin-top: 1px; font-size: 11.5px; font-weight: 600; color: var(--lgr-4); white-space: nowrap; }
+.lgr-rm-who[data-live] .lgr-rm-who-s { color: var(--pos); }
+
+/* The parameters take the room between the client block and the reset, and
+   centre in it. */
+.lgr-rm-params { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: center; flex: 1; gap: 10px 0; }
+
+.lgr-rm-grp:first-child { padding-inline-start: 8px; }
+/* No rules between groups: 44px of air divides the asset from the people from
+   the terms, and every value already sits under a label that names it. On a
+   white sheet the fences were the loudest thing in the bar. */
+/* The arrow points at the value, not at the label above it. */
+.lgr-rm-read > svg { margin-top: 22px; }
+
+/* CENTRED, label over value. They used to be a start-aligned Hebrew label
+   above a left-aligned LTR figure — two different edges, so a 38px age box
+   and the word above it never lined up with each other and the row read as
+   ragged. One centre line each, and the whole bar snaps into columns. */
+.lgr-rm-a { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; text-align: center; }
+.lgr-rm-a-l {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 5px;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  color: var(--lgr-3);
+  white-space: nowrap;
+}
+.lgr-rm-a-l i { font-style: normal; font-size: 11px; font-weight: 500; color: var(--lgr-4); }
+
+/* THE VALUE IS THE FIELD. The box only exists while you are pointing at it or
+   typing in it — negative margin so the resting figure lines up with the label
+   above it rather than sitting 6px in from it. */
+/* 1fr / value / 1fr. The two flanks are always equal, so whatever the ₪ or the
+   "30 שנ׳" beside a figure weighs, the figure itself sits under the middle of
+   its label. */
+.lgr-rm-a-well {
+  display: inline-grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: baseline;
+  padding: 4px 10px 5px;
+  border-radius: 10px;
+  background: transparent;
+  box-shadow: 0 0 0 1px transparent;
+  transition: background var(--t) var(--ease), box-shadow 120ms var(--ease);
+}
+.lgr-rm-a-well > .lgr-rm-a-fix:first-child { justify-self: end; padding-inline-end: 5px; }
+.lgr-rm-a-well > .lgr-rm-a-fix:last-child { justify-self: start; padding-inline-start: 5px; }
+/* AN UNANSWERED FIELD. A dashed rule under it, drawn as a background so it
+   costs no layout and cannot shift the row — the one affordance on a bar whose
+   fields are otherwise chrome-free. It goes the moment a value lands. */
+.lgr-rm-a-well[data-empty] {
+  background-image: repeating-linear-gradient(90deg, var(--edge) 0 4px, transparent 4px 7px);
+  background-size: 100% 1.5px;
+  background-position: bottom center;
+  background-repeat: no-repeat;
+}
+/* A tint on a white sheet — the same lift the deal card's fields use. */
+.lgr-rm-a-well:hover { background-color: var(--card-3); }
+.lgr-rm-a-well:focus-within {
+  background-color: #fff;
+  background-image: none;
+  box-shadow: 0 0 0 1px var(--line-2), 0 0 0 3px var(--focus-ring-strong);
+}
+.lgr-rm-a-in {
+  /* The box is exactly its text. `size` is a character count against the
+     font's AVERAGE advance, and tabular digits with -0.025em tracking are not
+     that — so a size-7 field was noticeably wider than the seven digits in it,
+     and the text floated inside its own box. `size` stays as the fallback for
+     anything that has not shipped field-sizing. */
+  field-sizing: content;
+  min-width: 1.5ch;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  outline: none;
+  font-family: var(--num);
+  font-variant-numeric: tabular-nums lining-nums;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+  color: var(--ink);
+  /* LTR so a figure is never walked by the bidi algorithm; centred so it sits
+     under the middle of its own label. */
+  direction: ltr;
+  text-align: center;
+}
+.lgr-rm-a-in::placeholder { font-weight: 400; color: var(--lgr-placeholder); opacity: 1; }
+/* שווי הנכס moves every other number on the page, so it is the one assumption
+   allowed to be bigger than its neighbours. */
+.lgr-rm-a[data-big] .lgr-rm-a-in { font-size: 26px; font-weight: 700; letter-spacing: -0.035em; }
+.lgr-rm-a[data-big] .lgr-rm-a-fix { font-size: 17px; }
+/* A rule that failed. The ink says so; the sentence under the bar says what to
+   do about it. */
+.lgr-rm-a-in[data-state="err"] { color: var(--neg); }
+.lgr-rm-a-in[type="number"] { -moz-appearance: textfield; appearance: textfield; }
+.lgr-rm-a-in[type="number"]::-webkit-outer-spin-button,
+.lgr-rm-a-in[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+
+.lgr-rm-a-fix { font-size: 15px; font-weight: 500; color: var(--lgr-4); }
+/* nowrap: "30 שנ׳" has a space in it, and on a tight bar it took the licence. */
+.lgr-rm-a-yrs { font-size: 12px; font-weight: 600; color: var(--lgr-4); white-space: nowrap; }
+
+/* DERIVED, AND IT LOOKS IT. An arrow out of the two ages it is drawn from, and
+   then the same label-over-value anatomy as its neighbours — with no box,
+   because there is nothing here to type. This was a filled 42px block the size
+   and shape of an input, which is exactly what a read-only value must never
+   look like. */
+.lgr-rm-read { display: flex; align-items: flex-start; gap: 9px; }
+.lgr-rm-read > svg { color: var(--lgr-placeholder); flex: none; }
+.lgr-rm-read b {
+  display: block;
+  padding-block: 4px 5px;
+  font-family: var(--num);
+  font-variant-numeric: tabular-nums lining-nums;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  line-height: 1.2;
+  color: var(--ink);
+}
+.lgr-rm-read b[data-empty] { color: var(--lgr-placeholder); font-weight: 400; }
+
+/* Tertiary: it undoes, it does not act. Text until you point at it. */
+.lgr-rm-reset {
+  align-self: center;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  font-family: var(--ui);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--lgr-4);
+  cursor: pointer;
+  transition: background var(--t) var(--ease), color var(--t) var(--ease);
+}
+.lgr-rm-reset:hover { background: var(--card-3); color: var(--ink); }
+.lgr-rm-reset:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--focus-ring-strong); }
+
+/* NOT ELIGIBLE. The one thing on the page that must stop a reader, so it is
+   the one thing allowed a tint and a border. */
+.lgr-rm-notice {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 14px;
+  padding: 11px 14px;
+  border: 1px solid var(--neg-line);
+  border-radius: var(--r-sm);
+  background: var(--neg-tint);
+  color: var(--neg);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* ============================================================== 2. the hero */
+/* THE ONE LIT SURFACE. The maximum and the requested amount used to be two
+   figures on two surfaces, and the maximum was additionally restated in a
+   gauge caption and a slider end label — four statements of one number. It is
+   one number now, at a size nothing else on the page approaches, and it is
+   also the control: type in it, or drag the track welded underneath it. */
+
+.lgr-rm-hero {
+  padding: 18px 22px 19px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r);
+  background: #fff;
+  /* one step above every other surface here — elevation is what marks it */
+  box-shadow: var(--shadow-hover);
+}
+/* Empty, the card has one line to say — it should stand exactly one line tall.
+   The full-height slab with a dash in the corner read as a rendering accident. */
+.lgr-rm-hero[data-empty] { box-shadow: var(--shadow); padding-block: 14px 15px; }
+
+/* FIGURE · TRACK · PRESETS, one centred row. The figure block and the chips
+   are content-sized; the slider takes every pixel between them, which is the
+   stretch that used to be dead card. Everything hangs off one vertical
+   centre, so the thumb sits level with the number it moves. */
+.lgr-rm-hero-top { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 30px; }
+.lgr-rm-hero-blk { flex: none; min-width: 0; max-width: 100%; }
+.lgr-rm-hero-cap { font-size: 13px; font-weight: 700; letter-spacing: -0.005em; color: var(--lgr-2); }
+
+/* Same chrome-on-demand rule as the assumptions, at hero scale: the number is
+   plainly a number until you reach for it. */
+.lgr-rm-hero-well {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 2px -12px 0;
+  padding: 4px 12px 6px;
+  border-radius: 14px;
+  background: transparent;
+  box-shadow: 0 0 0 1px transparent;
+  transition: background var(--t) var(--ease), box-shadow 120ms var(--ease);
+}
+.lgr-rm-hero-well:hover { background: var(--card-3); }
+.lgr-rm-hero-well:focus-within {
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--line-2), 0 0 0 3px var(--focus-ring-strong);
+}
+.lgr-rm-hero-cur { font-size: 22px; font-weight: 500; color: var(--lgr-4); }
+.lgr-rm-hero-in {
+  /* Same reason as .lgr-rm-a-in: sized by `size`, the box ran ~120px wider
+     than "840,000" and the left-aligned digits sat that far in from the
+     card's start edge — so the figure no longer lined up with the label above
+     it or the ratio below it. */
+  field-sizing: content;
+  min-width: 1.5ch;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  outline: none;
+  font-family: var(--num);
+  font-variant-numeric: tabular-nums lining-nums;
+  /* 56 was sized against a 7-figure maximum and, at ₪1,340,577, it ran most of
+     the way across the card and shouted. 46 still clears the next largest
+     figure on the page (the 31px track headline) by half again, which is all
+     a hierarchy needs. */
+  font-size: 46px;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  line-height: 1.05;
+  color: var(--ink);
+  direction: ltr;
+  text-align: left;
+}
+/* Inline text, not a flex row: the figure inside it is bidi-isolated and needs
+   ordinary word spacing around it. As a flex container the spaces between the
+   items collapsed and "שווי הנכס₪5,000,000" ran together. */
+.lgr-rm-hero-sub { margin-top: 9px; font-size: 13px; line-height: 1.5; color: var(--lgr-3); }
+.lgr-rm-hero-sub b { font-weight: 700; color: var(--ink); }
+
+/* Nothing entered yet — one quiet line, not a slab. The mark, the caption and
+   the dash sit on a single row at reading scale; the card grows into its full
+   instrument-row shape the moment there is an instrument to show. */
+.lgr-rm-hero-blank { display: flex; align-items: center; gap: 14px; }
+.lgr-rm-hero-mark {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: 12px;
+  background: var(--primary-tint);
+  color: var(--primary);
+}
+/* The dash is set well under figure scale: an em dash at 56px is a 75px
+   horizontal bar and reads as a loading skeleton rather than an empty value. */
+.lgr-rm-hero-idle {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  margin-top: 1px;
+  font-family: var(--num);
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.25;
+  color: var(--lgr-placeholder);
+}
+.lgr-rm-hero-idle .lgr-rm-hero-cur { color: inherit; opacity: 0.7; }
+
+.lgr-rm-quick { display: flex; align-items: center; gap: 6px; flex: none; }
+/* The share you are on is stated on the chip, so the track's position is
+   readable without measuring it against itself. */
+.lgr-rm-quick .lgr-btn[data-on] {
+  border-color: var(--primary-line);
+  background: linear-gradient(180deg, #fff, var(--primary-wash));
+  color: var(--primary-deep);
+}
+
+/* --- the track, welded BESIDE the figure it sets --- */
+/* flex-basis 320px with grow: on a full row it is the whole middle; when the
+   row cannot hold all three organs it takes a line of its own before the
+   chips do. The ends labels ride under it inside the same item. */
+.lgr-rm-track { flex: 1 1 320px; min-width: 240px; align-self: center; }
+
+/* RTL, like everything else here: zero sits at the start edge — the right —
+   and the fill grows the way the language reads. */
+.lgr-rm-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 26px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.lgr-rm-slider::-webkit-slider-runnable-track {
+  height: 10px;
+  border-radius: 99px;
+  background: linear-gradient(to left, var(--primary) var(--pct, 0%), var(--card-3) var(--pct, 0%));
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06);
+}
+.lgr-rm-slider::-moz-range-track {
+  height: 10px;
+  border-radius: 99px;
+  background: linear-gradient(to left, var(--primary) var(--pct, 0%), var(--card-3) var(--pct, 0%));
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06);
+}
+/* 24px, because the reader may be seventy. It grows under the finger rather
+   than shrinking — a control that recedes when you grab it feels like it got
+   away from you. */
+.lgr-rm-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 24px;
+  height: 24px;
+  margin-top: -7px;
+  border: 1px solid var(--line-2);
+  border-radius: 99px;
+  background: linear-gradient(180deg, #ffffff, #f4f4f7);
+  box-shadow: inset 0 1px 0 #fff, 0 1px 3px rgba(0, 0, 0, 0.2);
+  transition: box-shadow var(--t) var(--ease), transform var(--t) var(--ease), border-color var(--t) var(--ease);
+}
+.lgr-rm-slider::-moz-range-thumb {
+  width: 23px;
+  height: 23px;
+  border: 1px solid var(--line-2);
+  border-radius: 99px;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+}
+.lgr-rm-slider:hover::-webkit-slider-thumb { border-color: var(--edge); box-shadow: inset 0 1px 0 #fff, 0 2px 6px rgba(0, 0, 0, 0.24); }
+.lgr-rm-slider:active::-webkit-slider-thumb {
+  transform: scale(1.1);
+  border-color: var(--primary);
+  box-shadow: inset 0 1px 0 #fff, 0 3px 10px rgba(68, 60, 176, 0.35);
+}
+.lgr-rm-slider:focus-visible { outline: none; }
+.lgr-rm-slider:focus-visible::-webkit-slider-thumb { border-color: var(--primary); box-shadow: 0 0 0 3px var(--focus-ring-strong); }
+.lgr-rm-slider:focus-visible::-moz-range-thumb { border-color: var(--primary); box-shadow: 0 0 0 3px var(--focus-ring-strong); }
+
+.lgr-rm-ends {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 4px;
+  font-family: var(--num);
+  font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--lgr-4);
+}
+.lgr-rm-ends > span { direction: ltr; unicode-bidi: isolate; }
+
+/* ======================================================== 3. the comparison */
+/* A TABLE, because this is a comparison and a comparison is a table. Two
+   independent cards cannot promise that סה״כ ריבית sits at the same height in
+   both columns; a shared label column and a fixed layout promise it by
+   construction. The colour that survives is the icon, the name and the one
+   headline figure — the tinted heads, gradient crowns and washed feet are
+   gone, and the figures are black on white where the comparing happens. */
+
+.lgr-rm-cmp-wrap {
+  margin-top: 20px;
+  overflow: hidden;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r);
+  background: #fff;
+  box-shadow: var(--shadow);
+}
+.lgr-rm-cmp { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.lgr-rm-cmp-lab { width: 236px; }
+
+/* --- the two heads --- */
+/* The head is where a track gets to be itself: a 4px crown, a wash of its own
+   hue, a solid mark and its name in full weight. It stops at the head — the
+   body below stays white, because that is where the two are compared and
+   figures on tinted ground are figures you cannot line up by eye. */
+.lgr-rm-cmp thead th {
+  /* one line now that the mechanics sentence is gone — the head is the mark,
+     the name and the tag, and nothing else */
+  padding: 15px 18px;
+  text-align: start;
+  vertical-align: middle;
+  border-bottom: 1px solid color-mix(in srgb, var(--tone) 22%, var(--line-2));
+  background: linear-gradient(180deg, color-mix(in srgb, var(--tone) 9%, #fff), color-mix(in srgb, var(--tone) 3%, #fff));
+  box-shadow: inset 0 4px 0 var(--tone);
+}
+.lgr-rm-cmp thead td { border-bottom: 1px solid var(--line-2); }
+.lgr-rm-cmp-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--display);
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: -0.032em;
+  color: var(--tone-text);
+}
+/* Solid, not tinted. It is 30px of the page's whole colour budget and it is
+   what you actually recognise when the two columns are side by side. */
+.lgr-rm-cmp-ico {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border-radius: 10px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--tone) 84%, #fff), var(--tone));
+  color: #fff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 2px 5px -2px color-mix(in srgb, var(--tone) 70%, transparent);
+}
+/* Right beside the name it qualifies. Pushed to the column's far edge with an
+   auto margin it ended up a few pixels from the NEXT column's title, which is
+   the one place a two-column comparison must never be ambiguous. */
+.lgr-rm-cmp-tag {
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 28%, transparent);
+  color: var(--tone-text);
+  font-family: var(--ui);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: -0.005em;
+  white-space: nowrap;
+}
+
+/* --- the rows --- */
+.lgr-rm-cmp tbody th {
+  padding: 11px 18px;
+  text-align: start;
+  vertical-align: middle;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  color: var(--lgr-3);
+  white-space: nowrap;
+}
+.lgr-rm-cmp tbody td { padding: 11px 18px; vertical-align: middle; }
+/* :not() so this cannot outrank the headline figure's own rule — three class
+   selectors beat one, and the 30px monthly quietly became 15px. */
+.lgr-rm-cmp tbody td .lgr-money:not(.lgr-rm-cmp-fig) { font-size: 15px; }
+/* Two hairlines make three columns. Without them the labels and the two sets
+   of figures are one field of numbers and the eye has to do the sorting. */
+.lgr-rm-cmp tbody th,
+.lgr-rm-cmp tbody td:not(:last-child),
+.lgr-rm-cmp thead th:not(:last-child),
+.lgr-rm-cmp thead td,
+.lgr-rm-cmp tfoot td:not(:last-child) { border-inline-start: 1px solid var(--line); }
+.lgr-rm-cmp tbody tr + tr { border-top: 1px solid var(--line); }
+.lgr-rm-cmp tbody tr { transition: background var(--t) var(--ease) var(--t-exit-delay); }
+/* reading across is the whole job — the row you are on says so */
+.lgr-rm-cmp tbody tr:hover { background: var(--card-2); transition-delay: 0ms; }
+
+/* THE HEADLINE. One figure per track at 30px in the track's own ink, and
+   nothing else in the block comes near it. */
+.lgr-rm-cmp-hero td { padding-top: 16px; padding-bottom: 16px; }
+.lgr-rm-cmp-hero th { color: var(--ink); font-weight: 700; font-size: 13px; }
+.lgr-rm-cmp-fig { font-size: 31px; font-weight: 700; letter-spacing: -0.04em; line-height: 1.05; }
+.lgr-rm-cmp-note { display: block; margin-top: 6px; font-size: 11.5px; color: var(--lgr-3); }
+
+/* the cost of the credit, then what settles it — one rule between the two */
+.lgr-rm-cmp tbody tr[data-gap] { border-top: 1px solid var(--line-2); }
+.lgr-rm-cmp tbody tr[data-gap] > * { padding-top: 17px; }
+.lgr-rm-cmp tbody tr[data-strong] th { color: var(--ink); font-weight: 700; }
+/* THE BOTTOM LINE, and the second place colour is allowed to land: each
+   column's total in its own ink, on a wash of the same hue. It is the figure
+   the client repeats afterwards, so it should be as unmistakably "the violet
+   one" or "the teal one" as the head that names it. */
+.lgr-rm-cmp tbody tr[data-final] > * { padding-block: 14px; background: var(--card-2); }
+.lgr-rm-cmp tbody tr[data-final] td { background: color-mix(in srgb, var(--tone) 7%, #fff); }
+.lgr-rm-cmp tbody tr[data-final]:hover td { background: color-mix(in srgb, var(--tone) 11%, #fff); }
+.lgr-rm-cmp tbody tr[data-final]:hover th { background: var(--card-3); }
+.lgr-rm-cmp tbody tr[data-final] th { color: var(--ink); font-weight: 700; font-size: 13px; }
+
+.lgr-rm-cmp tfoot td { padding: 14px 18px 18px; }
+.lgr-rm-cmp tfoot tr { border-top: 1px solid var(--line); }
+
+/* The one action per column, filled in the column's colour: two identical grey
+   buttons side by side is the single place this block could make you open the
+   wrong schedule. */
+.lgr-rm-open {
+  background: var(--tone);
+  border-color: color-mix(in srgb, var(--tone) 78%, #000);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 1px 2px rgba(0, 0, 0, 0.2);
+  color: #fff;
+}
+.lgr-rm-open:hover:not(:disabled) {
+  background: var(--tone-text);
+  border-color: var(--tone-text);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), 0 3px 8px -2px color-mix(in srgb, var(--tone) 55%, transparent);
+  color: #fff;
+}
+.lgr-rm-open:active:not(:disabled) { translate: 0; box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.22); }
+.lgr-rm-open:focus-visible { border-color: var(--tone-text); box-shadow: 0 0 0 2px color-mix(in srgb, var(--tone) 45%, transparent); }
+
+/* ----------------------------------------------------------------- 4. chart */
+
+.lgr-rm-legend { display: flex; align-items: center; gap: 14px; font-size: 12px; color: var(--lgr-2); }
+.lgr-rm-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.lgr-rm-legend i { width: 12px; height: 3px; border-radius: 2px; display: inline-block; }
+.lgr-rm-legend i[data-dash="true"] { background: repeating-linear-gradient(90deg, var(--lgr-4) 0 3px, transparent 3px 6px); }
+
+/* ------------------------------------------------------------- the schedule */
+
+.lgr-rm-seg { display: inline-flex; padding: 2px; border: 1px solid var(--line-2); border-radius: var(--r-sm); background: var(--card-3); }
+.lgr-rm-seg > button {
+  height: 26px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  font-family: var(--ui);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--lgr-3);
+  cursor: pointer;
+  transition: background var(--t) var(--ease), color var(--t) var(--ease), box-shadow var(--t) var(--ease);
+}
+.lgr-rm-seg > button[data-on="true"] {
+  background: #fff;
+  color: var(--ink);
+  box-shadow: 0 0.5px 1px rgba(0, 0, 0, 0.08), 0 1px 3px -1px rgba(0, 0, 0, 0.12);
+}
+.lgr-rm-seg > button:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--focus-ring-strong); }
+
+/* Month 0 is the drawdown, not a period — it states the balance and nothing
+   else, and the table says so by leaving the flow columns empty rather than
+   printing four zeros that never happened. */
+.lgr-rm-zero > td { background: var(--card-2); }
+.lgr-rm-nil { display: block; padding-inline: 8px; color: var(--lgr-placeholder); }
+
+/* --------------------------------------------------------------- the footnote */
+
+.lgr-rm-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 18px;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--lgr-4);
+}
+
+/* ------------------------------------------------------------------ narrow */
+/* Desktop-first, and the comparison stays a comparison: it compacts rather
+   than stacking, because two tracks that cannot be seen at the same time are
+   not being compared. The label column and both figure columns survive to
+   360px; the head sheds its tag and its sentence on the way down. */
+
+@media (max-width: 900px) {
+  .lgr-rm-hero-in { font-size: 38px; }
+  .lgr-rm-hero-cur { font-size: 19px; }
+  .lgr-rm-cmp-lab { width: 150px; }
+  .lgr-rm-cmp thead th,
+  .lgr-rm-cmp tbody th,
+  .lgr-rm-cmp tbody td,
+  .lgr-rm-cmp tfoot td { padding-inline: 12px; }
+  .lgr-rm-cmp-fig { font-size: 24px; }
+}
+
+@media (max-width: 620px) {
+  .lgr-rm-assume { gap: 12px 0; padding: 12px 10px; }
+  .lgr-rm-grp { gap: 16px; padding-inline: 10px; }
+  .lgr-rm-grp:first-child { padding-inline-start: 4px; }
+  .lgr-rm-who { padding-inline: 4px 14px; }
+  .lgr-rm-params { justify-content: flex-start; }
+  .lgr-rm-a-in { font-size: 18px; }
+  .lgr-rm-a[data-big] .lgr-rm-a-in { font-size: 22px; }
+  .lgr-rm-read b { font-size: 20px; }
+
+  .lgr-rm-hero { padding: 16px; }
+  .lgr-rm-hero-in { font-size: 31px; }
+  .lgr-rm-hero-cur { font-size: 17px; }
+  .lgr-rm-hero-well { margin-inline: -8px; padding-inline: 8px; }
+  .lgr-rm-quick { width: 100%; }
+  .lgr-rm-quick .lgr-btn { flex: 1; }
+
+  .lgr-rm-cmp-lab { width: 104px; }
+  .lgr-rm-cmp-tag { display: none; }
+  .lgr-rm-cmp-name { font-size: 14px; gap: 7px; }
+  .lgr-rm-cmp-ico { width: 24px; height: 24px; border-radius: 8px; }
+  .lgr-rm-cmp-fig { font-size: 19px; }
+  .lgr-rm-cmp tbody th { font-size: 11.5px; white-space: normal; }
+  .lgr-rm-cmp tbody td .lgr-money { font-size: 12.5px; }
+  .lgr-rm-cmp tbody tr[data-final] td .lgr-money { font-size: 14px; }
+  .lgr-rm-cmp thead th,
+  .lgr-rm-cmp tbody th,
+  .lgr-rm-cmp tbody td,
+  .lgr-rm-cmp tfoot td { padding-inline: 9px; }
+  .lgr-rm-cmp tfoot .lgr-btn { width: 100%; padding-inline: 8px; font-size: 12px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lgr-rm-a-well, .lgr-rm-hero-well, .lgr-rm-slider::-webkit-slider-thumb, .lgr-rm-cmp tbody tr { transition: none; }
+  .lgr-rm-slider:active::-webkit-slider-thumb { transform: none; }
+}
