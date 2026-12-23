@@ -22,7 +22,7 @@
 // repository.
 
 export type Track = "prime" | "kz" | "klz";
-export type SourceId = "office" | "nonbank" | "senior" | "freesbe";
+export type SourceId = "office" | "nonbank" | "senior" | "freesbe" | "said" | "site";
 /**
  * How a price is written: "from" (החל מ / מ-, the best client's price), "plain" (a bare figure in a broker's
  * comparison: read as a best-client price too), "range" (low–high: the high end is used, the lender's own spread),
@@ -30,7 +30,8 @@ export type SourceId = "office" | "nonbank" | "senior" | "freesbe";
  */
 export type QuoteKind = "from" | "plain" | "range" | "upTo";
 /** prime: the margin over prime, points; kz/klz: the rate, %. */
-export type Quote = { v: number; kind: QuoteKind; from: SourceId; src: string };
+/** high: what the lender itself says a client who is not clean pays (said.ts). */
+export type Quote = { v: number; kind: QuoteKind; from: SourceId; src: string; high?: number };
 /** Who the lender takes: green (חיווי ירוק בלבד, or nothing stated), redCase (red reviewed case by case), red (red indicators and refused borrowers). */
 export type Accepts = "green" | "redCase" | "red";
 /** long = an amortizing mortgage the optimizer can build on; bridge = a bridge or balloon product (גישור, בלון, free: short or interest-only), never a mix; senior = 55/60+ by an age table; unsecured = no lien. */
@@ -71,6 +72,12 @@ export type Product = {
   pti: number | null;
   /** The same product under the other of two limits its lender sets together (policies.ts): solved beside it, shown once. */
   also?: true;
+  /** And at a dearer price: past the lender's usual share of the income (policies.ts beyond), a grade down. */
+  dear?: true;
+  /** Ends past this age by a special approval alone, though ageEnd was reached (said.ts). */
+  ageAsk?: number;
+  /** Its site asks for a home over this value: said on the line, and not held where its people say less (said.ts). */
+  valueAsk?: number;
   /** Senior products: the youngest borrower's minimum age, and the LTV by that age. */
   minAge?: number;
   ageLtv?: readonly (readonly [number, number])[];
@@ -99,6 +106,11 @@ export const SOURCES: Record<SourceId, { label: string; asOf: string; step: { fi
   // office table's freesbe rows to the figure (the office entered them from it), so they take the office's step; its
   // prime margins are new and take the only prime step read on a book average (Mimun Yashir: 1.2).
   freesbe: { label: "freesbe משכנתאות, מסלולי משכנתאות", asOf: "2026-03-10", step: { fixed: 1.8, prime: 1.2 } },
+  // What the lenders say today (said.ts). The step of a representative's best price to what was then approved there, read
+  // on the seven prices known both ways (אלבר, סיקסט, LOANS WISE): −0.2 to 1.25 points, 0.46 on average.
+  said: { label: "נציגי המלווה ומכתבי האישור שלו", asOf: "2026-12", step: { fixed: 0.5, prime: 0.5 } },
+  // A public site's "from": an advertisement. It takes the widest step here, the office table's.
+  site: { label: "אתר המלווה", asOf: "2026-12", step: { fixed: 1.8, prime: 1.8 } },
 };
 
 /** A quote's typical price for a good client: the quote plus its source's step (a range's high end and an "up to" stand as they are). */
@@ -107,6 +119,8 @@ export function typicalOf(q: Quote, track: Track): number {
   const s = SOURCES[q.from].step;
   return q.v + (track === "prime" ? s.prime : s.fixed);
 }
+/** The same of what the lender asks of a client who is not clean, where it says so. */
+export const typicalHigh = (q: Quote | undefined, track: Track): number | null => (q?.high === undefined ? null : typicalOf({ ...q, v: q.high }, track));
 
 const q = (v: number, kind: QuoteKind, from: SourceId, src: string): Quote => ({ v, kind, from, src });
 

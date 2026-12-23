@@ -200,6 +200,11 @@ export type AutoMixInput = {
   onPartial?: (r: AutoMixResult) => void;
   /** Internal (the cash route search, tests): prepare() builds at this product of the book (lender-book.ts key) when it fits, else at none. */
   forceLender?: string;
+  /**
+   * Internal: a bank lends new money on this home beside the loan asked for here, and a bank is held to half the income on
+   * all the household pays (הוראה 329): no lender is asked past it, and no dearer price for going past it is tried.
+   */
+  halfIncome?: true;
   /** Internal: the sheet built to confirm what whyNone promises (it asks no "why" of its own). */
   confirming?: boolean;
   /** Internal: a non-bank build solves this structure alone (the one deal that repays the mortgage and the loans is a first lien: index.ts separate, whyNone). */
@@ -761,6 +766,8 @@ export const DEFAULT_PROFILE: ClientProfile = {
 /** The lender of the book a non-bank line is priced at (index.ts lenderLineOf). */
 export type LenderLine = {
   name: string;
+  /** At its dearer price, for a payment past its usual share of the income (policies.ts beyond). */
+  dear?: true;
   /** Its LTV for this client (a senior product's by age), share; null = not stated. */
   ltv: number | null;
   /** Its file fee, share of the loan. */
@@ -827,7 +834,11 @@ export type LenderRow = {
   match?: Match;
   /** A bank that holds the client's mortgage today. */
   own?: boolean;
-  /** Its ranking price: the blend of its tracks and the file fee over five years, %. */
+  /** On the client's own bank: ₪ of its mortgage that is cheaper today than the bank's new money, and stays as it is. `allIn` counts it at its own rates. */
+  kept?: number;
+  /** A bank asked for the mortgage and the loans together: its price for the loans' part (all-purpose money), %. */
+  loansAt?: number;
+  /** Its price: the blend of its tracks and the file fee over five years, %. */
   allIn: number;
   /** The file fee is the 1% estimate: the lender states none. */
   feeEstimated: boolean;
@@ -856,6 +867,13 @@ export type BankFit = {
   lenders: { first: LenderRow[]; second: LenderRow[] };
   /** Each bank on the first lien at its own average prices (Bank of Israel), and by how it answered clients with the same marks. */
   banks: LenderRow[];
+  /**
+   * The mortgage and the loans at one lender: what מחזור ואיחוד, and an איחוד on a first lien, ask for. `ask.first`, `banks` and
+   * `lenders.first` are the mortgage alone. Ranked, the best first. null: the client has only one of the two.
+   */
+  whole: { amount: number; ltv: number | null; /** All of today's payments to the income. */ pti: number | null; rows: LenderRow[] } | null;
+  /** On the second lien's question, the bank that holds the mortgage: it lends all-purpose money beside its own first lien. */
+  behind: LenderRow[];
   /** Bridges (≤ 5 years): in the book, never a mix. */
   bridges: { name: string; ltv: number | null; years: number | null; price: string; accepts: "green" | "redCase" | "red"; note: string | null }[];
   /** The sources' dates, for the panel's foot. */

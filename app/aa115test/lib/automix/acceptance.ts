@@ -25,6 +25,7 @@
 import type { Analysis } from "@/app/aa115test/_102/lib/analysis";
 import type { Product } from "./lender-book";
 import { ACCEPTANCE_DATA } from "./acceptance-data";
+import { SAID_MARKS, type SaidMark, type SaidOn } from "./said";
 
 /** A mark on the credit report, as an underwriter reads it. */
 export type Sign = "ret" | "arr" | "morta" | "enf" | "enfc" | "ins" | "low" | "res";
@@ -100,6 +101,17 @@ export function yearOf(a: Analysis | null | undefined): Year | null {
     overdue: (a.lines ?? []).some((l) => l.role === "debtor" && l.section !== "inactive" && Number(l.overdue) > 0),
   };
 }
+/**
+ * Returned payments are all there is against the client, and too few in the last year for the mark (RETURNS_MIN), or older:
+ * the grade is B for their number, and such clients were approved about as often as clean ones. Anything else that lowers
+ * the grade (arrears of 90 days, a debt past its term, a stayed restriction) is not this.
+ */
+export function onlyReturns(a: Analysis | null | undefined): boolean {
+  const y = yearOf(a);
+  if (!a || !y || signsOf(a).length || y.arrears || y.overdue) return false;
+  const flags = a.flags ?? [];
+  return flags.some((f) => f.id === "checks" || f.id === "debits") && !flags.some((f) => f.id === "client-status" || (f.id === "arrears-history" && f.severity === "high"));
+}
 export const RETURNS_MIN = 3;
 /** Buckets of 30 days: 2 is 60 to 89. */
 export const ARREARS_BUCKET = 2;
@@ -107,7 +119,7 @@ export const ARREARS_BUCKET = 2;
 export type AcceptLevel = "likely" | "case" | "unlikely";
 export type Accept = {
   level: AcceptLevel;
-  /** The score the lenders are ranked by, 0 to 1. */
+  /** The score the lenders are ranked by, 0 to 1: what was only heard of (said.ts) counts here, and in no level or refusal. */
   p: number;
   /** The client's marks this was read on. */
   signs: Sign[];
@@ -141,8 +153,23 @@ const HEAVY: Sign[] = ["arr", "morta", "enf", "ins", "res"];
  */
 export const explainsGrade = (signs: Sign[], grade: "A" | "B" | "C" | "D") => (grade === "C" ? signs.some((s) => HEAVY.includes(s)) : signs.length > 0);
 
+/**
+ * What the lender itself says of a mark (said.ts), as a score: read only where its answers here are too few to speak, half
+ * and half with the few there are. A rule it states settles the mark: it opens the lender ("yes", "case") or shuts it ("no").
+ * Something heard once settles nothing: the mark stays אולי, and who is solved and who is refused is as it was.
+ */
+const SAID_SCORE: Record<SaidMark, number> = { yes: 0.6, case: 0.45, maybe: 0.42, hardly: 0.3, no: 0.1 };
+function withSaid(p: Pick<Product, "lender" | "use">, sign: Sign, m: number, f: string, on: SaidOn): { m: number; f: string; strength: number } {
+  const x = p.use === "long" && f.includes("t") ? SAID_MARKS[p.lender]?.[sign] : undefined;
+  const as = typeof x === "object" ? (x.only(on) ? x.as : undefined) : x;
+  if (!as) return { m, f, strength: m };
+  if (as === "no") return { m: Math.min(m, SAID_SCORE.no), f: "kr", strength: Math.min(m, SAID_SCORE.no) };
+  const score = f.includes("n") ? SAID_SCORE[as] : (m + SAID_SCORE[as]) / 2;
+  return as === "yes" || as === "case" ? { m: score, f: "ke", strength: score } : { m, f, strength: score };
+}
+
 /** How likely this lender is to take this client, by what it did with others like them. */
-export function acceptOf(p: Pick<Product, "lender" | "use" | "kind" | "accepts">, signs: Sign[]): Accept {
+export function acceptOf(p: Pick<Product, "lender" | "use" | "kind" | "accepts">, signs: Sign[], on: SaidOn = {}): Accept {
   const row = DATA[evidenceName(p)];
   // A clean client is no evidence for one lender over another: among the office's clean clients whom one lender approved and
   // another refused, no lender stood out. What decides there is the property, the age and the income, and the book has those.
@@ -152,9 +179,10 @@ export function acceptOf(p: Pick<Product, "lender" | "use" | "kind" | "accepts">
   const start = red ? ACCEPTANCE_DATA.prior.red : ACCEPTANCE_DATA.prior.other;
   const read = signs.map((sign) => {
     const [m, f, r] = row?.[sign] ?? [start, "tn", start];
-    return { sign, m: red ? r ?? m : m, f };
+    return { sign, ...withSaid(p, sign, red ? r ?? m : m, f, on) };
   });
   const score = read.reduce((t, x) => t + x.m, 0) / read.length;
+  const strength = read.reduce((t, x) => t + x.strength, 0) / read.length;
   const worst = read.reduce((a, b) => (b.m < a.m ? b : a), read[0]);
   // "Likely" asks for every mark to be one the lender takes, so a mark more never makes a lender surer; and one refusal is no
   // policy against a lender that publishes that it reviews such clients.
@@ -164,15 +192,15 @@ export function acceptOf(p: Pick<Product, "lender" | "use" | "kind" | "accepts">
   const few = read.filter((x) => !x.f.includes("e"));
   return {
     level,
-    p: score,
+    p: strength,
     signs,
     enough: !few.length,
     refuses: read.some((x) => x.m < CASE_MIN && x.f.includes("r")),
     why: SIGN_WORDS[worst.sign],
     marks: read
       .slice()
-      .sort((x, y) => x.m - y.m)
-      .map((x) => ({ sign: x.sign, word: SIGN_WORDS[x.sign], p: Math.round(x.m * 1000) / 1000, thin: x.f.includes("t") })),
+      .sort((x, y) => x.strength - y.strength)
+      .map((x) => ({ sign: x.sign, word: SIGN_WORDS[x.sign], p: Math.round(x.strength * 1000) / 1000, thin: x.f.includes("t") })),
     fewWhy: SIGN_WORDS[(few.find((x) => x.f.includes("n")) ?? few[0] ?? worst).sign],
   };
 }

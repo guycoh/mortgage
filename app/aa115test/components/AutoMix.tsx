@@ -2480,7 +2480,7 @@ export default function AutoMix({ master, forecast, forecastOn, inflation, disco
               )}
               </motion.div>
 
-              {lending && <LendersPane key={sect} fit={result!.bankFit!} senior={result!.senior} lien={current?.structure === "secondLien" || (sect === "consolidate" && current?.structure !== "firstLien") ? "second" : "first"} mixKey={current?.lender?.key} />}
+              {lending && <LendersPane key={sect} fit={result!.bankFit!} senior={result!.senior} product={sect} lien={current?.structure === "secondLien" || (sect === "consolidate" && current?.structure !== "firstLien") ? "second" : "first"} mixLender={current?.lender?.key} mixBank={current?.priceBank ? `bank:${current.priceBank}` : undefined} />}
               {comparing && compareView()}
               {current && !comparing && !lending && (
                 <Detail

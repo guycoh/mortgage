@@ -111,7 +111,12 @@ export function allPurposeShift(bank: BankId, track: TrackKey): number {
  * its own, קל"צ, which none of the approvals carried, or a track the lender neither quotes nor was seen on.
  */
 export type Approved = { mid: number; high: number; from: "own" | "others" | "table" };
-export function approvedPrice(key: string, kind: "nonbank" | "insurer" | "bank", lien: "first" | "second", track: "prime" | "kz" | "klz", quote: number | null, ltv: number | null = null): Approved | null {
+/**
+ * `said`: the lender's own price of today for a clean client, and what it asks of one who is not (said.ts). One or two
+ * approvals say little; approvals that repeat what the lender says, within SAID_CLOSE, are its price.
+ */
+export const SAID_CLOSE = 0.1;
+export function approvedPrice(key: string, kind: "nonbank" | "insurer" | "bank", lien: "first" | "second", track: "prime" | "kz" | "klz", quote: number | null, ltv: number | null = null, said: { v: number; high: number | null } | null = null): Approved | null {
   if (track === "klz") return null;
   const marked = (mid: number, high: number) => Math.max(high, mid + MARKED_STEP);
   const own = APPROVALS.lenders[key]?.[track];
@@ -120,12 +125,13 @@ export function approvedPrice(key: string, kind: "nonbank" | "insurer" | "bank",
   if (kind !== "nonbank") return null;
   const all = APPROVALS.lien[lien][track];
   if (own) {
-    const mid = Math.max(own.mid, all.mid);
-    return { mid, high: marked(mid, Math.max(own.high, all.high)), from: own.mid >= all.mid ? "own" : "others" };
+    const close = !!said && Math.abs(own.mid - said.v) <= SAID_CLOSE + 1e-9;
+    const mid = close ? Math.max(own.mid, said.v) : Math.max(own.mid, all.mid);
+    return { mid, high: marked(mid, Math.max(own.high, all.high, said?.high ?? 0)), from: close || own.mid >= all.mid ? "own" : "others" };
   }
   if (quote === null) return null;
   // (מימון ישיר's second lien: ק"צ seen approved, prime never, and its table says "from prime + 5.65": the median of
   // the other lenders, prime + 3.15, is not its price. Independent review, 2026-12-19.)
   const mid = Math.max(quote, all.mid);
-  return { mid, high: marked(mid, mid + (all.high - all.mid)), from: quote >= all.mid ? "table" : "others" };
+  return { mid, high: marked(mid, Math.max(mid + (all.high - all.mid), said?.high ?? 0)), from: quote >= all.mid ? "table" : "others" };
 }

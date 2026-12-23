@@ -53,21 +53,41 @@
 @container (max-width: 100px) { .mx-mt-band[data-named] > [data-k="room"] > span, .mx-mt-band[data-named] > [data-k="approve"]:not([data-thin]) > span { display: none; } }
 @container (max-width: 56px) { .mx-mt-band[data-named] > i > span { display: none; } }
 
+/* ---------------------------------------------------------- the strength */
+.mx-mt-str { --str-bg: #e2eaff; --str-ink: #1f3f9f; --str-on: #4468dc; --str-off: #b7c6f2; display: inline-flex; align-items: center; justify-self: start; gap: 7px; min-width: 84px; height: 28px; padding: 0 9px 0 11px; border-radius: 9px; background: var(--str-bg); color: var(--str-ink); font-size: 14px; font-weight: 600; line-height: 1; white-space: nowrap; }
+.mx-mt-str > svg { flex: none; width: 15px; height: 13.5px; overflow: visible; }
+.mx-mt-str rect { fill: var(--str-off); }
+.mx-mt-str rect[data-on] { fill: var(--str-on); }
+.mx-mt-str[data-tone="high"] { --str-bg: #d6f5e4; --str-ink: #086340; --str-on: #12a869; }
+.mx-mt-str[data-tone="low"] { --str-bg: #fdeadb; --str-ink: #8a3f10; --str-on: #dd6f2c; --str-off: #f3cbae; }
+.mx-mt-str[data-tone="maybe"] { --str-bg: #edf1f8; --str-ink: #35415f; }
+.mx-mt-str[data-tone="maybe"] rect { fill: none; stroke: #8391b4; stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
+
+/* the plate is let into the card's corner: a part of it, and no key to press */
+.mx-mt-str[data-plate] { gap: 13px; height: 100%; padding: 0 22px 0 26px; border-radius: 22px 0 22px 0; font-size: 22px; font-weight: 700; letter-spacing: -0.015em; }
+.mx-mt-str[data-plate] > svg { width: 27px; height: 24.3px; }
+.mx-mt-str[data-plate][data-tone="high"] { --str-on: #fff; color: #fff; background: linear-gradient(to left, #14b371, #0b9a5f 30%, #078550); }
+.mx-mt-str[data-plate] rect { transform-box: fill-box; transform-origin: bottom; animation: mx-str-rise 620ms var(--mt-out) backwards; animation-delay: calc(110ms + var(--s) * 95ms); }
+@keyframes mx-str-rise { from { transform: scaleY(0); } }
+
+/* among a line's terms */
+.mx-ln-dl .mx-mt-str { height: 25px; margin-block: -3px; padding: 0 8px 0 10px; border-radius: 8px; }
+
 /* -------------------------------------------------------------- the card */
-.mx-mt { --mt-cols: 18px 28px minmax(120px, 0.95fr) minmax(120px, 1.25fr) 58px 52px 46px; margin-top: 1px; }
+.mx-mt { --mt-cols: 18px 28px minmax(120px, 0.95fr) minmax(110px, 1.2fr) 88px 50px 44px; margin-top: 1px; }
 .mx-mt-stick { position: sticky; top: -3px; z-index: 4; padding-top: 13px; background: #fff; }
 .mx-mt-stick[data-more] { position: relative; }
-.mx-mt-card { position: relative; padding: 16px 22px 16px; border-radius: 22px; background: linear-gradient(200deg, #eaf0fd, #f4f7fd 62%); }
-.mx-mt-top { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 44px; margin-bottom: 12px; }
+.mx-mt-card { --mt-pad-y: 16px; --mt-pad-x: 22px; position: relative; isolation: isolate; padding: var(--mt-pad-y) var(--mt-pad-x); border-radius: 22px; background: linear-gradient(200deg, #eaf0fd, #f4f7fd 62%); }
+.mx-mt-top { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 46px; margin-bottom: 13px; }
 .mx-mt-id { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .mx-mt-id > svg { flex: none; }
 .mx-mt-id > svg:has(> text) > circle { fill: var(--primary); }
 .mx-body .mx-ln-pane .mx-mt-id > h3 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 28px; font-weight: 600; line-height: 1.25; letter-spacing: -0.025em; }
 .mx-mt-id > em { flex: none; padding: 3px 9px; border-radius: 8px; background: #fff; color: var(--primary); font-size: 13px; font-style: normal; font-weight: 500; white-space: nowrap; }
-.mx-mt-top > strong { flex: none; font-size: 18px; font-weight: 600; letter-spacing: -0.01em; white-space: nowrap; }
-.mx-mt-top > [data-tone="high"] { color: var(--pos); }
-.mx-mt-top > [data-tone="maybe"] { color: var(--lgr-2); }
-.mx-mt-top > [data-tone="low"] { color: var(--mx-loan-ink); }
+.mx-mt-top > strong { flex: none; align-self: stretch; margin-block-start: calc(-1 * var(--mt-pad-y)); margin-inline-end: calc(-1 * var(--mt-pad-x)); font-weight: inherit; }
+/* a high match lights the card from its plate, under everything it holds */
+.mx-mt-card::before { content: ""; position: absolute; z-index: -1; inset: 0; border-radius: inherit; background: radial-gradient(ellipse 66% 150% at 0 0, #cdf3df, rgba(205, 243, 223, 0)); opacity: 0; transition: opacity 420ms var(--mt-out); }
+.mx-mt-card[data-tone="high"]::before { opacity: 1; }
 
 .mx-mt-figs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin: 14px 0 0; }
 .mx-mt-figs dt { font-size: 14px; font-weight: 500; color: var(--lgr-2); }
@@ -99,6 +119,7 @@
 .mx-mt-tracks:first-child { grid-auto-flow: column; justify-content: start; gap: 28px; }
 .mx-mt-tracks > li { display: flex; align-items: center; gap: 8px; }
 .mx-mt-tracks > li > i { width: 9px; height: 9px; border-radius: 3px; }
+.mx-mt-tracks > li > i[data-loans] { background: #e07b39; }
 .mx-mt-tracks b { margin-inline-start: auto; font-weight: 600; }
 .mx-mt-tracks small { font-size: 13px; font-weight: 500; color: var(--lgr-2); }
 .mx-mt-said { grid-column: 1 / -1; display: grid; gap: 5px; padding-top: 12px !important; border-top: 1px solid #d7e0f1; }
@@ -114,6 +135,8 @@
 .mx-mt-row:hover::before { opacity: 1; }
 .mx-mt-plate { position: absolute; z-index: -1; inset: 1px 0; border-radius: 13px; background: #e8effd; }
 .mx-mt-row:active { scale: 0.995; }
+.mx-mt-row > .mx-mt-str { transition: background-color 200ms var(--ease); }
+.mx-mt-row[aria-checked="true"] > .mx-mt-str { background: #fff; }
 .mx-mt-rank { font-size: 14px; color: var(--lgr-3); }
 .mx-mt-row[aria-checked="true"] > .mx-mt-rank { font-weight: 600; color: var(--ink); }
 /* a bank wears its own mark; a lender without one, the tool's ink on a tint */
@@ -122,9 +145,6 @@
 .mx-mt-name { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 16px; font-weight: 600; }
 .mx-mt-name > bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mx-mt-name > i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--focus); }
-.mx-mt-row[data-tone="high"] > .mx-mt-word { color: var(--pos); }
-.mx-mt-row[data-tone="maybe"] > .mx-mt-word { color: var(--lgr-3); }
-.mx-mt-row[data-tone="low"] > .mx-mt-word { color: var(--mx-loan-ink); }
 
 /* ------------------------------------------------------- under the list */
 .mx-ln-pane .mx-ln-folds { margin-top: 22px; }
@@ -137,17 +157,25 @@
 @media (max-width: 1600px) {
   .mx-mt-head { gap: 10px; }
   .mx-mt-ask > button { padding: 0 11px; gap: 6px; }
-  .mx-mt-card { padding: 14px 18px 14px; }
-  .mx-mt { --mt-cols: 16px 28px minmax(118px, 0.95fr) minmax(100px, 1.15fr) 56px 50px 42px; }
+  .mx-mt-card { --mt-pad-y: 14px; --mt-pad-x: 18px; }
+  .mx-mt { --mt-cols: 16px 28px minmax(118px, 0.95fr) minmax(90px, 1.1fr) 88px 48px 42px; }
+  .mx-mt-str[data-plate] { gap: 11px; padding: 0 18px 0 22px; font-size: 19px; }
+  .mx-mt-str[data-plate] > svg { width: 23px; height: 20.7px; }
   .mx-mt-h, .mx-mt-row { column-gap: 12px; }
   .mx-mt-row { height: 42px; }
   .mx-mt-id > svg { width: 40px; height: 40px; }
   .mx-body .mx-ln-pane .mx-mt-id > h3 { font-size: 26px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .mx-mt *, .mx-mt-ask * { transition-duration: 1ms !important; transition-delay: 0s !important; }
+  .mx-mt *, .mx-mt-ask * { transition-duration: 1ms !important; transition-delay: 0s !important; animation: none !important; }
 }
 .mx-sheet[data-design="credis"] .mx-ln-pane { padding-top: 18px; }
+/* Beside the goals the pane scrolls by itself: the card is held above its padding, and its edge is a border, for what is held
+   there covered an inner shadow, and a line of the list showed over it. */
+@media (min-width: 1381px) {
+  .mx-sheet[data-design="credis"] .mx-mt-stick:not([data-more]) { top: -18px; }
+  .mx-sheet[data-design="credis"] .mx-ln-pane { border: solid var(--mx-edge); border-width: 1px 1px 0 0; box-shadow: none; }
+}
 /* one column: the list takes the window, and the foot closes under all of it */
 @media (max-width: 1380px) {
   .mx-ln-pane :is(.mx-ln-col, .mx-ln-fold, .mx-ln-t) { max-width: none; }

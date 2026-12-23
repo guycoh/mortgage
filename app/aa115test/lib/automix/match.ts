@@ -19,6 +19,16 @@ export const MATCH_WEIGHT = { approve: 0.65, price: 0.2, room: 0.15 } as const;
 export const PRICE_SPAN = 6;
 /** This far under a limit and further, the limit is no matter. */
 export const EASY = 0.1;
+/**
+ * The client's own bank is weighed this many points under its price (index.ts bankRows). Another bank's published average is
+ * what its clients paid and no offer to this one. A bank's price for one client is foretold within 0.35 points on average
+ * (tiers.ts EVENT_SHARE, walk-forward), so between two banks a gap is one only from about half a point (0.35 × √2). Under
+ * it the client's own bank comes first, after what the client keeps by staying is counted. Read against closed deals: the
+ * bank the client went to stood first far more often than by the averages alone.
+ */
+export const OWN_EDGE = 0.5;
+/** A client with returned payments alone, few or old (acceptance.ts onlyReturns): taken about as often as a clean one. */
+export const LIGHT = 0.9;
 /** What a lender is held to where it states nothing (tiers.ts DEFAULT_LTV, DEFAULT_PTI). */
 const LTV = 0.8;
 const PTI = 0.5;
@@ -35,22 +45,26 @@ export type MatchAsk = {
   fullYears: number;
   /** The client's grade is worse than A. */
   marked: boolean;
+  /** And only for returned payments, few or old. */
+  light?: boolean;
 };
 
-export function matchOf(o: { accept: Accept; allIn: number; ltvCap: number | null; pti: number | null; years: number; takesRed: boolean }, best: number, ask: MatchAsk): Match {
+export function matchOf(o: { accept: Accept; /** The price it is weighed at. */ price: number; ltvCap: number | null; /** Up to here the share of the home needs no exception (a bank's all-purpose money, rules.ts AP_LTV): full room, and none at the cap. */ easyLtv?: number; pti: number | null; years: number; takesRed: boolean }, best: number, ask: MatchAsk): Match {
   // A mark the evidence does not cover (a debt past its term): a lender that publishes it reviews such clients, and no record.
   const known = o.accept.signs.length > 0;
-  const approve = known ? clamp(o.accept.p) : ask.marked ? (o.takesRed ? 0.6 : 0.4) : 1;
-  const price = clamp(1 - (o.allIn - best) / PRICE_SPAN);
+  const approve = known ? clamp(o.accept.p) : ask.light ? LIGHT : ask.marked ? (o.takesRed ? 0.6 : 0.4) : 1;
+  const price = clamp(1 - (o.price - best) / PRICE_SPAN);
   const near = (at: number | null, cap: number) => (at === null ? UNKNOWN : clamp((cap - at) / EASY));
-  const room = (near(ask.ltv, o.ltvCap ?? LTV) + near(ask.pti, o.pti ?? PTI) + clamp(o.years / Math.max(1, ask.fullYears))) / 3;
+  const cap = o.ltvCap ?? LTV;
+  const share = o.easyLtv === undefined || ask.ltv === null ? near(ask.ltv, cap) : ask.ltv <= o.easyLtv ? 1 : clamp((cap - ask.ltv) / Math.max(1e-6, cap - o.easyLtv));
+  const room = (share + near(ask.pti, o.pti ?? PTI) + clamp(o.years / Math.max(1, ask.fullYears))) / 3;
   const r = (x: number) => Math.round(x * 1000) / 1000;
   return {
     score: r(MATCH_WEIGHT.approve * approve + MATCH_WEIGHT.price * price + MATCH_WEIGHT.room * room),
     approve: r(approve),
     price: r(price),
     room: r(room),
-    thin: known ? o.accept.marks.some((m) => m.thin) : ask.marked,
+    thin: known ? o.accept.marks.some((m) => m.thin) : ask.marked && !ask.light,
   };
 }
 /** How a match is said: by how the lender takes such clients, or that too little is known. */

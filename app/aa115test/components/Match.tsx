@@ -24,15 +24,39 @@ import { useEvidence, type Said } from "@/app/aa115test/lib/evidence.client";
 import "../ui/match.css";
 
 export type Lien = "first" | "second";
+/** What the lenders of the list are asked for, and the client's side of their limits. */
+export type Asking = { amount: number; ltv: number | null; pti: number | null };
 /** One set of words for the whole screen. */
 const WORD: Record<Tone, string> = { high: "גבוהה", mid: "בינונית", low: "נמוכה", maybe: "אולי" };
 const full = (t: Tone) => (t === "maybe" ? "אולי מתאים" : `התאמה ${WORD[t]}`);
-export const strengthOf = (a: AcceptView) => full(toneOfAccept(a));
+
+/**
+ * THE STRENGTH, the one loud thing of the pane: three rising steps, as many full as the match is strong, hollow where too
+ * little is known. (Rising to the right in Hebrew too, as every chart does: the other way round they fell.) Steps and no
+ * tick: a tick reads as approved, and this orders lenders. The card wears it as a plate let into its corner, a line as a
+ * chip. Only a high one is solid green.
+ */
+const STEPS: Record<Tone, number> = { high: 3, mid: 2, low: 1, maybe: 0 };
+export function Strength({ tone, plate = false, whole = false }: { tone: Tone; /** On the card. */ plate?: boolean; /** The full words, where no column says what the word is of. */ whole?: boolean }) {
+  return (
+    <span className="mx-mt-str" data-tone={tone} data-plate={plate || undefined}>
+      <svg viewBox="0 0 20 18" aria-hidden>
+        {[0, 1, 2].map((i) => (
+          <rect key={i} data-on={i < STEPS[tone] || undefined} style={{ "--s": i } as React.CSSProperties} x={0.8 + i * 6.9} y={11.4 - i * 5.3} width={4.6} height={5.8 + i * 5.3} rx={1.7} />
+        ))}
+      </svg>
+      {plate || whole ? full(tone) : WORD[tone]}
+    </span>
+  );
+}
+export const StrengthOf = ({ a }: { a: AcceptView }) => <Strength tone={toneOfAccept(a)} whole />;
 
 const EASE = [0.16, 1, 0.3, 1] as const;
 const ROLL = { duration: 520, easing: "cubic-bezier(0.16, 1, 0.3, 1)" };
 const pc = (x: number, d = 0) => `${(x * 100).toFixed(d)}%`;
 const int = (x: number) => Math.round(Math.abs(x)).toLocaleString("he-IL");
+/** A price as the card rolls it: toFixed read 7.85 as 7.8 beside the card's 7.9. */
+const price1 = new Intl.NumberFormat("he-IL", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const Nis = ({ v }: { v: number }) => (
   <span className="mx-num" dir="ltr">
     <i>₪</i>
@@ -105,26 +129,24 @@ function Mark({ m }: { m: MarkView }) {
 }
 
 /** What was said of the lender that this client meets. */
-const heard = (said: Said[] | undefined, fit: BankFit, lien: Lien, signs: string[]) => {
-  const ltv = fit.ask[lien]?.ltv ?? null;
+const heard = (said: Said[] | undefined, fit: BankFit, { ltv, pti }: Asking, lien: Lien, signs: string[]) => {
   const worth = fit.ask.first.ltv ? fit.ask.first.amount / fit.ask.first.ltv : null;
   return (said ?? []).filter(
     (s) =>
       (!s.lien || s.lien === lien) &&
       (s.ltv === undefined || (ltv !== null && ltv >= s.ltv)) &&
       (s.age === undefined || (fit.client.age !== null && fit.client.age >= s.age)) &&
-      (s.pti === undefined || (fit.client.pti !== null && fit.client.pti >= s.pti)) &&
+      (s.pti === undefined || (pti !== null && pti >= s.pti)) &&
       (!s.signs || s.signs.some((x) => signs.includes(x))) &&
       (s.value === undefined || (worth !== null && worth <= s.value))
   );
 };
 
-function Card({ r, id, fit, lien, inMix, more, onMore }: { r: LenderRow; id: string; fit: BankFit; lien: Lien; inMix: boolean; more: boolean; onMore: (v: boolean) => void }) {
+function Card({ r, id, fit, asking: ask, lien, inMix, more, onMore }: { r: LenderRow; id: string; fit: BankFit; asking: Asking; lien: Lien; inMix: boolean; more: boolean; onMore: (v: boolean) => void }) {
   const calm = useReducedMotion();
   const ev = useEvidence();
-  const ask = fit.ask[lien] ?? fit.ask.first;
   const tone = toneOf(r);
-  const said = heard(ev?.says?.[r.name], fit, lien, (r.marks ?? []).map((m) => m.sign));
+  const said = heard(ev?.says?.[r.name], fit, ask, lien, (r.marks ?? []).map((m) => m.sign));
   const tags = [inMix ? "בתמהיל הפתוח" : null, r.own ? "הבנק של היום" : null, r.senior ? "גיל שלישי" : null].filter((x): x is string => !!x);
   const swap = calm ? {} : { initial: { opacity: 0, y: 14, filter: "blur(6px)" }, animate: { opacity: 1, y: 0, filter: "blur(0px)" }, exit: { opacity: 0, y: -10, filter: "blur(6px)" }, transition: { duration: 0.32, ease: EASE } };
   return (
@@ -142,8 +164,8 @@ function Card({ r, id, fit, lien, inMix, more, onMore }: { r: LenderRow; id: str
           </motion.div>
         </AnimatePresence>
         <AnimatePresence mode="popLayout" initial={false}>
-          <motion.strong key={tone} data-tone={tone} {...swap}>
-            {full(tone)}
+          <motion.strong key={tone} {...swap}>
+            <Strength tone={tone} plate />
           </motion.strong>
         </AnimatePresence>
       </div>
@@ -158,7 +180,7 @@ function Card({ r, id, fit, lien, inMix, more, onMore }: { r: LenderRow; id: str
             {ask.ltv === null ? "שווי לא הוזן" : `${pc(ask.ltv)} ללקוח`}
           </Fig>
           <Fig name="החזר עד" v={(r.pti ?? 0.5) * 100} unit="%" maybe={r.pti === null} title="מההכנסה נטו">
-            {fit.client.pti === null ? "הכנסה לא הוזנה" : `${pc(fit.client.pti)} ללקוח`}
+            {ask.pti === null ? "הכנסה לא הוזנה" : `${pc(ask.pti)} ללקוח`}
           </Fig>
           <Fig name="תקופה עד" v={r.years} unit="שנים" word>
             {r.minAmount ? (
@@ -200,9 +222,21 @@ function Card({ r, id, fit, lien, inMix, more, onMore }: { r: LenderRow; id: str
                   </li>
                 );
               })}
+              {r.loansAt !== undefined && (
+                <li title="כסף לכל מטרה: ההלוואות שנכנסות לעסקה">
+                  <i data-loans />
+                  ההלוואות
+                  <b className="mx-n">{r.loansAt.toFixed(2)}%</b>
+                </li>
+              )}
             </ul>
-            {(said.length > 0 || r.conditional.length > 0) && (
+            {(said.length > 0 || r.conditional.length > 0 || !!r.kept) && (
               <ul className="mx-mt-said">
+                {!!r.kept && (
+                  <li>
+                    <Nis v={r.kept} /> מהמשכנתא זולים מכסף חדש ונשארים כמו שהם. בנק אחר היה מחליף גם אותם.
+                  </li>
+                )}
                 {said.map((x) => (
                   <li key={x.t} title={`נאמר בשיחה, ${x.d}`}>
                     {x.t}
@@ -222,7 +256,7 @@ function Card({ r, id, fit, lien, inMix, more, onMore }: { r: LenderRow; id: str
 
 /* ---------------------------------------------------------------- the list */
 
-export function LenderBoard({ rows, fit, lien, mixKey }: { rows: LenderRow[]; fit: BankFit; lien: Lien; /** The lender the open mix is priced at. */ mixKey?: string }) {
+export function LenderBoard({ rows, fit, asking, lien, mixKeys = [] }: { rows: LenderRow[]; fit: BankFit; asking: Asking; lien: Lien; /** The lenders the open mix is priced at. */ mixKeys?: string[] }) {
   const calm = useReducedMotion();
   // (By name: the same lender is the same line on both liens, and is seen moving up or down between them.)
   const seen = new Map<string, number>();
@@ -253,7 +287,7 @@ export function LenderBoard({ rows, fit, lien, mixKey }: { rows: LenderRow[]; fi
     <div className="mx-mt" data-entering={entering || undefined}>
       {/* The card stays in sight while the list runs under it: a line picked far down is still seen landing in it. */}
       <div className="mx-mt-stick" data-more={more || undefined}>
-        <Card r={cur.r} id={cur.id} fit={fit} lien={lien} inMix={!!mixKey && mixKey === cur.r.key} more={more} onMore={setMore} />
+        <Card r={cur.r} id={cur.id} fit={fit} asking={asking} lien={lien} inMix={mixKeys.includes(cur.r.key)} more={more} onMore={setMore} />
         <div className="mx-mt-h" aria-hidden>
           <span>התאמה</span>
           <span>מחיר</span>
@@ -271,7 +305,7 @@ export function LenderBoard({ rows, fit, lien, mixKey }: { rows: LenderRow[]; fi
               role="radio"
               aria-checked={on}
               tabIndex={on ? 0 : -1}
-              aria-label={`${i + 1}. ${r.name}, ${full(tone)}, מחיר ${r.allIn.toFixed(1)}%, מימון עד ${pc(r.ltvCap ?? 0.8)}`}
+              aria-label={`${i + 1}. ${r.name}, ${full(tone)}, מחיר ${price1.format(r.allIn)}%, מימון עד ${pc(r.ltvCap ?? 0.8)}`}
               className="mx-mt-row"
               data-kind={r.kind}
               data-tone={tone}
@@ -285,11 +319,11 @@ export function LenderBoard({ rows, fit, lien, mixKey }: { rows: LenderRow[]; fi
               <BankIcon source={r.name} size={28} />
               <span className="mx-mt-name">
                 <bdi>{r.name}</bdi>
-                {mixKey === r.key && <i title="המלווה של התמהיל הפתוח" />}
+                {mixKeys.includes(r.key) && <i title="המלווה של התמהיל הפתוח" />}
               </span>
               <Band r={r} />
-              <span className="mx-mt-word">{WORD[tone]}</span>
-              <span className="mx-n">{r.allIn.toFixed(1)}%</span>
+              <Strength tone={tone} />
+              <span className="mx-n">{price1.format(r.allIn)}%</span>
               <span className="mx-n">{r.ltvCap === null ? "אולי" : pc(r.ltvCap)}</span>
             </motion.button>
           );

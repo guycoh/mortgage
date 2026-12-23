@@ -13,8 +13,9 @@ import { useEffect, useRef, useState } from "react";
 import { Bank, Buildings, CaretDown } from "@phosphor-icons/react";
 import { motion } from "motion/react";
 import type { BankFit, LenderLine, LenderRow, SeniorBlock } from "@/app/aa115test/lib/automix/types";
-import { byMatch } from "@/app/aa115test/lib/automix/match";
-import { LenderBoard, strengthOf, type Lien } from "./Match";
+import { byMatch, OWN_EDGE } from "@/app/aa115test/lib/automix/match";
+import type { Tab } from "@/app/aa115test/lib/automix/tabs";
+import { LenderBoard, StrengthOf, type Asking, type Lien } from "./Match";
 
 const int = (x: number) => Math.round(Math.abs(x)).toLocaleString("he-IL");
 function Nis({ v }: { v: number }) {
@@ -36,7 +37,7 @@ const KIND: Record<LenderRow["kind"], string> = { nonbank: "חוץ בנקאי", 
 export function WhoLends({ fit, senior, open, onOpen }: { fit: BankFit; senior: SeniorBlock | null | undefined; open: boolean; onOpen: () => void }) {
   const first = fit.lenders.first.filter((r) => r.ok).length;
   const second = fit.lenders.second.filter((r) => r.ok).length;
-  const cond = [...fit.lenders.first, ...fit.lenders.second].some((r) => r.ok && r.conditional.length > 0);
+  const cond = [...fit.lenders.first, ...fit.lenders.second].some((r) => r.ok && r.conditional.some((x) => x.includes("לא הוזן")));
   const nb = fit.verdict === "nonbank" || fit.fallback.length > 0;
   return (
     <div className="mx-who-lends" data-v={nb ? "nonbank" : fit.verdict}>
@@ -100,15 +101,23 @@ function Out({ rows }: { rows: LenderRow[] }) {
   );
 }
 
-export function LendersPane({ fit, senior, lien: wanted, mixKey }: { fit: BankFit; senior: SeniorBlock | null | undefined; /** The lien the open product is about. */ lien?: Lien; /** The lender the open mix is priced at. */ mixKey?: string }) {
+export function LendersPane({ fit, senior, product, lien: wanted, mixLender, mixBank }: { fit: BankFit; senior: SeniorBlock | null | undefined; /** The open product: מחזור asks for the mortgage alone. */ product: Tab | null; /** The lien the open product is about. */ lien?: Lien; /** The lender of the book the open mix is priced at, and the bank. */ mixLender?: string; mixBank?: string }) {
   const [lien, setLien] = useState<Lien>(wanted === "second" && fit.ask.second ? "second" : "first");
   // On a narrow window the pane stands under the goals: the key that opens it leads there.
   const pane = useRef<HTMLElement>(null);
   useEffect(() => {
     if (pane.current && pane.current.getBoundingClientRect().top > window.innerHeight * 0.6) pane.current.scrollIntoView({ block: "start", behavior: "smooth" });
   }, []);
-  const at: Lien = fit.ask.second ? lien : "first";
-  const rows = at === "first" ? [...fit.banks, ...fit.lenders.first].sort(byMatch) : fit.lenders.second;
+  // What is asked for follows the open product: מחזור is the mortgage alone; with the loans in it, one lender takes
+  // everything, or a second one takes the loans behind the mortgage.
+  const whole = product === "refi" ? null : fit.whole;
+  const second = product === "refi" ? null : fit.ask.second;
+  const at: Lien = second ? lien : "first";
+  const asking: Asking =
+    at === "second" ? { ...second!, pti: fit.whole?.pti ?? fit.client.pti } : whole ? { amount: whole.amount, ltv: whole.ltv, pti: whole.pti } : { ...fit.ask.first, pti: fit.client.pti };
+  const rows = at === "second" ? [...fit.behind, ...fit.lenders.second].sort(byMatch) : whole ? whole.rows : [...fit.banks, ...fit.lenders.first].sort(byMatch);
+  // (Behind the mortgage, the lender of the loans: in a mix of two, the bank holds the mortgage and not them.)
+  const mixKeys = [mixLender, at === "second" && mixLender ? undefined : mixBank].filter((k): k is string => !!k);
   const ok = rows.filter((r) => r.ok);
   const out = rows.filter((r) => !r.ok);
   // (Each with the field at the head of the screen that takes it.)
@@ -124,20 +133,20 @@ export function LendersPane({ fit, senior, lien: wanted, mixKey }: { fit: BankFi
               להשלים: {missing.map((x) => x[0]).join(", ")}
             </button>
           )}
-          {fit.ask.second && (
+          {second && (
             <div className="mx-mt-ask" role="radiogroup" aria-label="שעבוד">
               {(["first", "second"] as const).map((k) => (
                 <button key={k} type="button" role="radio" aria-checked={at === k} onClick={() => setLien(k)} title={k === "first" ? "הכול עובר למלווה אחד" : "ההלוואות בלבד, מאחורי המשכנתא הקיימת"}>
                   {at === k && <motion.span className="mx-mt-ask-on" layoutId="mx-mt-ask" transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }} />}
                   <b>{k === "first" ? "שעבוד ראשון" : "שעבוד שני"}</b>
-                  <Nis v={fit.ask[k]!.amount} />
+                  <Nis v={k === "second" ? second.amount : (whole ?? fit.ask.first).amount} />
                 </button>
               ))}
             </div>
           )}
         </header>
 
-        {ok.length ? <LenderBoard rows={ok} fit={fit} lien={at} mixKey={mixKey} /> : <p className="mx-mt-none">{at === "second" ? "אין מלווה שמתאים בשעבוד שני." : "אין כרגע מלווה שמתאים."}</p>}
+        {ok.length ? <LenderBoard rows={ok} fit={fit} asking={asking} lien={at} mixKeys={mixKeys} /> : <p className="mx-mt-none">{at === "second" ? "אין מלווה שמתאים בשעבוד שני." : "אין כרגע מלווה שמתאים."}</p>}
 
         <div className="mx-ln-folds">
           <Fold key={at} title="לא מתאימים" n={out.length} first={ok.length < 3}>
@@ -221,6 +230,7 @@ export function LendersPane({ fit, senior, lien: wanted, mixKey }: { fit: BankFi
           <p className="mx-ln-foot">
             ספר גופי המימון: טבלת המשרד ({fit.asOf.office.split("-").reverse().join("/")}), השוואה בין גופים חוץ בנקאיים ({fit.asOf.nonbank.split("-").reverse().join("/")}), משכנתא לגיל השלישי (חברות ביטוח 10/2024, בנקים 03/2023).
             מחירי הבנקים לפי הממוצע של כל בנק בפרסומי בנק ישראל. המחירים הם הערכה: המחיר שהמלווה פרסם, ועוד הפער למחיר מקובל ותוספת דרגת הסיכון. יש לקבל הצעה בפועל לפני ההגשה.
+            במחיר של הבנק של היום נספרים המסלולים הזולים שנשארים אצלו בריבית שלהם. סיכוי האישור קודם למחיר. כשהסיכוי שווה, הבנק של היום מדורג לפני בנק אחר אם ההפרש ביניהם קטן מ-{OWN_EDGE} נקודות אחוז, כי מחיר ממוצע אינו הצעה.
             ההתאמה מדרגת מלווים לפי הניסיון שלנו עם לקוחות דומים, המחיר והתקרות, ואינה הבטחה לאישור. אולי: אין לנו עדיין מספיק מידע.
           </p>
         </Fold>
@@ -261,7 +271,9 @@ export function LenderCard({ lender, lien, refused, onAll }: { lender: LenderLin
         {lender.accept && (
           <div>
             <dt>התאמה ללקוח</dt>
-            <dd>{strengthOf(lender.accept)}</dd>
+            <dd>
+              <StrengthOf a={lender.accept} />
+            </dd>
           </div>
         )}
         <div>

@@ -30,7 +30,8 @@ import { parseDate } from "@/app/aa115test/_102/lib/dates";
 import type { ImportedLoan } from "@/app/aa115test/_102/lib/credit";
 import type { ClientProfile, PricingTier } from "./types";
 import history from "./history.json";
-import { BOOK, SOURCES, typicalOf, ltvAtAge, isSenior, type Product } from "./lender-book";
+import { SOURCES, typicalOf, typicalHigh, ltvAtAge, isSenior, type Product } from "./lender-book";
+import { LENDERS } from "./said";
 import { averageRateIn } from "./fees";
 import { APPROVALS, approvedPrice } from "./approvals";
 import { asStated } from "./policies";
@@ -179,10 +180,10 @@ export const NONBANK_LENDERS = {
   asOf: "2026-12-12",
   source: "ספר גופי המימון: טבלת המשרד (09–11/2026), השוואה בין גופים חוץ בנקאיים, משכנתא לגיל השלישי",
   /** What the optimizer may lend from: non-bank long-term products for money against an owned home, and senior products that amortize. */
-  tracks: BOOK.filter((p) => p.kind !== "bank" && p.purpose === "any" && (p.use === "long" || (isSenior(p) && p.amortizes))).map(asApproved),
+  tracks: LENDERS.filter((p) => p.kind !== "bank" && p.purpose === "any" && (p.use === "long" || (isSenior(p) && p.amortizes))).map(asApproved),
   /** Every senior product, banks' included (the senior block of the result). */
-  senior: BOOK.filter(isSenior),
-  bridges: BOOK.filter((p) => p.use === "bridge"),
+  senior: LENDERS.filter(isSenior),
+  bridges: LENDERS.filter((p) => p.use === "bridge"),
 };
 /** The age reverse mortgages start at in Israel where a lender states none (the market's common floor). */
 export const REVERSE_MIN_AGE = 60;
@@ -193,7 +194,7 @@ export const MARKET_AGE_END = 80;
 /** Israel's VAT from 01/2025, on a fee quoted "plus VAT". */
 export const VAT = 0.18;
 export type QuoteTrack = "prime" | "kz" | "klz";
-const firstOf = (t: Product): Product | undefined => BOOK.find((p) => p.lender === t.lender && p.lien === "first" && p.use === t.use && p.purpose === t.purpose);
+const firstOf = (t: Product): Product | undefined => LENDERS.find((p) => p.lender === t.lender && p.lien === "first" && p.use === t.use && p.purpose === t.purpose);
 /** The add a second-lien product carries over its lender's first lien on a track it does not quote (Product.secondAdd). */
 function secondGap(t: Product): number {
   if (t.secondAdd) return t.secondAdd.v;
@@ -226,20 +227,25 @@ export function lenderTracks(t: Product | null): TrackKey[] {
   return Array.from(new Set([...NONBANK.tracks, ...quoted]));
 }
 /** A lender's price for this client's grade on a track, %: its quote's typical price and the grade's spread. null = the lender quotes none (the ladder prices it). */
-export function lenderTrackRate(t: Product, track: QuoteTrack, grade: Grade, prime: number): number | null {
+export function lenderTrackRate(t: Product, track: QuoteTrack, client: Grade, prime: number): number | null {
   const a = approvedOf(t, track);
+  // (Past the lender's usual share of the income its price is another one, dearer, and was not said: the next grade's, policies.ts beyond.)
+  const grade = t.dear ? NEXT_GRADE[client] : client;
   const base = track === "prime" ? prime : 0;
   // Grade A at the middle approval, B at the dear end of them, C and D the ladder's own steps above B.
   if (a) return base + (grade === "A" ? a.mid : a.high + (LADDER_SPREAD[grade] - LADDER_SPREAD.B));
   const qt = quoteOf(t, track);
   if (!qt) return null;
-  return base + qt.typical + LADDER_SPREAD[grade];
+  // (What the lender itself says it asks of a client who is not clean, said.ts, where it says so.)
+  const high = grade === "A" ? null : typicalHigh(t.quote[track], track);
+  return base + (high === null ? qt.typical + LADDER_SPREAD[grade] : high + (LADDER_SPREAD[grade] - LADDER_SPREAD.B));
 }
+const NEXT_GRADE: Record<Grade, Grade> = { A: "B", B: "C", C: "C", D: "D" };
 /** What the office's approvals say of this product on this track (approvals.ts). A senior product is priced by its own table. */
 export function approvedOf(t: Product, track: QuoteTrack): ReturnType<typeof approvedPrice> {
   if (t.use !== "long" || t.purpose !== "any") return null;
   if (t.onlyTracks?.length && !(t.onlyTracks as string[]).includes(track)) return null;
-  return approvedPrice(t.key, t.kind, t.lien, track, quoteOf(t, track)?.typical ?? null, (t as Product & { atLtv?: number | null }).atLtv ?? null);
+  return approvedPrice(t.key, t.kind, t.lien, track, quoteOf(t, track)?.typical ?? null, (t as Product & { atLtv?: number | null }).atLtv ?? null, t.quote[track]?.from === "said" ? { v: t.quote[track]!.v, high: typicalHigh(t.quote[track], track) } : null);
 }
 /** A lender's price for this client's grade, on ק"צ (the ladder's where it quotes none). */
 export function lenderRate(t: LenderTrack, grade: Grade): number {
@@ -341,6 +347,13 @@ export type LenderAsk = {
   year?: Year | null;
   /** A second lien behind a mortgage that stays, or partly stays, at a non-bank lender (policies.ts). */
   behindNonbank?: boolean;
+  /**
+   * A loan on one track can stand here. A lender of prime alone (אמפא, BTB, Tarya, ווי צ'ק) cannot write a whole mortgage
+   * under the two-thirds a track is held to (rules.ts TRACK_SHARE_MAX). Beside a mortgage that stays it can: the rule is
+   * on all the property's credit, and the solve holds it there. So can the lowest payment at a non-bank lender, which is
+   * not held to it (index.ts shareCap).
+   */
+  oneTrack?: boolean;
 };
 export type LenderFit = {
   product: Product;
@@ -399,7 +412,7 @@ export function lenderFit(o: LenderAsk): LenderFit[] {
       const allIn = mixRate + (100 * fee) / FEE_YEARS;
       const guess: LenderFit["guess"] = {};
       tracksHere.forEach((k, i) => rates[k as QuoteTrack] === undefined && (guess[k as QuoteTrack] = Math.round(blend[i] * 100) / 100));
-      const accept = acceptOf(t, o.signs ?? []);
+      const accept = acceptOf(t, o.signs ?? [], { lien: o.lien, arrears: o.year?.arrears });
       const why = ((): string | null => {
         if (o.grade === "D") return "הליך חדלות פירעון: אשראי חדש רק באישור הנאמן או בית המשפט";
         if (o.restricted) return "לא מלווה ללקוח מוגבל (חוק שיקים ללא כיסוי): אף מלווה בספר אינו מסומן ללקוחות מוגבלים";
@@ -413,7 +426,7 @@ export function lenderFit(o: LenderAsk): LenderFit[] {
           if (!explainsGrade(accept.signs, o.grade)) return "אולי. אין לנו מספיק מידע על המלווה עם בעיה כזו בדוח";
           return `אולי. אין לנו מספיק מידע על המלווה במצב הזה: ${accept.fewWhy ?? accept.why}`;
         }
-        if (t.onlyTracks?.length && t.onlyTracks.length < 2) return "מסלול אחד בלבד (עוגן פריים), והתמהיל בנוי על שני מסלולים לפחות: עד שני שלישים במסלול אחד";
+        if (isOneTrack(t) && !o.oneTrack) return "מסלול אחד בלבד (עוגן פריים), והתמהיל בנוי על שני מסלולים לפחות: עד שני שלישים במסלול אחד";
         if (isSenior(t)) {
           if (!o.age) return `משכנתא לגיל השלישי מגיל ${t.minAge}: גיל הלווה לא הוזן`;
           if (o.age < (t.minAge ?? 0)) return `משכנתא לגיל השלישי, מגיל ${t.minAge}`;
@@ -423,7 +436,7 @@ export function lenderFit(o: LenderAsk): LenderFit[] {
         if (t.maxAmount && o.amount > t.maxAmount && o.lien === "first") return `הלוואה מרבית ${nisK(t.maxAmount)}`;
         if (t.minValue && o.value !== null && o.value < t.minValue) return `שווי נכס מינימלי ${nisK(t.minValue)}`;
         // (A first lien's other loans may stay where they are: under its second limit the lender is asked for what must move.)
-        const asks = t.also && o.lien === "first" && o.least && o.value ? Math.min(o.ltv ?? Infinity, (o.least / o.value) * 1.01) : o.ltv;
+        const asks = t.also && !t.dear && o.lien === "first" && o.least && o.value ? Math.min(o.ltv ?? Infinity, (o.least / o.value) * 1.01) : o.ltv;
         if (ltvCap !== null && asks !== null && asks > ltvCap + 1e-9) return `שיעור מימון ${pctW(o.ltv ?? asks)}, מעל ${pctW(ltvCap)}${t.lien === "second" ? " (שני השעבודים יחד)" : ""}${isSenior(t) ? ` בגיל ${o.age}` : ""}`;
         // Prime and קל"צ open at 4 years, ק"צ at 5 (rules.ts MIN_YEARS): at 4 a prime-and-ק"צ lender has one track left.
         if (years < 4 || (years < 5 && !quoteOf(t, "klz"))) return o.age ? `גיל ${o.age}, והמלווה מלווה עד גיל ${lenderAgeEnd(t)} בסיום` : "תקופה קצרה מ-5 שנים";
@@ -494,8 +507,11 @@ export function oneEach(fit: LenderFit[]): LenderFit[] {
 }
 export function lenderChoices(o: LenderAsk): LenderTrack[] {
   const all = lenderFit(o).filter((f) => f.ok);
-  const fit = undominated(oneEach(all), o);
-  if (!fit.length) return [];
+  const best = undominated(oneEach(all), o);
+  // A lender of one track is solved beside the others and takes no other's place: whether one track can hold the deal is
+  // known only in the solve.
+  const [fit, ones] = [best.filter((f) => !isOneTrack(f.product)), best.filter((f) => isOneTrack(f.product)).slice(0, ONE_TRACK_PICKS)];
+  if (!fit.length) return ones.map((f) => f.product);
   const out: LenderTrack[] = [];
   // (For a client with marks the likeliest lender is one pick more, and takes no other's place.)
   const picks = MAX_PICKS + (o.signs?.length ? 1 : 0);
@@ -523,8 +539,14 @@ export function lenderChoices(o: LenderAsk): LenderTrack[] {
   for (const f of fit) if (roomy(f)) add(f);
   for (const f of fit) add(f);
   // (The second limits of a lender chosen are solved too, and take no other's place.)
-  return [...out, ...all.filter((f) => f.product.also && !out.includes(f.product) && out.some((t) => t.key === f.product.key)).map((f) => f.product)];
+  return [...out, ...ones.map((f) => f.product), ...all.filter((f) => f.product.also && !out.includes(f.product) && out.some((t) => t.key === f.product.key)).map((f) => f.product)];
 }
+/** Writes one track alone. */
+export const isOneTrack = (t: Pick<Product, "onlyTracks">): boolean => t.onlyTracks?.length === 1;
+/** Lenders of one track solved beside the others. */
+export const ONE_TRACK_PICKS = 2;
+/** Second limits solved beside a lender's first (policies.ts): of freesbe, now on and פמה at most. */
+export const ALSO_PICKS = 3;
 /** Lenders solved per structure; a minimum of at most this share of the money counts as small. */
 export const MAX_PICKS = 6;
 export const SMALL_SHARE = 0.25;
