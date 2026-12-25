@@ -14,7 +14,7 @@
 // the table's first row and the fourth is chosen. Colour belongs to the money
 // (tracks, debt families, better and worse); the tool itself is ink.
 
-import { startTransition, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { startTransition, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import NumberFlow from "@number-flow/react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { CaretDown, ChartBar, CircleNotch, Copy, DotsThreeVertical, FilePdf, PencilSimple, Plus, Stethoscope, Trash, UserFocus, X } from "@phosphor-icons/react";
@@ -23,12 +23,15 @@ import { BankIcon } from "@/app/aa115test/_102/components/bankIcons";
 import Btn from "@/app/aa115test/_102/components/Btn";
 import { PATH_LABEL, type ImportSummary, type ImportedLoan } from "@/app/aa115test/_102/lib/credit";
 import { docEntries, householdNames } from "@/app/aa115test/_102/lib/docs";
+import Assume from "./Assume";
 import Flow from "./Flow";
 import Intake, { useReading, type Reading } from "./Intake";
 import Notice, { split, type Told } from "./Notice";
 import OptimizeKey from "./OptimizeKey";
+import Pass from "./Pass";
 import Plate from "./Plate";
 import Question, { type Asked } from "./Question";
+import ToneKey from "./ToneKey";
 import Upload from "./Upload";
 import { Journey, JourneyContext, useJourney } from "./journey";
 import "./font.css";
@@ -36,6 +39,8 @@ import "./credis.css";
 import "./tabs.css";
 import "./optimizer.css";
 import "./table.css";
+import "./keys.css";
+import "./cards.css";
 import "./windows.css";
 
 export type BoardMix = { id: string; name: string; rows: number; base: boolean };
@@ -62,6 +67,8 @@ export type BoardProps = {
   blank: boolean;
   client: string;
   reports: ImportSummary[];
+  /** Documents already read are still on their way onto the board (a forecast is fetched, or the board has a question). */
+  importing?: boolean;
   readings: ReactNode;
   onImport: (s: ImportSummary) => void;
   onReset: () => void;
@@ -118,25 +125,6 @@ function Figure({ value, digits = 0, empty }: { value: number | null; digits?: n
   );
 }
 
-function Rate({ label, value, onChange, hint }: { label: string; value: number; onChange: (v: number) => void; hint: string }) {
-  return (
-    <label className="cr-rate" title={hint}>
-      <span>{label}</span>
-      <span className="cr-rate-well">
-        <input
-          type="number"
-          step="0.1"
-          value={value}
-          aria-label={`${label} באחוזים`}
-          onChange={(e) => onChange(parseFloat(e.target.value) || 0)}
-          onFocus={(e) => e.currentTarget.select()}
-        />
-        <i>%</i>
-      </span>
-    </label>
-  );
-}
-
 /** "ישראל וישראלה ישראלי" */
 function household(reports: ImportSummary[], fallback: string): string {
   const names = householdNames(reports);
@@ -183,7 +171,7 @@ function Documents({ reports, bay, onOpen }: { reports: ImportSummary[]; bay: Ba
       ))}
       <li>
         <button type="button" className="cr-doc" data-add onClick={bay.pick} disabled={bay.busy} aria-busy={bay.busy}>
-          {bay.busy ? <CircleNotch size={14} weight="bold" className="animate-spin" /> : <Plus size={13} weight="bold" />}
+          {bay.busy ? <CircleNotch size={14} weight="bold" className="animate-spin" /> : <Plus size={15} weight="bold" />}
           {bay.busy ? "קורא מסמך" : "הוספת מסמך"}
         </button>
       </li>
@@ -216,28 +204,57 @@ function MixTabs(p: BoardProps) {
   const [editing, setEditing] = useState<string | null>(null);
   const [menu, setMenu] = useState<string | null>(null);
   const refs = useRef(new Map<string, HTMLButtonElement>());
+  // As many tabs as the row holds with their names readable: today, the open mix, and the rest in their order. Those past the room are
+  // under one key at the end, by their whole names. (Twelve names of three letters ran over the optimizer's key and took its presses.)
+  const row = useRef<HTMLDivElement>(null);
+  const [wide, setWide] = useState(0);
+  useLayoutEffect(() => {
+    const el = row.current;
+    if (!el) return;
+    const read = () => setWide(el.clientWidth);
+    read();
+    const ro = new ResizeObserver(read);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const [list, setList] = useState(false);
+  const wideOf = (m: BoardProps["mixes"][number]) => Math.min(300, (m.id === aim || m.base ? 70 : 42) + 9.2 * (m.base ? m.name.split("·")[0].trim() : m.name).length);
+  const space = wide - 2 * 28 - 216 - 62;
+  /** At their full size the names and the key of an empty mix would not fit: they stand closer before one is folded away. */
+  const tight = wide > 0 && p.mixes.reduce((a, m) => a + 63 + 10.6 * (m.base ? m.name.split("·")[0].trim() : m.name).length, 0) > wide - 2 * 28 - 216 - 134;
+  const shown = useMemo(() => {
+    if (!wide || p.mixes.reduce((a, m) => a + wideOf(m), 0) <= space) return p.mixes;
+    let left = space - 104 - p.mixes.filter((m) => m.base || m.id === aim).reduce((a, m) => a + wideOf(m), 0);
+    return p.mixes.filter((m) => {
+      if (m.base || m.id === aim) return true;
+      left -= wideOf(m);
+      return left >= 0;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p.mixes, aim, wide]);
+  const rest = p.mixes.filter((m) => !shown.includes(m));
 
   useEffect(() => {
-    if (!menu) return;
-    const off = (e: KeyboardEvent) => e.key === "Escape" && setMenu(null);
+    if (!menu && !list) return;
+    const off = (e: KeyboardEvent) => e.key === "Escape" && (setMenu(null), setList(false));
     window.addEventListener("keydown", off);
     return () => window.removeEventListener("keydown", off);
-  }, [menu]);
+  }, [menu, list]);
 
   const step = (id: string, by: number) => {
-    const i = p.mixes.findIndex((m) => m.id === id);
-    const next = p.mixes[(i + by + p.mixes.length) % p.mixes.length];
+    const i = shown.findIndex((m) => m.id === id);
+    const next = shown[(i + by + shown.length) % shown.length];
     pick(next.id);
     refs.current.get(next.id)?.focus();
   };
 
   return (
-    <div className="cr-mixes">
+    <div className="cr-mixes" ref={row} data-tight={tight || undefined}>
       <div className="cr-mix-tabs" role="tablist" aria-label="תמהילים">
         <Plate at={aim} bleed live={editing !== null && editing === aim} />
         {/* the tabs the page opens with are already there; only a new one arrives */}
         <AnimatePresence initial={false}>
-        {p.mixes.map((m) => {
+        {shown.map((m) => {
           const on = m.id === aim;
           // the client is already the page's title
           const label = m.base ? m.name.split("·")[0].trim() : m.name;
@@ -335,10 +352,32 @@ function MixTabs(p: BoardProps) {
         })}
         </AnimatePresence>
       </div>
+      {rest.length > 0 && (
+        <div className="cr-mix-rest">
+          <button type="button" aria-haspopup="menu" aria-expanded={list} onClick={() => setList((v) => !v)}>
+            עוד {rest.length}
+            <CaretDown size={12} weight="bold" aria-hidden />
+          </button>
+          <AnimatePresence>
+            {list && (
+              <>
+                <div className="cr-veil" onClick={() => setList(false)} />
+                <motion.div className="cr-menu" role="menu" aria-label="שאר התמהילים" initial={{ opacity: 0, y: -6, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, transition: { duration: 0.1 } }} transition={{ duration: 0.16, ease: [0.2, 0, 0, 1] }}>
+                  {rest.map((m) => (
+                    <button key={m.id} type="button" role="menuitem" onClick={() => (setList(false), pick(m.id))}>
+                      {m.name}
+                    </button>
+                  ))}
+                </motion.div>
+              </>
+            )}
+          </AnimatePresence>
+        </div>
+      )}
       <button type="button" className="cr-mix-add" title="תמהיל ריק" aria-label="תמהיל ריק" onClick={p.onAdd}>
         <Plus size={15} weight="bold" /> תמהיל ריק
       </button>
-      <OptimizeKey rows={p.today ?? p.rows} onClick={p.onOptimize} disabled={!p.canOptimize} />
+      <OptimizeKey onClick={p.onOptimize} disabled={!p.canOptimize} />
     </div>
   );
 }
@@ -432,12 +471,43 @@ function Waiting() {
         ] as const
       ).map(([label, Icon]) => (
         <button key={label} type="button" className="lgr-btn lgr-btn-sm" data-role="read" disabled title="נפתח אחרי העלאת מסמך">
-          <Icon size={14} weight="bold" />
+          <Icon size={18} weight="duotone" />
           {label}
         </button>
       ))}
     </span>
   );
+}
+
+/** The bar over the table keeps its tools in one row: they give way a step at a time until they fit (keys.css, data-fit). */
+function useFit(slot: HTMLElement | null) {
+  useLayoutEffect(() => {
+    const bar = slot?.closest<HTMLElement>(".cr-viewbar");
+    if (!slot || !bar) return;
+    const fit = () => {
+      if (slot.hidden) return;
+      for (let n = 0; n <= 5; n++) {
+        bar.dataset.fit = String(n);
+        const wide = Array.from(slot.children).map((x) => (x as HTMLElement).offsetWidth).filter(Boolean);
+        if (wide.reduce((s, w) => s + w + 10, 0) + 6 <= slot.clientWidth) return;
+      }
+    };
+    fit();
+    const size = new ResizeObserver(fit);
+    const watch = () => {
+      size.disconnect();
+      size.observe(bar);
+      for (const x of [...Array.from(bar.children), ...Array.from(slot.children)]) size.observe(x);
+    };
+    watch();
+    const kids = new MutationObserver(() => (watch(), fit()));
+    kids.observe(bar, { childList: true });
+    kids.observe(slot, { childList: true, subtree: true });
+    return () => {
+      size.disconnect();
+      kids.disconnect();
+    };
+  }, [slot]);
 }
 
 /* -------------------------------------------------------------------- desk */
@@ -451,6 +521,7 @@ function Desk({ bay, open, onManual, onLift, ...p }: BoardProps & { bay: BayStat
   const sheet = useRef<HTMLDivElement>(null);
   const still = useReducedMotion();
   useFollow(sheet);
+  useFit(slot);
 
   // The empty board has every key in its place. What needs rows waits for them;
   // adding a row by hand opens the table under the upload area.
@@ -574,31 +645,6 @@ function Desk({ bay, open, onManual, onLift, ...p }: BoardProps & { bay: BayStat
             <span>החזר לשקל</span>
             <Figure value={p.totals.perShekel} digits={2} empty={empty} />
           </div>
-          <div className="cr-assume" role="group" aria-label="הנחות החישוב">
-            <Rate label="אינפלציה שנתית" value={p.inflation} onChange={p.onInflation} hint="לפיה מחושבת ההצמדה בשורות התמהיל" />
-            <Rate label="שיעור היוון" value={p.discount} onChange={p.onDiscount} hint="לפיו מחושב הערך הנוכחי של התשלומים" />
-            <span className="cr-forecast">
-              <button
-                type="button"
-                role="switch"
-                aria-checked={p.forecast.on}
-                onClick={() => p.forecast.onToggle(!p.forecast.on)}
-                title="לוח סילוקין מאוחד, הגרפים וההשוואה לפי תחזית בנק ישראל"
-              >
-                <span>תחזית ריבית</span>
-                <span className="cr-switch" aria-hidden>
-                  <i />
-                </span>
-              </button>
-              {p.forecast.on && p.forecast.onOpen ? (
-                <button type="button" className="cr-forecast-src" onClick={p.forecast.onOpen}>
-                  {p.forecast.label} <CaretDown size={11} weight="bold" />
-                </button>
-              ) : (
-                <em>{p.forecast.on ? p.forecast.label : "כבויה"}</em>
-              )}
-            </span>
-          </div>
         </section>
 
         <div className="cr-seat" data-empty={!p.totals.amount || undefined}>
@@ -608,6 +654,7 @@ function Desk({ bay, open, onManual, onLift, ...p }: BoardProps & { bay: BayStat
       </Stage>
 
       <div ref={edge} className="cr-edge" />
+      <Pass id={p.activeId} ids={p.mixes.map((m) => m.id)} sheet={sheet} />
       <div ref={sheet} className="cr-sheet" data-blank={open || undefined}>
         <div className="cr-viewbar" data-blank={open || undefined} data-stuck={stuck || undefined} data-pinned={pin !== null || undefined}>
           <ViewTabs views={views} at={at} onShow={show} />
@@ -659,7 +706,7 @@ function Desk({ bay, open, onManual, onLift, ...p }: BoardProps & { bay: BayStat
             <div className="cr-none">
               <h2>אין עדיין תמהיל להשוות אליו</h2>
               <div>
-                <OptimizeKey rows={p.rows} onClick={p.onOptimize} disabled={!p.canOptimize} />
+                <OptimizeKey onClick={p.onOptimize} disabled={!p.canOptimize} />
                 <Btn className="cr-key" onClick={() => p.activeId && p.onDuplicate(p.activeId)}>
                   שכפול התמהיל הזה
                 </Btn>
@@ -697,7 +744,7 @@ function Main({ p, bay, start, reading, onManual }: { p: BoardProps; bay: BaySta
     <Ground start={start} armed={bay.armed}>
       {(p.ready || start) && <Desk {...p} bay={bay} open={start} onManual={onManual} onLift={setLift} />}
       <Veil start={start} armed={bay.armed} />
-      <Intake start={start} armed={bay.armed} busy={bay.busy} rejects={bay.rejects} reading={reading} rows={owed} documents={p.reports.length} lift={lift && start} />
+      <Intake start={start} armed={bay.armed} busy={bay.busy || !!p.importing} rejects={bay.rejects} reading={reading} rows={owed} found={p.mixes.find((m) => m.base)?.rows ?? owed.length} documents={p.reports.length} lift={lift && start} />
       <Notice told={told} again={trouble ? bay.rejects : (p.notice?.n ?? 0) + 1000} />
     </Ground>
   );
@@ -766,11 +813,14 @@ export default function Board(given: BoardProps) {
   return (
     <div className="cr">
       <header className="cr-top">
-        <div className="cr-brand">{p.brand}</div>
+        <div className="cr-brand">
+          <ToneKey>{p.brand}</ToneKey>
+        </div>
         {p.tools}
         <div className="cr-top-end">
           {p.lead}
           {p.save}
+          {!p.other && <Assume inflation={p.inflation} onInflation={p.onInflation} discount={p.discount} onDiscount={p.onDiscount} forecast={p.forecast} />}
         </div>
       </header>
       {p.other ? (

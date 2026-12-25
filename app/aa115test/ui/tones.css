@@ -1,0 +1,124 @@
+/* ============================================================================
+   CREDIS, THE COLOUR SETS (ui/ToneKey.tsx, behind the logo).
+
+   The page is drawn in two families and nothing else of its own: the deep one
+   (--plum, and --n*, its paper: a hair of the same hue at every lightness, the
+   number is the lightness) and the accent (--ax*, and --t*, its tints). A set
+   says what the two are; everything on the page follows.
+
+   What a colour MEANS is in no set: the five tracks, a mortgage and a loan,
+   better and worse, Excel's green.
+
+   Made by a script from the sets' four logo colours, so that in each of them
+   white reads on the deep colour and --ax-deep reads on white.
+   ========================================================================== */
+:root {
+  --n21: oklch(0.21 calc(0.0365 * var(--nk, 1)) var(--nh, 344));
+  --n29: oklch(0.29 calc(0.0372 * var(--nk, 1)) var(--nh, 344));
+  --n31: oklch(0.31 calc(0.0311 * var(--nk, 1)) var(--nh, 344));
+  --n32: oklch(0.32 calc(0.0324 * var(--nk, 1)) var(--nh, 344));
+  --n37: oklch(0.37 calc(0.0328 * var(--nk, 1)) var(--nh, 344));
+  --n38: oklch(0.38 calc(0.0330 * var(--nk, 1)) var(--nh, 344));
+  --n40: oklch(0.40 calc(0.0325 * var(--nk, 1)) var(--nh, 344));
+  --n41: oklch(0.41 calc(0.0311 * var(--nk, 1)) var(--nh, 344));
+  --n43: oklch(0.43 calc(0.0432 * var(--nk, 1)) var(--nh, 344));
+  --n48: oklch(0.48 calc(0.0299 * var(--nk, 1)) var(--nh, 344));
+  --n49: oklch(0.49 calc(0.0289 * var(--nk, 1)) var(--nh, 344));
+  --n50: oklch(0.50 calc(0.0428 * var(--nk, 1)) var(--nh, 344));
+  --n54: oklch(0.54 calc(0.0309 * var(--nk, 1)) var(--nh, 344));
+  --n56: oklch(0.56 calc(0.0260 * var(--nk, 1)) var(--nh, 344));
+  --n58: oklch(0.58 calc(0.0370 * var(--nk, 1)) var(--nh, 344));
+  --n62: oklch(0.62 calc(0.0329 * var(--nk, 1)) var(--nh, 344));
+  --n63: oklch(0.63 calc(0.0271 * var(--nk, 1)) var(--nh, 344));
+  --n64: oklch(0.64 calc(0.0293 * var(--nk, 1)) var(--nh, 344));
+  --n66: oklch(0.66 calc(0.0326 * var(--nk, 1)) var(--nh, 344));
+  --n68: oklch(0.68 calc(0.0311 * var(--nk, 1)) var(--nh, 344));
+  --n69: oklch(0.69 calc(0.0323 * var(--nk, 1)) var(--nh, 344));
+  --n70: oklch(0.70 calc(0.0402 * var(--nk, 1)) var(--nh, 344));
+  --n71: oklch(0.71 calc(0.0208 * var(--nk, 1)) var(--nh, 344));
+  --n72: oklch(0.72 calc(0.0306 * var(--nk, 1)) var(--nh, 344));
+  --n73: oklch(0.73 calc(0.0251 * var(--nk, 1)) var(--nh, 344));
+  --n74: oklch(0.74 calc(0.0260 * var(--nk, 1)) var(--nh, 344));
+  --n75: oklch(0.75 calc(0.0205 * var(--nk, 1)) var(--nh, 344));
+  --n77: oklch(0.77 calc(0.0213 * var(--nk, 1)) var(--nh, 344));
+  --n78: oklch(0.78 calc(0.0220 * var(--nk, 1)) var(--nh, 344));
+  --n80: oklch(0.80 calc(0.0260 * var(--nk, 1)) var(--nh, 344));
+  --n81: oklch(0.81 calc(0.0210 * var(--nk, 1)) var(--nh, 344));
+  --n82: oklch(0.82 calc(0.0178 * var(--nk, 1)) var(--nh, 344));
+  --n83: oklch(0.83 calc(0.0300 * var(--nk, 1)) var(--nh, 344));
+  --n84: oklch(0.84 calc(0.0260 * var(--nk, 1)) var(--nh, 344));
+  --n85: oklch(0.85 calc(0.0233 * var(--nk, 1)) var(--nh, 344));
+  --n87: oklch(0.87 calc(0.0191 * var(--nk, 1)) var(--nh, 344));
+  --n88: oklch(0.88 calc(0.0145 * var(--nk, 1)) var(--nh, 344));
+  --n89: oklch(0.89 calc(0.0141 * var(--nk, 1)) var(--nh, 344));
+  --n90: oklch(0.90 calc(0.0135 * var(--nk, 1)) var(--nh, 344));
+  --n91: oklch(0.91 calc(0.0170 * var(--nk, 1)) var(--nh, 344));
+  --n92: oklch(0.92 calc(0.0124 * var(--nk, 1)) var(--nh, 344));
+  --n93: oklch(0.93 calc(0.0108 * var(--nk, 1)) var(--nh, 344));
+  --n94: oklch(0.94 calc(0.0101 * var(--nk, 1)) var(--nh, 344));
+  --n95: oklch(0.95 calc(0.0087 * var(--nk, 1)) var(--nh, 344));
+  --n96: oklch(0.96 calc(0.0068 * var(--nk, 1)) var(--nh, 344));
+  --n97: oklch(0.97 calc(0.0058 * var(--nk, 1)) var(--nh, 344));
+  --n98: oklch(0.98 calc(0.0041 * var(--nk, 1)) var(--nh, 344));
+  --t88: oklch(0.88 calc(0.0556 * var(--tk, 1)) var(--th, 49));
+  --t92: oklch(0.92 calc(0.0440 * var(--tk, 1)) var(--th, 49));
+  --t93: oklch(0.93 calc(0.0379 * var(--tk, 1)) var(--th, 49));
+  --t95: oklch(0.95 calc(0.0278 * var(--tk, 1)) var(--th, 49));
+  --t96: oklch(0.96 calc(0.0185 * var(--tk, 1)) var(--th, 49));
+  --t97: oklch(0.97 calc(0.0143 * var(--tk, 1)) var(--th, 49));
+  --t98: oklch(0.98 calc(0.0118 * var(--tk, 1)) var(--th, 49));
+}
+:root {
+  --plum: #3a0f2c; --plum-2: #55193f; --plum-0: #2c0a21; --plum-3: #4a1f3b; --ink-0: #1f1220; --nh: 344; --nk: 1;
+  --ax: #ff6a3d; --ax-deep: #cf4418; --ax-2: #ff8e5e; --ax-soft: #ffb698; --ax-tone: #ffc7ae; --th: 49; --tk: 1;
+  --m-main: #ff6a3d; --m-light: #ffc2a8; --m-second: #ff8e5e; --m-foot: #3a0f2c;
+  --md-main: #ff8468; --md-light: #ffdb8c; --md-second: #ffa868;
+}
+:root[data-tone=ocean] {
+  --plum: #0b1b4a; --plum-2: #192d66; --plum-0: #051137; --plum-3: #1a2b59; --ink-0: #12192a; --nh: 266; --nk: 0.91;
+  --ax: #1e63ff; --ax-deep: #1e63ff; --ax-2: #12b0d0; --ax-soft: #accbff; --ax-tone: #bdd6ff; --th: 263; --tk: 1.0;
+  --m-main: #1e63ff; --m-light: #5ee0b0; --m-second: #12b0d0; --m-foot: #0b1b4a;
+  --md-main: #5c8dff; --md-light: #86f0c8; --md-second: #35cde6;
+}
+:root[data-tone=iris] {
+  --plum: #1b1458; --plum-2: #2b2677; --plum-0: #120c43; --plum-3: #282767; --ink-0: #161829; --nh: 279; --nk: 1;
+  --ax: #5b53f0; --ax-deep: #5b53f0; --ax-2: #7c74ff; --ax-soft: #bdc5ff; --ax-tone: #cbd2ff; --th: 278; --tk: 1.0;
+  --m-main: #5b53f0; --m-light: #a9a3ff; --m-second: #7c74ff; --m-foot: #1b1458;
+  --md-main: #9385ff; --md-light: #6be6ec; --md-second: #78aaff;
+}
+:root[data-tone=jade] {
+  --plum: #07322f; --plum-2: #154642; --plum-0: #042623; --plum-3: #1c413e; --ink-0: #0c1d1b; --nh: 188; --nk: 0.73;
+  --ax: #12a586; --ax-deep: #008468; --ax-2: #2ccb96; --ax-soft: #9ed9c6; --ax-tone: #b5e1d2; --th: 173; --tk: 0.85;
+  --m-main: #12a586; --m-light: #a5eccb; --m-second: #2ccb96; --m-foot: #07322f;
+  --md-main: #35d0ae; --md-light: #d2f58e; --md-second: #5ce8b4;
+}
+:root[data-tone=coral] {
+  --plum: #16213f; --plum-2: #263358; --plum-0: #0e172f; --plum-3: #25304e; --ink-0: #131927; --nh: 267; --nk: 0.79;
+  --ax: #ff5f62; --ax-deep: #d43b43; --ax-2: #ff8d86; --ax-soft: #ffb1ad; --ax-tone: #ffc2be; --th: 34; --tk: 1.0;
+  --m-main: #ff5f62; --m-light: #ffc6c2; --m-second: #ff8d86; --m-foot: #16213f;
+  --md-main: #ff7f7e; --md-light: #ffe0b8; --md-second: #ffab98;
+}
+:root[data-tone=orchid] {
+  --plum: #2a1148; --plum-2: #3e2263; --plum-0: #1e0936; --plum-3: #382257; --ink-0: #1c1627; --nh: 300; --nk: 0.94;
+  --ax: #e0439b; --ax-deep: #ce358d; --ax-2: #f07cbf; --ax-soft: #ffabd5; --ax-tone: #ffbfde; --th: 350; --tk: 1.0;
+  --m-main: #e0439b; --m-light: #f8c0e0; --m-second: #f07cbf; --m-foot: #2a1148;
+  --md-main: #f472b6; --md-light: #ffd0ea; --md-second: #c99bff;
+}
+:root[data-tone=honey] {
+  --plum: #12352a; --plum-2: #1d4639; --plum-0: #0c2920; --plum-3: #244439; --ink-0: #0e1d18; --nh: 170; --nk: 0.73;
+  --ax: #e79a17; --ax-deep: #a46700; --ax-2: #f2ba4c; --ax-soft: #edc28d; --ax-tone: #f1d0a7; --th: 72; --tk: 1.0;
+  --m-main: #e79a17; --m-light: #fbe0a3; --m-second: #f2ba4c; --m-foot: #12352a;
+  --md-main: #f5b83f; --md-light: #cdeb9a; --md-second: #ffd877;
+}
+:root[data-tone=sky] {
+  --plum: #36201a; --plum-2: #4c322a; --plum-0: #281712; --plum-3: #452f29; --ink-0: #211714; --nh: 36; --nk: 0.69;
+  --ax: #2496e6; --ax-deep: #0079c4; --ax-2: #6cbdf3; --ax-soft: #9dd1ff; --ax-tone: #b3dbfe; --th: 246; --tk: 1.0;
+  --m-main: #2496e6; --m-light: #b9dffb; --m-second: #6cbdf3; --m-foot: #36201a;
+  --md-main: #5fb8f5; --md-light: #ffdcb0; --md-second: #9ad7ff;
+}
+:root[data-tone=lime] {
+  --plum: #20262b; --plum-2: #32393f; --plum-0: #161b1f; --plum-3: #2f353a; --ink-0: #171a1c; --nh: 243; --nk: 0.6;
+  --ax: #84b81c; --ax-deep: #588000; --ax-2: #aed649; --ax-soft: #b8d791; --ax-tone: #c8e0ab; --th: 128; --tk: 1.0;
+  --m-main: #84b81c; --m-light: #dcf0a6; --m-second: #aed649; --m-foot: #20262b;
+  --md-main: #a9dc3f; --md-light: #f2ffc9; --md-second: #cbee7d;
+}

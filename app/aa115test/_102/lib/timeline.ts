@@ -198,6 +198,8 @@ export type MixLine = {
   rate: [number, number][];
   /** Per year: what the mix pays above principal — interest plus linkage. */
   yearCost: number[];
+  /** The same added up to the end of each month (index 0 is month 1). */
+  costTo: number[];
   totalPaid: number;
   principal: number;
 };
@@ -214,6 +216,7 @@ export function buildMixLine(loans: ImportedLoan[], assume: Assume): MixLine | n
   const balance: [number, number][] = [[0, Math.round(rows.reduce((s, r) => s + (Number(r.l.amount) || 0), 0))]];
   const rate: [number, number][] = [];
   const yearCost = Array.from({ length: Math.ceil(maxMonth / 12) }, () => 0);
+  const costTo: number[] = [];
   let totalPaid = 0;
 
   for (let m = 1; m <= maxMonth; m++) {
@@ -239,6 +242,7 @@ export function buildMixLine(loans: ImportedLoan[], assume: Assume): MixLine | n
         den += row.openingBalance;
       }
     }
+    costTo.push(yearCost.reduce((s, v) => s + v, 0));
     totalPaid += pay;
     // Month 1 is the grid's figure; the life totals above stay on the schedule.
     payment.push([m, m === 1 ? rows.reduce((s, r) => s + monthOnePay(r.l, assume), 0) : Math.round(pay)]);
@@ -251,6 +255,7 @@ export function buildMixLine(loans: ImportedLoan[], assume: Assume): MixLine | n
     balance,
     rate,
     yearCost: yearCost.map((v) => Math.round(v)),
+    costTo,
     totalPaid,
     principal: rows.reduce((s, r) => s + (Number(r.l.amount) || 0), 0),
   };

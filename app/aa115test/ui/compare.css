@@ -1,0 +1,173 @@
+/* ============================================================================
+   The mix comparison (ui/Compare.tsx): one card in three ruled parts.
+
+   THE VERDICT stands on the mist, the table on white between two rules, the
+   years beside it. Today is slate (--ck-was) and the offered mix is blue
+   (--ck-now) in all three; green and red say better and worse and nothing else.
+
+   ONE ROW HEIGHT (--ck-row) for both tables, so the card reads as one object.
+   ========================================================================== */
+html[data-design="credis"] .ck {
+  --ck-row: 31px;
+  --ck-ink: var(--plum);
+  --ck-ink2: var(--n43);
+  --ck-edge: var(--n89);
+  --ck-line: var(--n94);
+  --ck-mist: var(--n98);
+  --ck-was: var(--plum-3);
+  --ck-now: var(--ax);
+  --ck-good: #08744a;
+  --ck-good-bg: #e0f5ea;
+  --ck-bad: #b92a31;
+  --ck-bad-bg: #fde8e6;
+  --op-ink: var(--ck-ink);
+  width: min(1440px, 100% - 2 * var(--cr-gutter, 22px));
+  margin: 0 auto;
+  padding: 20px 0 24px;
+  color: var(--ck-ink);
+  font-size: 16px;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+  scroll-margin-block: 8px;
+
+  p, h2 { margin: 0; }
+  .mx-num { white-space: nowrap; }
+  .mx-num > i { font-style: normal; font-size: max(14px, 0.78em); font-weight: 500; }
+  button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+  .ck-card {
+    display: grid; grid-template-columns: 308px minmax(0, 1fr) 464px;
+    overflow: hidden; border: 1px solid var(--ck-edge); border-radius: 24px; background: #fff;
+    box-shadow: 0 1px 2px rgb(from var(--plum) r g b / 0.05), 0 22px 44px -30px rgb(from var(--plum) r g b / 0.32);
+  }
+
+  /* ------------------------------------------------------------ the verdict */
+  .ck-verdict { display: flex; flex-direction: column; min-width: 0; padding: 22px 24px 20px; border-inline-end: 1px solid var(--ck-edge); background: var(--ck-mist); }
+  .ck-verdict > h2 { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
+  .ck-sum { margin-top: 10px; font-size: 18px; font-weight: 600; }
+  .ck-sum > strong { display: flex; align-items: baseline; justify-content: flex-end; direction: ltr; font-size: 50px; font-weight: 700; line-height: 1.1; letter-spacing: -0.035em; }
+  .ck-sum > strong > i { margin-right: 3px; font-size: 0.6em; font-style: normal; font-weight: 500; }
+  .ck-sum number-flow-react { --number-flow-mask-height: 0.08em; line-height: 1.1; }
+  .ck-sum[data-tone="good"] { color: var(--ck-good); }
+  .ck-sum[data-tone="bad"] { color: var(--ck-bad); }
+  .ck-month { display: grid; gap: 1px; margin-top: 12px; font-size: 16px; }
+  .ck-month > b { font-weight: 600; }
+
+  .ck-both { display: grid; grid-template-columns: minmax(0, 1fr); gap: 13px; margin-top: 22px; }
+  .ck-both[data-tone="bad"] { --ck-gap: #e79a9c; --ck-gap-bg: #fbe5e4; }
+  .ck-parts > p { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 6px; font-weight: 600; }
+  .ck-parts > p > span:first-child:not(.mx-num) { line-height: 19px; text-wrap: balance; font-weight: 500; }
+  .ck-bar { display: flex; gap: 2px; height: 22px; }
+  .ck-bar > i { flex: 0 1 auto; min-width: 0; transition: width 520ms cubic-bezier(0.2, 0.75, 0.25, 1); }
+  .ck-bar > i:first-child { border-start-start-radius: 7px; border-end-start-radius: 7px; }
+  .ck-bar > i:last-child { border-start-end-radius: 7px; border-end-end-radius: 7px; }
+  [data-side="was"] { --k: var(--ck-was); }
+  [data-side="now"] { --k: var(--ck-now); }
+  .ck-bar > [data-k="principal"] { background: color-mix(in srgb, var(--k) 34%, #fff); }
+  .ck-bar > [data-k="cost"] { background: var(--k); }
+  .ck-bar > [data-k="saved"], .ck-legend > [data-k="saved"]::before { background: repeating-linear-gradient(-55deg, var(--ck-gap, #8fd6b1) 0 2px, var(--ck-gap-bg, #dff4e8) 2px 6px); }
+  .ck-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: -2px; font-size: 14px; }
+  .ck-legend > span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .ck-legend > span::before { content: ""; width: 10px; height: 10px; border-radius: 3px; background: linear-gradient(90deg, color-mix(in srgb, var(--ck-now) 34%, #fff) 50%, color-mix(in srgb, var(--ck-was) 40%, #fff) 50%); }
+  .ck-legend > [data-k="cost"]::before { background: linear-gradient(90deg, var(--ck-now) 50%, var(--ck-was) 50%); }
+
+  .ck-end { display: grid; gap: 4px; margin-top: auto; padding-top: 18px; }
+  .ck-key { display: inline-flex; align-items: center; justify-content: center; gap: 9px; height: 46px; padding: 0 20px; border: 0; border-radius: 14px; background: var(--primary); color: #fff; font: inherit; font-weight: 600; white-space: nowrap; cursor: pointer; transition: background-color 150ms, transform 150ms; }
+  .ck-key:hover { background: var(--plum-2); }
+  .ck-key:active { transform: scale(0.985); }
+  .ck-key:disabled { background: var(--n90); color: var(--n50); transform: none; cursor: default; }
+  .ck-end .lgr-econ-src { justify-self: center; height: 28px; padding: 0 10px; border: 0; border-radius: 9px; background: none; box-shadow: none; color: var(--ck-ink2); font-size: 14.5px; font-weight: 500; }
+  .ck-end button.lgr-econ-src:hover { background: var(--n93); color: var(--ck-ink); }
+
+  /* ------------------------------------------------------------- the tables */
+  table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
+  th, td { height: var(--ck-row); padding: 0; border-top: 1px solid var(--ck-line); text-align: start; vertical-align: middle; white-space: nowrap; box-shadow: none !important; }
+  tbody th { font-weight: 500; }
+  tbody td { font-weight: 500; }
+  thead :is(th, td) { height: 50px; padding-bottom: 6px; vertical-align: bottom; border-top: 0; border-bottom: 1.5px solid var(--ck-ink); font-weight: 600; }
+  thead + tbody tr:first-child :is(th, td) { border-top: 0; }
+  tbody td:nth-child(3) { font-weight: 700; }
+  thead i[data-side] { flex: none; width: 16px; height: 4px; border-radius: 2px; background: var(--k); }
+
+  .ck-gap { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px 0 7px; margin-inline-start: -8px; border-radius: 8px; background: var(--n96); color: var(--ck-ink2); font-size: 15px; font-weight: 600; }
+  .ck-gap[data-tone="good"] { background: var(--ck-good-bg); color: var(--ck-good); }
+  .ck-gap[data-tone="bad"] { background: var(--ck-bad-bg); color: var(--ck-bad); }
+  .ck-gap > svg { flex: none; }
+
+  .ck-fields { min-width: 0; padding: 14px 24px 18px; }
+  .ck-fields :is(th, td):first-child { width: 23%; }
+  .ck-fields :is(th, td):nth-child(2) { width: 27%; }
+  .ck-fields :is(th, td):nth-child(3) { width: 28%; background: var(--t98); padding-inline-start: 12px; }
+  .ck-fields :is(th, td):nth-child(4) { padding-inline-start: 22px; }
+  .ck-fields thead th:nth-child(3) { border-start-start-radius: 12px; border-start-end-radius: 12px; }
+  .ck-fields tbody:last-child tr:last-child td:nth-child(3) { border-end-start-radius: 12px; border-end-end-radius: 12px; }
+  .ck-fields tbody + tbody tr:first-child :is(th, td) { border-top: 1.5px solid var(--n78); }
+  .ck-fields tbody tr:hover :is(th, td) { background: var(--n98); }
+  .ck-fields tbody tr:hover td:nth-child(3) { background: var(--t95); }
+  .ck-fields td > em { margin-inline-start: 8px; font-size: 14px; font-style: normal; font-weight: 500; color: var(--ck-ink2); }
+  /* (A name is read whole: on two lines when it is long. What is chosen from a list says so with its arrow.) */
+  .ck-fields thead th:is(:nth-child(2), :nth-child(3)) { padding-inline-end: 10px; }
+  .ck-fields thead th > i { display: block; margin-bottom: 5px; }
+  .ck-fields thead :is(b, .truncate) { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-weight: 700; font-size: 16px; line-height: 19px; white-space: normal; text-overflow: clip; text-wrap: balance; }
+  .ck-fields thead div { min-width: 0 !important; }
+  .ck-fields thead .lgr-sel-btn { display: flex; justify-content: flex-start; width: auto; max-width: 100%; height: auto; min-height: 0; padding: 0; gap: 7px; border: 0; border-radius: 6px; background: none; box-shadow: none; color: inherit; font: inherit; text-align: start; }
+  .ck-fields thead .lgr-sel-btn:hover { color: var(--ax-deep); }
+  .ck-note { margin-top: 12px; font-size: 15px; }
+
+  /* -------------------------------------------------------------- the years */
+  .ck-time { min-width: 0; padding: 18px 22px 18px; border-inline-start: 1px solid var(--ck-edge); }
+  .op-seg { display: flex; padding: 3px; border-radius: 13px; background: var(--n94); }
+  .op-seg > button { position: relative; flex: 1 1 auto; height: 34px; padding: 0 8px; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; font-size: 15px; font-weight: 500; white-space: nowrap; cursor: pointer; }
+  .op-seg > button > i { position: absolute; inset: 0; border-radius: 10px; background: #fff; box-shadow: 0 1px 3px rgb(from var(--plum) r g b / 0.16); }
+  .op-seg > button > span { position: relative; }
+  .op-seg > button[aria-checked="true"] { font-weight: 600; }
+
+  .cr-plot { margin: 12px 0 2px; }
+  .cr-plot text { font-size: 14px; fill: var(--ck-ink2); }
+  .cr-plot-grid line { stroke: var(--n95); }
+  .cr-plot-ink:not(.cr-plot-bands) path { stroke-width: 3; }
+  .cr-plot-gap path[data-side="good"] { fill: #17a567; fill-opacity: 0.16; }
+  .cr-plot-gap path[data-side="bad"] { fill: #d33a3f; fill-opacity: 0.13; }
+  .cr-plot-at > i { width: 1.5px; background: var(--ck-ink); opacity: 0.85; }
+
+  .ck-time thead :is(th, td) { height: 36px; padding-bottom: 0; vertical-align: middle; }
+  .ck-time th:first-child { width: 27%; }
+  .ck-time :is(th, td):is(:nth-child(2), :nth-child(3)) { width: 24%; }
+  .ck-time thead i[data-side] { display: block; width: 22px; }
+  .ck-time .ck-gap { padding-inline: 5px 6px; margin-inline-start: -5px; }
+  .ck-time tfoot :is(th, td) { height: 36px; border-top: 1.5px solid var(--ck-ink); font-size: 17px; font-weight: 700; }
+  .ck-time tfoot b[data-tone="good"] { color: var(--ck-good); }
+  .ck-time tfoot b[data-tone="bad"] { color: var(--ck-bad); }
+  &[data-blank] { display: grid; justify-items: center; gap: 12px; padding: 48px 0; text-align: center; }
+  &[data-blank] > svg { color: var(--n62); }
+  .ck-pick { display: flex; align-items: center; gap: 12px; }
+}
+@media (max-width: 1480px) {
+  html[data-design="credis"] .ck {
+    .ck-card { grid-template-columns: 264px minmax(0, 1fr) 424px; }
+    .ck-verdict { padding-inline: 20px; }
+    .ck-sum > strong { font-size: 44px; }
+    .ck-fields { padding-inline: 18px; }
+    .ck-fields :is(th, td):nth-child(4) { padding-inline-start: 18px; }
+    .ck-time { padding-inline: 18px; }
+    .ck-legend { gap: 4px 11px; }
+    .ck-time tbody td { font-size: 15.5px; }
+  }
+}
+@media (max-width: 1300px) {
+  html[data-design="credis"] .ck {
+    font-size: 15.5px;
+    .ck-card { grid-template-columns: 236px minmax(0, 1fr) 402px; }
+    .ck-verdict { padding-inline: 18px; }
+    .ck-sum > strong { font-size: 40px; }
+    .ck-fields td > em { margin-inline-start: 5px; }
+    .ck-time { padding-inline: 14px; }
+    .ck-gap { font-size: 14.5px; }
+    .ck-time th:first-child { width: 24%; }
+    .ck-time :is(th, td):is(:nth-child(2), :nth-child(3)) { width: 25.5%; }
+    .ck-time tbody td { font-size: 15px; }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-design="credis"] .ck * { transition: none !important; }
+}

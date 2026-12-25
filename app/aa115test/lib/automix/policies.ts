@@ -25,6 +25,8 @@ export type PolicyAsk = {
   behindNonbank?: boolean;
   /** The client's grade (tiers.ts). Absent: not known. */
   grade?: "A" | "B" | "C" | "D";
+  /** Another lender's mortgage that stays ahead of it, ₪, where this one may take part of the loans (tiers.ts). */
+  ahead?: number;
   /** The money this lender would lend. */
   amount?: number;
   /** The payment-to-income today. null or absent: the income is not known. */
@@ -51,11 +53,12 @@ export type Policy = {
 
 const has = (o: PolicyAsk, ...s: Sign[]) => s.some((x) => o.signs?.includes(x));
 const under = (cap: number, book: number | null) => (book === null ? cap : Math.min(book, cap));
-/** A report was read, and its last year holds no returned payment, no arrears of any length and no open mark. */
-const spotless = (o: PolicyAsk) => !!o.year && !o.year.returns && !o.year.arrears && !o.year.overdue && !has(o, "ret", "arr", "morta", "enf", "low", "ins", "res");
+/** A report was read, and it holds no returned payment and no arrears of any length in its last year, no open mark, and no file or restriction that was. */
+const spotless = (o: PolicyAsk) => !!o.year && !o.year.returns && !o.year.arrears && !o.year.overdue && !o.year.barred && !o.signs?.length;
 
 const HOME_BEHIND = "המשכנתא הקיימת בפיגור: לא נכנס בשעבוד שני, רק במקומה";
 const HOME_LATE = "המשכנתא הקיימת בפיגור: לא מלווה עד שהפיגור נפרע";
+const HOME_OFTEN = "המשכנתא לא שולמה יותר מ-3 פעמים בשנה האחרונה: לא נכנס בשעבוד שני, רק במקומה";
 /** ווי צ'ק on a first lien: prime + 1.5 up to 70% of the home and + 3.9 on the part above, as one price. No value typed: as at its 85%. */
 const wecheckPrime = (ltv: number | null) => {
   const l = Math.min(0.85, ltv ?? 0.85);
@@ -69,14 +72,23 @@ export const POLICIES: Record<string, Policy[]> = {
     { asOf: "2026-11", no: (o) => (o.lien === "second" && has(o, "morta") ? HOME_BEHIND : null) },
     // A home of up to ₪1M: 75%.
     { asOf: "2026-08", ltv: (o, book) => (o.value !== null && o.value <= 1_000_000 ? under(75, book) : book) },
+    // 85% is for a client with nothing on the report. With a mark: up to 80%.
+    { asOf: "2026-03", ltv: (o, book) => (o.signs?.length ? under(80, book) : book) },
   ],
   // (Neither lien: the arrears are repaid first, and then a loan in the mortgage's place is open.)
-  "מימון ישיר": [{ asOf: "2026-11", no: (o) => (has(o, "morta") ? HOME_LATE : null) }],
+  "מימון ישיר": [
+    { asOf: "2026-11", no: (o) => (has(o, "morta") ? HOME_LATE : null) },
+    // On a second lien 80% is for good clients alone; with a mark, 75%.
+    { asOf: "2026-12", ltv: (o, book) => (o.lien === "second" && o.signs?.length ? under(75, book) : book) },
+  ],
   freesbe: [
     { asOf: "2026-11", either: { ltv: 75, pti: 0.5 } },
     { asOf: "2026-07", no: (o) => (has(o, "morta") ? "לא מלווה ללקוח שהמשכנתא שלו בפיגור" : null) },
+    { asOf: "2026-10", no: (o) => (has(o, "res") ? "לא מלווה ללקוח שהחשבון שלו מוגבל היום" : null) },
   ],
   אלבר: [
+    // A mortgage returned more than three times in the last year: on a first lien alone.
+    { asOf: "2026-08", no: (o) => (o.lien === "second" && (o.year?.missed ?? 0) > 3 ? HOME_OFTEN : null) },
     // 80% with no returned payments and no arrears; else the book's 75%. (On a first lien: the table's 80% on a second
     // is a balloon, not a mortgage. With no report read, nobody knows, and it stays at the book's.)
     { asOf: "2026-08", ltv: (o, book) => (book !== null && o.lien === "first" && spotless(o) ? Math.max(book, 80) : book) },
@@ -98,7 +110,7 @@ export const POLICIES: Record<string, Policy[]> = {
     { asOf: "2026-09", quote: (o, book) => (o.lien === "first" ? { ...book, prime: said(wecheckPrime(o.ltv)) } : book) },
   ],
   פמה: [
-    { asOf: "2026-11", no: (o) => (has(o, "ret") ? "לא מקבל לקוח עם הרבה החזרות תשלומים" : null) },
+    // (Another lender's rule, on returned payments, stood here by mistake until 2026-12-24.)
     // Up to half the income at its price, and up to 60% at a dearer one.
     { asOf: "2026-03", beyond: { pti: 0.6 } },
   ],
@@ -108,7 +120,11 @@ export const POLICIES: Record<string, Policy[]> = {
   ],
   // 85% for a client in order.
   "קרדיט 360": [{ asOf: "2026-08", ltv: (o, book) => (book !== null && o.lien === "first" && spotless(o) ? Math.max(book, 85) : book) }],
-  אמפא: [{ asOf: "2026-11", no: (o) => (has(o, "enf") ? "לא נכנס לתיק פתוח בהוצאה לפועל" : null) }],
+  // (A restriction shuts it even once it has ended.)
+  אמפא: [
+    { asOf: "2026-11", no: (o) => (has(o, "enf") ? "לא נכנס לתיק פתוח בהוצאה לפועל" : null) },
+    { asOf: "2026-11", no: (o) => (has(o, "res") || o.year?.barred ? "לא מלווה ללקוח עם חשבון מוגבל, גם אם ההגבלה הסתיימה" : null) },
+  ],
   BTB: [
     // Up to ₪1M and 80% of the home: ₪5,000 and 0.75% a year; else 5% and 1% a year plus VAT. The yearly part is charged
     // for two years. (No value typed: the dearer.)
@@ -146,7 +162,8 @@ export function asStated<T extends Product>(p: T, o: PolicyAsk): { product: T; n
     no ??= r.no?.(o) ?? null;
     if (r.ltv) ltv = r.ltv(o, ltv);
     if (r.pti) pti = r.pti(o, pti);
-    if (r.quote) quote = r.quote(o, quote);
+    // (A lender that takes part of the loans is priced at its own share of the home, and not at all the debts'.)
+    if (r.quote) quote = r.quote(o.ahead !== undefined && o.ltv !== null && ltv !== null && 100 * o.ltv > ltv ? { ...o, ltv: ltv / 100 } : o, quote);
     if (r.fee) fee = r.fee(o, fee);
     if (!r.either?.lien || r.either.lien === o.lien) either ??= r.either;
     beyond ??= r.beyond;

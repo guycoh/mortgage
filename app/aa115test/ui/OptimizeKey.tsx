@@ -1,27 +1,20 @@
 "use client";
 
-// תמהיל אופטימלי. The board's one big action, so it is drawn from what it works
-// on: the client's own mix, small, inside the key. Reached for, its tracks come
-// to an even split; pressed, the key goes down.
+// תמהיל אופטימלי. The board's one solid key. It carries the mark, because the mark is what the window it opens is built around
+// (optimal/Ask.tsx): reached for, its four parts stand off from one another; pressed, they are one again.
 
 import Btn from "@/app/aa115test/_102/components/Btn";
-import type { ImportedLoan } from "@/app/aa115test/_102/lib/credit";
-import { bandOf } from "./mixflow";
+import { BOX, PAINT, PARTS } from "@/app/aa115test/brand/Credis";
 
-const ALL = [1, 2, 3, 4, 5].map((path) => ({ path, amount: 1 }));
-
-export default function OptimizeKey({ rows, onClick, disabled }: { rows: ImportedLoan[]; onClick: () => void; disabled: boolean }) {
-  const own = bandOf(rows).filter((s) => s.amount > 0);
-  const segs = own.length > 1 ? own : ALL;
-  const total = segs.reduce((s, x) => s + x.amount, 0);
+export default function OptimizeKey({ onClick, disabled }: { onClick: () => void; disabled: boolean }) {
   return (
     <Btn className="cr-optimize" onClick={onClick} disabled={disabled} title={disabled ? "נפתח אחרי העלאת מסמך או הזנת שורה עם סכום" : undefined}>
-      <span>תמהיל אופטימלי</span>
-      <span className="cr-optimize-mix" aria-hidden>
-        {segs.map((s) => (
-          <i key={s.path} style={{ "--track": `var(--t${s.path})`, "--share": Math.max(0.05, s.amount / total) } as React.CSSProperties} />
+      <svg viewBox={`0 0 ${BOX.w} ${BOX.h}`} width={(20 * BOX.w) / BOX.h} height={20} aria-hidden>
+        {PAINT.map((i) => (
+          <path key={i} d={PARTS[i].under} fill={PARTS[i].lit} data-part={PARTS[i].id} />
         ))}
-      </span>
+      </svg>
+      <span>תמהיל אופטימלי</span>
     </Btn>
   );
 }

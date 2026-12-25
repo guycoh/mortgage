@@ -21,29 +21,29 @@ html[data-design="credis"] .lgr-vars {
   --num: var(--ui);
 
   --bg: #ffffff;
-  --card-2: #f7f9fc;
-  --card-3: #edf1f7;
+  --card-2: #faf8f9;
+  --card-3: var(--n96);
 
-  --ink: #0f1a38;
-  --lgr-2: #35415f;
-  --lgr-3: #56617d;
-  --lgr-4: #6b7590;
-  --lgr-placeholder: #98a2b8;
-  --line: #e1e7f0;
-  --line-2: #c6cfde;
-  --edge: #98a5bd;
+  --ink: var(--ink-0);
+  --lgr-2: var(--n38);
+  --lgr-3: var(--n49);
+  --lgr-4: var(--n56);
+  --lgr-placeholder: var(--n71);
+  --line: var(--n93);
+  --line-2: var(--n84);
+  --edge: var(--n72);
 
   /* the tool's ink, where the other boards have the violet */
-  --primary: #1b2c63;
-  --primary-deep: #15234f;
-  --primary-press: #0b1b4a;
-  --primary-tint: #e8edf7;
-  --primary-tint-2: #d5deef;
-  --primary-line: #c1cde5;
-  --primary-wash: #f4f7fc;
-  --focus: #2f55d4;
-  --focus-ring: #d5defa;
-  --focus-ring-strong: rgba(47, 85, 212, 0.42);
+  --primary: var(--plum);
+  --primary-deep: var(--plum-0);
+  --primary-press: var(--plum);
+  --primary-tint: var(--n95);
+  --primary-tint-2: var(--n91);
+  --primary-line: var(--n85);
+  --primary-wash: var(--n98);
+  --focus: var(--ax-deep);
+  --focus-ring: var(--t93);
+  --focus-ring-strong: rgb(from var(--ax-deep) r g b / 0.42);
 
   /* the mortgage keeps its own colour: it is money, not chrome */
   --mortgage: #5b54d6;
@@ -53,12 +53,12 @@ html[data-design="credis"] .lgr-vars {
   --mortgage-line: #ceccf3;
   --pp-housing: #5b54d6;
 
-  --cr-ground: #edf2f8;
-  --cr-ground-2: #e1e8f2;
-  --tab-edge: #c5d0e2;       /* the line round a chosen place */
+  --cr-ground: var(--n95);
+  --cr-ground-2: var(--n92);
+  --tab-edge: var(--n87);       /* the line round a chosen place */
   /* a field on white is a well; on the mist it is white */
-  --well: #e9eef6;
-  --well-2: #dfe7f2;
+  --well: var(--n95);
+  --well-2: var(--n92);
   --cr-gutter: 28px;
   --cr-bar: 58px;
   --cr-out: cubic-bezier(0.16, 1, 0.3, 1);
@@ -84,33 +84,6 @@ html[data-design="credis"] .lgr-vars {
 .cr-top-end { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
 .cr-other { width: 100%; max-width: 1480px; margin-inline: auto; padding: 24px var(--cr-gutter) 40px; }
 
-/* ---------------------------------------------------------------- the keys */
-/* One solid key per place (data-main); its neighbour is the same shape, white. */
-.cr-key {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 9px;
-  height: 44px;
-  padding-inline: 20px;
-  border: 0;
-  border-radius: 11px;
-  background: #fff;
-  box-shadow: inset 0 0 0 1px var(--line-2), 0 1px 2px rgba(15, 26, 56, 0.06);
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--ink);
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background-color 160ms var(--ease), box-shadow 200ms var(--cr-out), color 160ms var(--ease);
-}
-.cr-key:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--edge), 0 6px 14px -8px rgba(15, 26, 56, 0.4); }
-.cr .cr-key[data-main] { background: var(--primary-press); color: #fff; box-shadow: 0 1px 2px rgba(11, 27, 74, 0.35); }
-.cr .cr-key[data-main]:hover:not(:disabled) { background: #1d3a94; box-shadow: 0 10px 22px -10px rgba(29, 58, 148, 0.75); }
-.cr-key:disabled { cursor: default; }
-.cr .cr-key[data-main]:disabled { background: #c9d2e2; color: #fff; box-shadow: none; }
-.cr .cr-key[data-main][aria-busy="true"]:disabled { background: var(--primary); }
-
 /* ================================================================== the page */
 .cr-main { position: relative; flex: 1; display: flex; flex-direction: column; }
 
@@ -121,7 +94,7 @@ html[data-design="credis"] .lgr-vars {
   z-index: 70;
   display: grid;
   place-items: center;
-  background: rgba(223, 233, 248, 0.88);
+  background: rgb(from var(--t96) r g b / 0.88);
   font-size: 34px;
   font-weight: 600;
   letter-spacing: -0.02em;
@@ -139,64 +112,6 @@ html[data-design="credis"] .lgr-vars {
 .cr-who-main { display: flex; align-items: center; gap: 10px 20px; min-width: 0; flex-wrap: wrap; }
 .cr-who h1 { margin: 0; font-size: 26px; font-weight: 600; line-height: 1.2; letter-spacing: -0.02em; white-space: nowrap; }
 
-.cr-docs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.cr-doc {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  height: 32px;
-  padding-inline: 11px;
-  border: 0;
-  border-radius: 9px;
-  background: rgba(255, 255, 255, 0.72);
-  font-size: 13.5px;
-  font-weight: 500;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background-color 150ms var(--ease), box-shadow 150ms var(--ease);
-}
-.cr-doc:hover:not(:disabled) { background: #fff; box-shadow: 0 0 0 1px var(--line-2); }
-.cr-doc:disabled { cursor: default; }
-.cr-doc time { font-variant-numeric: tabular-nums; font-weight: 400; color: var(--lgr-3); }
-.cr-doc[data-add] { background: none; color: var(--lgr-2); }
-.cr-doc[data-add]:hover:not(:disabled) { background: #fff; color: var(--ink); }
-
-.cr-readings { display: flex; align-items: center; gap: 10px; flex: none; }
-.cr-reset { height: 34px; padding-inline: 11px; border: 0; border-radius: 9px; background: none; font-size: 13.5px; font-weight: 500; color: var(--lgr-3); cursor: pointer; transition: background-color 150ms var(--ease), color 150ms var(--ease); }
-.cr-reset:hover { background: #fff; color: var(--neg); }
-
-/* the optimizer's key: the board's one big action, with the client's own mix in it */
-.cr .cr-optimize {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 18px;
-  flex: none;
-  height: 50px;
-  padding-inline: 24px 20px;
-  border: 0;
-  border-radius: 14px;
-  background: #13245e;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.17), inset 0 -3px 0 #0a1539, 0 1px 2px rgba(11, 27, 74, 0.4), 0 14px 26px -14px rgba(11, 27, 74, 0.7);
-  font-size: 18px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  color: #fff;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background-color 180ms var(--ease), box-shadow 260ms var(--cr-out), translate 260ms var(--cr-out);
-}
-.cr .cr-optimize:hover:not(:disabled) { background: #1d3a94; translate: 0 -1px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), inset 0 -3px 0 #122663, 0 2px 4px rgba(11, 27, 74, 0.3), 0 20px 32px -14px rgba(29, 58, 148, 0.8); }
-.cr .cr-optimize:active:not(:disabled) { background: #13245e; translate: 0 2px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), inset 0 -1px 0 #0a1539, 0 1px 2px rgba(11, 27, 74, 0.4); transition-duration: 80ms; }
-.cr .cr-optimize:disabled { background: #dce4f0; box-shadow: none; color: #5f6c89; cursor: default; }
-.cr-optimize-mix { display: flex; gap: 2px; width: 74px; height: 18px; }
-.cr-optimize-mix > i { flex: var(--share) 1 0; min-width: 3px; background: color-mix(in oklab, var(--track) 74%, #fff); transition: flex-grow 460ms var(--cr-out), background-color 200ms var(--ease); }
-.cr-optimize-mix > i:first-child { border-start-start-radius: 5px; border-end-start-radius: 5px; }
-.cr-optimize-mix > i:last-child { border-start-end-radius: 5px; border-end-end-radius: 5px; }
-.cr .cr-optimize:is(:hover, :focus-visible):not(:disabled) .cr-optimize-mix > i { flex-grow: 1; }
-.cr .cr-optimize:disabled .cr-optimize-mix > i { background: color-mix(in oklab, var(--track) 34%, #cbd6e6); }
-.cr-mixes > .cr-optimize { margin-inline-start: auto; margin-bottom: 6px; }
-
 /* ----------------------------------------------------------- the figures */
 .cr-figs { display: flex; align-items: flex-end; gap: 22px clamp(28px, 3vw, 62px); padding: 18px var(--cr-gutter) 14px; border-top: 1px solid var(--tab-edge); }
 .cr-fig { display: flex; flex-direction: column; gap: 3px; }
@@ -204,33 +119,25 @@ html[data-design="credis"] .lgr-vars {
 .cr-num { display: inline-flex; align-items: baseline; direction: ltr; unicode-bidi: isolate; font-size: 26px; font-weight: 600; line-height: 1.2; letter-spacing: -0.015em; font-variant-numeric: tabular-nums lining-nums; white-space: nowrap; }
 .cr-num number-flow-react, .cr-gap number-flow-react { --number-flow-mask-height: 0.1em; line-height: 1.1; }
 .cr-cur { margin-inline-end: 0.06em; font-size: 0.72em; font-weight: 500; color: var(--lgr-3); }
-.cr-num[data-empty], .cr-num[data-empty] .cr-cur { color: #7d8aa6; }
+.cr-num[data-empty], .cr-num[data-empty] .cr-cur { color: var(--n63); }
 .cr-hero-line { display: flex; align-items: baseline; gap: 16px; }
 .cr-fig[data-hero] .cr-num { font-size: 48px; font-weight: 600; line-height: 1; letter-spacing: -0.035em; }
 .cr-fig[data-hero] .cr-cur { font-size: 0.56em; }
 .cr-gap { font-size: 16px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--neg); }
 .cr-gap[data-better] { color: var(--pos); }
 
-/* what the figures assume: one quiet line, typed into where it stands */
-.cr-assume { display: flex; align-items: center; gap: 20px; margin-inline-start: auto; font-size: 14.5px; font-weight: 500; color: var(--ink); }
-.cr-rate { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; cursor: text; }
-.cr-rate-well { display: inline-flex; align-items: center; gap: 2px; width: 62px; height: 32px; padding-inline: 9px; border-radius: 9px; background: var(--well); direction: ltr; transition: box-shadow 150ms var(--ease), background-color 150ms var(--ease); }
-.cr-rate:hover .cr-rate-well { background: var(--well-2); }
-.cr-rate .cr-rate-well:focus-within { background: #fff; }
-.cr-rate-well:focus-within { box-shadow: inset 0 0 0 1.5px var(--focus), 0 0 0 3px var(--focus-ring); }
-.cr .cr-rate-well input { flex: 1; min-width: 0; width: 100%; padding: 0; border: 0; outline: none; background: none; font: inherit; font-size: 14.5px; font-weight: 600; text-align: right; color: var(--ink); font-variant-numeric: tabular-nums; appearance: textfield; }
-.cr-rate-well input::-webkit-inner-spin-button { display: none; }
-.cr-rate-well i { font-style: normal; color: var(--lgr-3); }
-.cr-forecast { display: inline-flex; align-items: center; gap: 9px; white-space: nowrap; }
-.cr-forecast > button[role="switch"] { display: inline-flex; align-items: center; gap: 9px; height: 32px; padding: 0; border: 0; background: none; cursor: pointer; }
-.cr-switch { position: relative; width: 36px; height: 22px; border-radius: 99px; background: #b4c0d3; transition: background-color 200ms var(--ease); }
-.cr-switch > i { position: absolute; top: 3px; inset-inline-start: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(15, 26, 56, 0.3); transition: translate 240ms var(--cr-out); }
+.cr-switch { position: relative; width: 36px; height: 22px; border-radius: 99px; background: var(--n81); transition: background-color 200ms var(--ease); }
+.cr-switch > i { position: absolute; top: 3px; inset-inline-start: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgb(from var(--plum) r g b / 0.3); transition: translate 240ms var(--cr-out); }
 [aria-checked="true"] > .cr-switch { background: var(--primary); }
 /* the row runs right to left, so "on" travels left */
 [aria-checked="true"] > .cr-switch > i { translate: -14px 0; }
-.cr-forecast em, .cr-forecast-src { font-style: normal; font-size: 14.5px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--ink); }
-.cr-forecast-src { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding-inline: 8px; border: 0; border-radius: 7px; background: none; cursor: pointer; }
-.cr-forecast-src:hover { background: var(--cr-ground); }
+/* (Seven-figure mixes on a small laptop: the row keeps to the page.) */
+@media (max-width: 1420px) {
+  .cr-figs { flex-wrap: wrap; gap: 14px 22px; }
+  .cr-num { font-size: 24px; }
+  .cr-fig[data-hero] .cr-num { font-size: 44px; }
+  .cr-hero-line { gap: 12px; }
+}
 
 /* ------------------------------------------------------------- the mix band */
 .cr-flow { padding: 0 var(--cr-gutter) 20px; display: grid; grid-template-columns: 0 minmax(0, 1fr); align-items: center; transition: grid-template-columns 420ms var(--cr-out); }
@@ -287,14 +194,14 @@ button.cr-seg { cursor: pointer; }
 }
 .cr-seg-in > b { font-weight: 600; font-variant-numeric: tabular-nums; }
 .cr-seg-x { margin-inline-start: auto; flex: none; }
-.cr-bar[data-size="was"] .cr-seg-in { font-size: 13px; padding-inline: 11px; background: color-mix(in oklab, var(--track) 26%, #fff); color: color-mix(in oklab, var(--track) 42%, #0b1430); }
+.cr-bar[data-size="was"] .cr-seg-in { font-size: 13px; padding-inline: 11px; background: color-mix(in oklab, var(--track) 26%, #fff); color: color-mix(in oklab, var(--track) 42%, var(--n21)); }
 .cr-bar[data-size="was"] .cr-seg-in[data-fit="pct"] { padding-inline: 2px; font-size: 12px; }
 .cr-bar[data-size="was"] .cr-seg:first-child .cr-seg-in { border-start-start-radius: 8px; border-end-start-radius: 8px; }
 .cr-bar[data-size="was"] .cr-seg:last-child .cr-seg-in { border-start-end-radius: 8px; border-end-end-radius: 8px; }
 button.cr-seg:hover .cr-seg-in { background: oklch(from var(--track) calc(l + 0.02) c h); }
 button.cr-seg:focus-visible .cr-seg-in { box-shadow: inset 0 0 0 3px #fff, inset 0 0 0 5px var(--focus); }
-.cr-seg[data-dim] .cr-seg-in { background: color-mix(in oklab, var(--track) 24%, #e6ecf5); color: color-mix(in oklab, var(--track) 50%, #0b1430); }
-.cr-bar[data-size="was"] .cr-seg[data-dim] .cr-seg-in { background: color-mix(in oklab, var(--track) 11%, #eef2f8); color: var(--lgr-3); }
+.cr-seg[data-dim] .cr-seg-in { background: color-mix(in oklab, var(--track) 24%, var(--n94)); color: color-mix(in oklab, var(--track) 50%, var(--n21)); }
+.cr-bar[data-size="was"] .cr-seg[data-dim] .cr-seg-in { background: color-mix(in oklab, var(--track) 11%, var(--n96)); color: var(--lgr-3); }
 /* pinned: it stands a step proud of the band */
 .cr-seg[data-on] { z-index: 1; }
 .cr-seg[data-on] .cr-seg-in { inset-block: -4px; border-radius: 11px; box-shadow: 0 10px 20px -10px color-mix(in oklab, var(--track) 80%, transparent); }
@@ -330,18 +237,15 @@ button.cr-seg:focus-visible .cr-seg-in { box-shadow: inset 0 0 0 3px #fff, inset
 .cr-held { display: flex; align-items: baseline; gap: 10px; padding-inline-start: 20px; border-inline-start: 1px solid var(--line-2); font-size: 14px; font-weight: 500; color: var(--lgr-3); white-space: nowrap; }
 .cr-held > span:first-child { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
 .cr-held .cr-num { font-size: 19px; font-weight: 600; color: var(--ink); }
-.cr-pin { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding-inline: 12px 10px; border: 0; border-radius: 9px; background: color-mix(in oklab, var(--track) 13%, #fff); font-size: 13.5px; font-weight: 600; color: color-mix(in oklab, var(--track) 74%, #0b1430); white-space: nowrap; cursor: pointer; }
+.cr-pin { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding-inline: 12px 10px; border: 0; border-radius: 9px; background: color-mix(in oklab, var(--track) 13%, #fff); font-size: 13.5px; font-weight: 600; color: color-mix(in oklab, var(--track) 74%, var(--n21)); white-space: nowrap; cursor: pointer; }
 .cr-pin:hover { background: color-mix(in oklab, var(--track) 22%, #fff); }
 .cr-slot { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex: 1; min-width: 0; }
 .cr-slot[hidden] { display: none; }
-.cr-slot > .ms-auto { margin: 0; }
-.cr-slot .lgr-target { margin: 0; gap: 8px; }
-.cr-slot .lgr-target-field > span { font-size: 13.5px; }
+.cr-slot > * { flex: none; }
 /* fully assigned is the normal state, and says nothing */
 .cr-slot .lgr-target-left[data-done] { display: none; }
 /* scrolled into the table, the bar is for the mix and its rows: the document
    tools wait at the top, and the payment has their place */
-.cr-viewbar[data-stuck] .v5-sheet-tools { display: none; }
 @media (max-width: 1700px) { .cr-viewbar[data-pinned] .cr-held { display: none; } }
 
 .cr-none { display: flex; flex-direction: column; align-items: center; gap: 24px; padding: 96px var(--cr-gutter) 120px; }
@@ -352,19 +256,19 @@ button.cr-seg:focus-visible .cr-seg-in { box-shadow: inset 0 0 0 3px #fff, inset
 /* The same table as every board; here it runs edge to edge on the white and its
    head holds under the view bar. How it is drawn is in table.css. */
 .lgr-root[data-design="credis"][data-sheet="clear"][data-v="v105"] {
-  --cs-well: #e9eef6;
-  --cs-well-row: #e2e9f3;
-  --cs-well-hot: #d9e2ee;
+  --cs-well: var(--n95);
+  --cs-well-row: var(--n93);
+  --cs-well-hot: var(--n91);
   --cs-well-shade: none;
-  --cs-row: #e6ebf3;
-  --cs-hair: #edf1f7;
-  --cs-rule: #d3dbe8;
-  --cs-ink-2: #1f2b4a;
-  --cs-lane: #f6f8fc;
-  --cs-lane-hover: #eef2f9;
-  --cs-row-hot: #eaf0fa;
-  --cs-row-edge: #a9b9d8;
-  --cs-col: rgba(47, 85, 212, 0.05);
+  --cs-row: var(--n94);
+  --cs-hair: var(--n96);
+  --cs-rule: var(--n89);
+  --cs-ink-2: var(--n29);
+  --cs-lane: var(--n98);
+  --cs-lane-hover: var(--n96);
+  --cs-row-hot: var(--n95);
+  --cs-row-edge: var(--n78);
+  --cs-col: rgb(from var(--ax-deep) r g b / 0.05);
 
   /* one key for every action: the glyph is ink, and only what adds a mortgage
      or a loan carries that debt's colour */
@@ -389,81 +293,11 @@ button.cr-seg:focus-visible .cr-seg-in { box-shadow: inset 0 0 0 3px #fff, inset
   .lgr-rm-assume::before { display: none; }
 
   /* the view's name is on its tab */
-  .cr-view[data-view="cards"] .lgr-head, .cr-view[data-view="compare"] .lgr-title { display: none; }
+  .cr-view[data-view="cards"] .lgr-head { display: none; }
   .cr-view .lgr-head { min-height: 64px; padding-inline: var(--cr-gutter); }
   .cr-view .lgr-title { font-size: 19px; font-weight: 600; letter-spacing: -0.02em; }
   .cr-view .lgr-sub { font-size: 14px; }
 
-  /* the comparison: what is saved, how it builds, then every figure as a pair.
-     The original is red and the new mix green on all of it (ui/plot.css) */
-  .lgr-cmx { margin: 0; }
-  .lgr-cmx[data-a="old"] { --side-a: var(--kin-old); }
-  .lgr-cmx[data-a="new"] { --side-a: var(--kin-new); }
-  .lgr-cmx[data-b="old"] { --side-b: var(--kin-old); }
-  .lgr-cmx[data-b="new"] { --side-b: var(--kin-new); }
-  .lgr-cmx[data-b="alt"] { --side-b: var(--kin-alt); }
-  .lgr-cmx-head { padding-block: 18px 6px; border-bottom: 0; }
-  .lgr-cmx-pair { gap: 14px; }
-  .lgr-cmx-tag { gap: 10px; font-size: 15px; font-weight: 600; color: var(--ink); }
-  .lgr-cmx-pair > .lgr-cmx-tag { font-size: 19px; letter-spacing: -0.015em; }
-  .lgr-cmx-tag > i, .lgr-cmx-tag[data-side="b"] > i { width: 20px; height: 5px; border: 0; border-radius: 3px; background: var(--side-a); }
-  .lgr-cmx-tag[data-side="b"] > i { background: var(--side-b); }
-  .lgr-cmx-pair > .lgr-cmx-tag > i { width: 30px; }
-  .lgr-cmx-vs { font-size: 16px; color: var(--ink); }
-  .lgr-cmx-share { background: #fff; border-color: var(--line-2); color: var(--ink); font-weight: 600; }
-
-  .lgr-cmx-body { display: grid; grid-template-columns: 372px minmax(0, 1fr); grid-template-rows: auto 1fr; border-top: 0; }
-  .lgr-cmx-side { display: contents; }
-  .lgr-cmx-hero { grid-area: 1 / 1; gap: 10px; padding: 26px var(--cr-gutter) 0; }
-  .lgr-cmx-hero-label { font-size: 17px; font-weight: 600; color: var(--ink); }
-  .lgr-cmx-hero-fig { font-size: 56px; font-weight: 600; letter-spacing: -0.035em; line-height: 1.05; }
-  .lgr-cmx-hero-fig .lgr-cur { font-size: 30px; font-weight: 500; }
-  .lgr-cmx-hero-chips { flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 8px; }
-  .lgr-cmx-chip { padding: 0; background: none; font-size: 17px; font-weight: 600; }
-  .lgr-cmx-bars { display: none; }
-  .lgr-cmx-caveat { grid-area: 2 / 1; align-self: end; margin: 0; padding: 0 var(--cr-gutter) 30px; font-size: 15px; line-height: 1.5; color: var(--lgr-2); }
-
-  .lgr-cmx-time { grid-area: 1 / 2 / 3 / 3; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: end; gap: 14px 40px; margin: 0; padding: 24px var(--cr-gutter) 18px; border: 0; border-radius: 0; background: none; }
-  .lgr-cmx-time-head { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
-  .lgr-cmx-time-head > b { font-size: 21px; font-weight: 600; letter-spacing: -0.02em; }
-  .lgr-cmx-time-head > span { font-size: 16px; font-weight: 600; color: var(--pos); }
-  .lgr-cmx-time-head[data-tone="bad"] > span { color: var(--neg); }
-  .lgr-cmx-time-head .lgr-money { color: inherit !important; font-weight: 600 !important; }
-  .lgr-cmx-time > .cr-plot { grid-column: 1 / -1; grid-row: 2; }
-  .lgr-cmx-time-rows { display: flex; justify-content: flex-end; gap: 0; margin: 0; }
-  .lgr-cmx-time-key { display: none; }
-  .lgr-cmx-time-rows > div:not(.lgr-cmx-time-key) { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; padding: 0 26px; border: 0; border-inline-start: 1px solid var(--line); }
-  .lgr-cmx-time-rows > div:last-child { padding-inline-end: 0; }
-  .lgr-cmx-time-rows dt { font-size: 14.5px; font-weight: 500; color: var(--ink); }
-  .lgr-cmx-time-rows dd { display: flex; gap: 20px; font-size: 17px; }
-  .lgr-cmx-time-rows dd > span { display: inline-flex; align-items: center; gap: 8px; min-width: 0; font-size: 17px; }
-  .lgr-cmx-time-rows dd > span::before { content: ""; width: 14px; height: 4px; border-radius: 2px; background: var(--side-a); }
-  .lgr-cmx-time-rows dd > .lgr-cmx-time-b::before { background: var(--side-b); }
-  .lgr-cmx:not([data-a="old"]) .lgr-cmx-time-b { order: -1; }
-  .lgr-cmx-time-rows .lgr-money { color: var(--ink) !important; font-weight: 600 !important; }
-
-  .lgr-cmx-table { grid-area: 3 / 1 / 4 / 3; width: 100%; table-layout: fixed; border-top: 1px solid var(--line-2); border-inline: 0; }
-  .lgr-cmx-table col:first-child { width: 188px; }
-  .lgr-cmx-table col.lgr-cmx-col-twin { width: 33%; }
-  .lgr-cmx-table thead th { height: 58px; padding-inline: 20px; font-size: 15px; font-weight: 600; color: var(--ink); }
-  .lgr-cmx-row > th, .lgr-cmx-row > td { height: 54px; padding-inline: 20px; }
-  .lgr-cmx-row > th { padding-inline-start: var(--cr-gutter); font-size: 16px; font-weight: 500; color: var(--ink); }
-  .lgr-cmx-row > td { font-size: 17px; color: var(--ink); }
-  .lgr-cmx-row > td:last-child, .lgr-cmx-table thead th:last-child { padding-inline-end: var(--cr-gutter); }
-  .lgr-cmx-row > td .lgr-money { font-weight: 600 !important; color: var(--ink) !important; }
-  .lgr-cmx-num, .lgr-cmx-num[data-dim] { font-weight: 600; color: var(--ink); }
-  .lgr-cmx-row:hover > :is(th, td) { background: #f1f5fb; }
-  .lgr-cmx-twin > span { display: grid; gap: 4px; }
-  .lgr-cmx-twin i { display: block; height: 8px; border-start-end-radius: 4px; border-end-end-radius: 4px; background: var(--side-a); transform-origin: 100% 50%; animation: cr-twin 620ms var(--cr-out) both; }
-  .lgr-cmx-twin i[data-side="b"] { background: var(--side-b); }
-  .lgr-cmx-delta { padding: 0; background: none; font-size: 16px; font-weight: 600; }
-  .lgr-cmx-delta > svg { width: 14px; height: 14px; }
-  .lgr-cmx-row > td .lgr-cmx-delta .lgr-money { color: inherit !important; }
-  .lgr-cmx-delta[data-tone="flat"] { color: var(--lgr-2); }
-  .lgr-cmx-note, .lgr-cmx-same, .lgr-cmx-na { font-size: 14px; color: var(--lgr-2); }
-
-  .lgr-cc-table { font-size: 15px; }
-  .lgr-cc-table th { font-size: 13px; font-weight: 500; }
 
   /* static weights: 600 is the heavy step of this face */
   .lgr-table .lgr-cell.font-bold,

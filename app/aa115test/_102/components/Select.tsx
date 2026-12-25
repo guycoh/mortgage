@@ -4,14 +4,16 @@
 // the OS was still drawing for us. The trigger is an ordinary well, so it reads
 // as editable like everything else; the menu is portalled to <body> with fixed
 // positioning so table overflow can never clip it.
-// Keyboard: Enter/Space/arrows open, arrows move, Home/End jump, Enter picks,
-// Esc closes.
+// Keyboard: Enter/Space/arrows open, arrows move (sideways between columns), Home/End jump, a letter goes to the next name that
+// starts with it, Enter picks, Esc closes.
+//
+// THE WHOLE LIST AT ONCE. More than six short names stand in columns, read downwards, instead of behind a scrollbar: twelve purposes are
+// two columns of six, so the list is short enough to open under its own row and does not go up over the figures.
 
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { CaretDown, Check } from "@phosphor-icons/react";
-import { settle } from "../lib/transitions";
 
 export type Opt = {
   value: number | string;
@@ -25,6 +27,20 @@ export type Opt = {
   /** Quiet trailing text, e.g. a code or a count. */
   note?: string;
 };
+
+/** A row of the list, the room round its rows, and how far it stands from its field (.lgr-pop[data-list], ui/keys.css). */
+const ROW = 36;
+const PAD = 6;
+const OFF = 6;
+
+/** How many columns, and how many rows in each. */
+function shapeOf(options: Opt[]) {
+  const n = options.length;
+  const longest = options.reduce((a, o) => Math.max(a, o.label.length + (o.note ? o.note.length + 2 : 0)), 0);
+  const most = longest <= 5 ? 5 : longest <= 22 ? 4 : 1;
+  const cols = n <= 6 ? 1 : Math.min(most, Math.ceil(n / 6));
+  return { cols, rows: cols === 1 ? n : Math.max(5, Math.ceil(n / cols)) };
+}
 
 export default function Select({
   value,
@@ -51,24 +67,32 @@ export default function Select({
 }) {
   const [open, setOpen] = useState(false);
   const [hi, setHi] = useState(0);
-  const [pos, setPos] = useState<{ top: number; left: number; width: number } | null>(null);
+  const [pos, setPos] = useState<{ up: boolean; at: number; right: number; width: number; max: number } | null>(null);
   const [mounted, setMounted] = useState(false);
   const btnRef = useRef<HTMLButtonElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
+  const id = useId();
+  const typed = useRef({ text: "", at: 0 });
 
   useEffect(() => setMounted(true), []);
+  const { cols, rows } = shapeOf(options);
 
   const current = options.find((o) => o.value === value) ?? null;
 
   const place = () => {
     const r = btnRef.current?.getBoundingClientRect();
     if (!r) return;
-    const width = Math.max(r.width, minWidth);
-    const estH = Math.min(276, options.length * 35 + 10);
-    // open upward when there is no room below but there is above
-    const up = r.bottom + estH + 8 > window.innerHeight && r.top - estH - 8 > 0;
-    const left = Math.min(Math.max(8, r.right - width), window.innerWidth - width - 8);
-    setPos({ top: up ? Math.max(8, r.top - estH - 4) : r.bottom + 4, left, width });
+    const page = document.documentElement.clientWidth;
+    // its names stand under the field's own
+    const width = Math.max(r.width + 2 * PAD, cols > 1 ? 0 : minWidth);
+    const wide = Math.max(width, popRef.current?.offsetWidth ?? 0);
+    const right = Math.min(Math.max(8, page - r.right - PAD), page - wide - 8);
+    const need = rows * ROW + 2 * PAD + 2;
+    const under = window.innerHeight - r.bottom - OFF - 8;
+    const over = r.top - OFF - 8;
+    // under its row; over it only when the list is whole there and is not here
+    const up = need > under && over > under && (need <= over || under < 4 * ROW);
+    setPos({ up, at: up ? window.innerHeight - r.top + OFF : r.bottom + OFF, right, width, max: Math.min(need, cols > 1 && rows <= 6 ? need : 8 * ROW, up ? over : under) });
   };
 
   const openPop = () => {
@@ -78,10 +102,11 @@ export default function Select({
     setOpen(true);
   };
 
+  // (Again once it is drawn: its real width decides how far it may stand from the page's edge.)
   useLayoutEffect(() => {
     if (open) place();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  }, [open, options.length]);
 
   // Close on outside press, on scroll (except inside the list) and on resize.
   useEffect(() => {
@@ -129,6 +154,10 @@ export default function Select({
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
       setHi((h) => Math.max(0, h - 1));
+    } else if (cols > 1 && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+      e.preventDefault();
+      const by = e.key === "ArrowLeft" ? rows : -rows;
+      setHi((h) => (h + by < 0 ? h : h + by < options.length ? h + by : Math.floor(h / rows) < Math.floor((options.length - 1) / rows) ? options.length - 1 : h));
     } else if (e.key === "Home") {
       e.preventDefault();
       setHi(0);
@@ -142,6 +171,16 @@ export default function Select({
       setOpen(false);
     } else if (e.key === "Tab") {
       setOpen(false);
+    } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      const now = Date.now();
+      const more = now - typed.current.at < 700 && typed.current.text !== e.key;
+      const text = more ? typed.current.text + e.key : e.key;
+      typed.current = { text, at: now };
+      // a letter again goes on to the next one; a word being typed stays on what already fits it
+      const from = more ? hi : hi + 1;
+      const found = options.findIndex((_, i) => options[(from + i) % options.length].label.startsWith(text));
+      if (found >= 0) setHi((from + found) % options.length);
     }
   };
 
@@ -159,6 +198,8 @@ export default function Select({
         data-empty={!current}
         aria-haspopup="listbox"
         aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        aria-activedescendant={open ? `${id}-${hi}` : undefined}
         aria-label={ariaLabel}
         onClick={() => (open ? setOpen(false) : openPop())}
         onKeyDown={onKey}
@@ -176,22 +217,26 @@ export default function Select({
               <motion.div
                 ref={popRef}
                 dir="rtl"
+                id={id}
                 role="listbox"
                 aria-label={ariaLabel}
-                className="lgr-pop lgr-scroll lgr-vars"
-                // grows from the trigger's own top-start corner, so the menu
-                // reads as coming out of the control rather than arriving at it
-                style={{ top: pos.top, left: pos.left, minWidth: pos.width, maxHeight: 276, transformOrigin: "top right" }}
-                initial={{ opacity: 0, scale: 0.96 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.97, transition: { duration: 0.1 } }}
-                transition={settle}
+                className="lgr-pop lgr-vars"
+                data-list=""
+                data-cols={cols > 1 ? cols : undefined}
+                // it comes out of its field: from the corner the two share
+                style={{ [pos.up ? "bottom" : "top"]: pos.at, right: pos.right, minWidth: pos.width, maxHeight: pos.max, "--rows": rows, transformOrigin: pos.up ? "bottom right" : "top right" } as React.CSSProperties}
+                initial={{ opacity: 0, scale: 0.97, y: pos.up ? 4 : -4 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, transition: { duration: 0.09 } }}
+                transition={{ duration: 0.16, ease: [0.2, 0.75, 0.25, 1] }}
               >
                 {options.map((o, i) => (
                   <button
                     key={String(o.value)}
                     type="button"
                     role="option"
+                    id={`${id}-${i}`}
+                    tabIndex={-1}
                     data-idx={i}
                     aria-selected={o.value === value}
                     className="lgr-sel-item"
@@ -209,9 +254,7 @@ export default function Select({
                     {o.dot && <span className="lgr-dot" style={{ background: o.dot }} />}
                     <span className="truncate">{o.label}</span>
                     {o.note && <span className="lgr-sel-note">{o.note}</span>}
-                    {o.value === value && (
-                      <Check size={13} weight="bold" className={o.note ? "lgr-sel-check !ms-1.5" : "lgr-sel-check"} />
-                    )}
+                    {o.value === value && <Check size={15} weight="bold" className={o.note ? "lgr-sel-check !ms-1.5" : "lgr-sel-check"} />}
                   </button>
                 ))}
               </motion.div>

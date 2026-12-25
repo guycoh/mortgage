@@ -21,11 +21,12 @@
 // on every proposal as a caveat — the advisor confirms it with a lender.
 
 import { acceptOf, explainsGrade, type Accept, type Sign, type Year } from "./acceptance";
+import { homeLateHeavy, levelOf, reasonOf, weightOf } from "./health";
+import { ARREARS_BUCKET, recordOf, type Depth } from "./record";
 import type { TrackKey } from "@/app/aa107test/lib/market";
 import type { Analysis } from "@/app/aa115test/_102/lib/analysis";
 import { lenderOf } from "@/app/aa115test/_102/lib/lenders";
 import { isNonbankLender } from "../nonbank";
-import { insolvencyOf } from "./condition";
 import { parseDate } from "@/app/aa115test/_102/lib/dates";
 import type { ImportedLoan } from "@/app/aa115test/_102/lib/credit";
 import type { ClientProfile, PricingTier } from "./types";
@@ -112,8 +113,8 @@ export const NONBANK = {
  */
 export const LADDER_SPREAD: Record<Grade, number> = { A: 0, B: 1.5, C: 3, D: 6.5 };
 export const SECOND_LIEN_SPREAD = 1.5;
-const GRADE_LABEL: Record<Grade, string> = { A: "לקוח תקין", B: "סירוב בנק או חוב שמועד פירעונו חלף", C: "פיגור פעיל או תיק הוצאה לפועל", D: "הליך חדלות פירעון" };
-const GRADE_NAME: Record<Grade, string> = { A: "א", B: "ב", C: "ג", D: "ד" };
+/** What the price is asked for. (The client's own level and its reasons are health.ts; a grade is a price step and is not shown as one.) */
+export const GRADE_LABEL: Record<Grade, string> = { A: "לקוח תקין", B: "לקוח עם הערות בדוח", C: "לקוח עם פיגור, תיק פתוח או הגבלה היום", D: "לקוח בהליך חדלות פירעון" };
 export const LADDER: Record<Grade, { primeMargin: number; kzRate: number; secondLien: number; openingFee: number; label: string }> = Object.fromEntries(
   (["A", "B", "C", "D"] as Grade[]).map((g) => [
     g,
@@ -124,7 +125,7 @@ export const LADDER: Record<Grade, { primeMargin: number; kzRate: number; second
 /** The grade's price in one sentence, for pricing.tierWhy. */
 export function gradeWords(grade: Grade): string {
   const g = LADDER[grade];
-  return `דרגת סיכון ${GRADE_NAME[grade]} (${g.label}): פריים ועוד ${g.primeMargin.toFixed(2)} וק"צ ${g.kzRate.toFixed(2)}% בשעבוד ראשון, ועוד ${g.secondLien.toFixed(2)} נק׳ בשעבוד שני (הערכה).`;
+  return `המחיר ל${g.label}: פריים ועוד ${g.primeMargin.toFixed(2)} וק"צ ${g.kzRate.toFixed(2)}% בשעבוד ראשון, ועוד ${g.secondLien.toFixed(2)} נק׳ בשעבוד שני (הערכה).`;
 }
 
 /**
@@ -300,14 +301,18 @@ export const acceptsGrade = (t: Product, grade: Grade) => grade === "A" || ((gra
  * silent on is open to a marked client when its own answers say it takes clients with these marks, and a lender the book
  * marks for red stays open unless its answers show it does not. A lender that STATES green only (stated: true) stays shut.
  */
-export function takesClient(t: Product, grade: Grade, accept: Accept): boolean {
-  if (grade === "A") return true;
+export function takesClient(t: Product, grade: Grade, accept: Accept, heavyPast = false, like: Accept[] = []): boolean {
+  // (Old marks shut nobody but a lender that states it takes a clean indicator alone: the indicator looks back further than a year.)
+  if (grade === "A") return !(heavyPast && t.accepts === "green" && t.src?.accepts);
   if (grade === "D") return false;
-  if (!accept.signs.length) return acceptsGrade(t, grade);
+  // (Nothing the evidence knows a mark for, as a loan past its term: by the heavier case it is a lighter one of.)
+  if (!accept.signs.length) return acceptsGrade(t, grade) || (like.length > 0 && like.every((x) => takesClient(t, grade, x)));
   if (t.accepts !== "green") return !accept.refuses;
   if (t.src?.accepts) return false;
   return explainsGrade(accept.signs, grade) && accept.level !== "unlikely" && !accept.refuses && accept.enough;
 }
+/** This lender's answers to the heavier cases (record.ts ClientRecord.like). */
+export const likeOf = (t: Product, like: Sign[] | undefined, lien: "first" | "second"): Accept[] => (like ?? []).map((k) => acceptOf(t, [k], { lien, arrears: ARREARS_BUCKET }));
 /** Approvals with every one of the client's marks before a lender the book is silent on opens for them. */
 export const EVIDENCE_MIN = 3;
 /**
@@ -329,8 +334,6 @@ export type LenderAsk = {
   least?: number;
   /** The property's value (minimum-value rules). null = unknown. */
   value: number | null;
-  /** A restricted account (TierInfo.restricted): no lender of the book is marked as taking one. */
-  restricted?: boolean;
   /** The client's payment-to-income today (housing payments / income), when income is known: ranks lenders with a looser PTI cap first when it is high. */
   ptiToday?: number | null;
   /** The prime rate the prime quotes sit on (the ranking's blended price). */
@@ -345,6 +348,18 @@ export type LenderAsk = {
   signs?: Sign[];
   /** The report's last year (acceptance.ts yearOf). */
   year?: Year | null;
+  /** How much of each mark, and how long ago (acceptance.ts sizeOfMarks): a lender's own limits are on these. */
+  depth?: Depth;
+  /**
+   * For the גופי מימון lists that hold the loans: the mortgage on the home, before any of them. A lender whose share of the
+   * home does not hold them all is then said to take part of them, where there is room for a loan of its size: that is what
+   * the mixes do. Absent: all or nothing, as a solve asks.
+   */
+  ahead?: number;
+  /** Old and heavy marks on a client who has none now (record.ts heavyPast). */
+  heavyPast?: boolean;
+  /** What counts against the client and is no mark (record.ts ClientRecord.like). */
+  like?: Sign[];
   /** A second lien behind a mortgage that stays, or partly stays, at a non-bank lender (policies.ts). */
   behindNonbank?: boolean;
   /**
@@ -373,9 +388,17 @@ export type LenderFit = {
   conditional: string[];
   /** How likely this lender is to take this client, by what it did with others like them (acceptance.ts). */
   accept: Accept;
+  /** Left out for want of anything known of it with such a client, and over nothing else. */
+  unsure?: true;
+  /** Its share of the home does not hold all the loans: it takes part of them (LenderAsk.ahead). */
+  part?: true;
 };
+/** Room for less than this is no loan worth opening a file for. */
+const PART_LEAST = 50_000;
 const nisK = (x: number) => `₪${Math.round(x).toLocaleString("en-US")}`;
 const pctW = (x: number) => `${Math.round(x * 1000) / 10}%`;
+/** A share just past its limit is never written as the limit itself. */
+const pastW = (x: number, cap: number) => (pctW(x) === pctW(cap) ? `${Math.floor(cap * 1000 + 1.000001) / 10}%` : pctW(x));
 /**
  * Every product of the lien that the optimizer could build on, each with the first rule of the book that leaves it
  * out for this client, in the book's own order of questions: who it lends to, what for, from what age, how much,
@@ -385,10 +408,13 @@ export function lenderFit(o: LenderAsk): LenderFit[] {
   const out: LenderFit[] = [];
   for (const product of NONBANK_LENDERS.tracks) {
     if (product.lien !== o.lien) continue;
+    // (Where it takes part of the loans, it is asked and priced at the share it reaches: its own limit.)
+    const book = lenderLtv(product, o.age);
+    const q = o.ahead !== undefined && o.value && o.ltv !== null && book !== null && o.ltv > book ? { ...o, ltv: book } : o;
     // (A lender that prices loans above a share of the home apart is asked at this client's share: approvals.ts LTV_STEP.)
-    const asked = o.ltv !== null && APPROVALS.lenders[product.key]?.kz?.over ? { ...product, atLtv: o.ltv } : product;
+    const asked = q.ltv !== null && APPROVALS.lenders[product.key]?.kz?.over ? { ...product, atLtv: q.ltv } : product;
     // What the lender says today, where it differs from its table: its limits for this client, or a refusal (policies.ts).
-    for (const { product: t, no } of asStated(asked, o)) {
+    for (const { product: t, no } of asStated(asked, q)) {
       const years = lenderYears(t, o.age);
       const ltvCap = lenderLtv(t, o.age);
       const fee = lenderFee(t, o.amount);
@@ -412,19 +438,25 @@ export function lenderFit(o: LenderAsk): LenderFit[] {
       const allIn = mixRate + (100 * fee) / FEE_YEARS;
       const guess: LenderFit["guess"] = {};
       tracksHere.forEach((k, i) => rates[k as QuoteTrack] === undefined && (guess[k as QuoteTrack] = Math.round(blend[i] * 100) / 100));
-      const accept = acceptOf(t, o.signs ?? [], { lien: o.lien, arrears: o.year?.arrears });
+      const accept = acceptOf(t, o.signs ?? [], { lien: o.lien, arrears: o.year?.arrears, depth: o.depth });
+      const room = o.ahead !== undefined && o.value && ltvCap !== null ? ltvCap * o.value - o.ahead : 0;
+      const over = ltvCap !== null && o.ltv !== null && o.ltv > ltvCap + 1e-9;
+      const partly = over && room >= Math.max(PART_LEAST, o.lien === "second" ? t.minAmount ?? 0 : 0) && (o.lien === "second" || ltvCap! * o.value! >= (t.minAmount ?? 0));
+      let unsure = null as string | null;
       const why = ((): string | null => {
         if (o.grade === "D") return "הליך חדלות פירעון: אשראי חדש רק באישור הנאמן או בית המשפט";
-        if (o.restricted) return "לא מלווה ללקוח מוגבל (חוק שיקים ללא כיסוי): אף מלווה בספר אינו מסומן ללקוחות מוגבלים";
         // (Said before the evidence: the lender's own rule is an answer, where the evidence may only be אולי.)
         if (no) return no;
-        if (!takesClient(t, o.grade, accept)) {
+        if (accept.rule) return /^רק /.test(accept.rule) ? `מקבל ${accept.rule}` : `לא מתאים: ${accept.rule}`;
+        if (!takesClient(t, o.grade, accept, o.heavyPast, likeOf(t, o.like, o.lien))) {
           if (t.src?.accepts && t.accepts === "green") return "מלווה רק לקוחות עם חיווי תקין";
           if (!accept.why) return "מלווה רק לקוחות עם חיווי תקין";
-          if (accept.refuses || (accept.level === "unlikely" && !accept.marks[0].thin)) return `התאמה נמוכה: ${accept.why}`;
+          // (Past the lender's own limit, where nothing more is known: the limit says it.)
+          if (accept.over) return accept.overWhy ?? `מקבל ${accept.over}`;
+          if (accept.refuses || (accept.level === "unlikely" && !accept.marks[0].thin)) return accept.why;
           // (The grade comes from something the evidence does not cover: said as that, not by another mark's approvals.)
-          if (!explainsGrade(accept.signs, o.grade)) return "אולי. אין לנו מספיק מידע על המלווה עם בעיה כזו בדוח";
-          return `אולי. אין לנו מספיק מידע על המלווה במצב הזה: ${accept.fewWhy ?? accept.why}`;
+          // (Said last: where the home, the sum or the age stops it too, that is the answer.)
+          unsure = !explainsGrade(accept.signs, o.grade) ? "אין לנו מספיק מידע על המלווה עם בעיה כזו בדוח" : `אין לנו מספיק מידע על המלווה במצב הזה: ${accept.fewWhy ?? accept.why}`;
         }
         if (isOneTrack(t) && !o.oneTrack) return "מסלול אחד בלבד (עוגן פריים), והתמהיל בנוי על שני מסלולים לפחות: עד שני שלישים במסלול אחד";
         if (isSenior(t)) {
@@ -437,19 +469,21 @@ export function lenderFit(o: LenderAsk): LenderFit[] {
         if (t.minValue && o.value !== null && o.value < t.minValue) return `שווי נכס מינימלי ${nisK(t.minValue)}`;
         // (A first lien's other loans may stay where they are: under its second limit the lender is asked for what must move.)
         const asks = t.also && !t.dear && o.lien === "first" && o.least && o.value ? Math.min(o.ltv ?? Infinity, (o.least / o.value) * 1.01) : o.ltv;
-        if (ltvCap !== null && asks !== null && asks > ltvCap + 1e-9) return `שיעור מימון ${pctW(o.ltv ?? asks)}, מעל ${pctW(ltvCap)}${t.lien === "second" ? " (שני השעבודים יחד)" : ""}${isSenior(t) ? ` בגיל ${o.age}` : ""}`;
+        if (!partly && ltvCap !== null && asks !== null && asks > ltvCap + 1e-9) return `שיעור מימון ${pastW(o.ltv ?? asks, ltvCap)}, מעל ${pctW(ltvCap)}${t.lien === "second" ? " (שני השעבודים יחד)" : ""}${isSenior(t) ? ` בגיל ${o.age}` : ""}`;
         // Prime and קל"צ open at 4 years, ק"צ at 5 (rules.ts MIN_YEARS): at 4 a prime-and-ק"צ lender has one track left.
         if (years < 4 || (years < 5 && !quoteOf(t, "klz"))) return o.age ? `גיל ${o.age}, והמלווה מלווה עד גיל ${lenderAgeEnd(t)} בסיום` : "תקופה קצרה מ-5 שנים";
-        return null;
+        return unsure;
       })();
       const conditional = [
         o.value === null && (t.minValue || ltvCap !== null) ? "שווי הנכס לא הוזן" : null,
         // Every lender: one that states no age at the end is read at the market's 80 (Astra review 2, F12).
         o.age === null ? "גיל הלווה לא הוזן" : null,
+        // A restricted account: few lenders are known to take one, and each decides by why and until when.
+        o.signs?.includes("res") && !accept.marks.find((m) => m.sign === "res" && !m.thin && m.p >= 0.55) ? "חשבון מוגבל: לשאול את המלווה לפני שמגישים" : null,
         // A second lien lends the loans worth folding: above its maximum, part of them (Astra review 2, N08).
-        o.lien === "second" && t.maxAmount && o.amount > t.maxAmount ? `חלק מההלוואות בלבד, עד ${nisK(t.maxAmount)}` : null,
+        partly || (o.lien === "second" && t.maxAmount && o.amount > t.maxAmount) ? `חלק מההלוואות בלבד, עד ${nisK(Math.min(partly ? room : Infinity, o.lien === "second" ? t.maxAmount ?? Infinity : Infinity))}` : null,
       ].filter((x): x is string => !!x);
-      out.push({ product: t, ok: !why, why, rates, guess, allIn: Math.round(allIn * 100) / 100, years, ltvCap, fee, conditional, accept });
+      out.push({ product: t, ok: !why, why, rates, guess, allIn: Math.round(allIn * 100) / 100, years, ltvCap, fee, conditional, accept, ...(why && why === unsure ? { unsure: true as const } : {}), ...(partly && !why ? { part: true as const } : {}) });
     }
   }
   return out.sort((a, b) => Number(b.ok) - Number(a.ok) || a.allIn + acceptPoints(a.accept) - (b.allIn + acceptPoints(b.accept)) || b.years - a.years);
@@ -506,7 +540,17 @@ export function oneEach(fit: LenderFit[]): LenderFit[] {
   return fit.filter((f) => !fit.some((g) => g !== f && g.product.key === f.product.key && (g.ok === f.ok ? !!f.product.also : g.ok)));
 }
 export function lenderChoices(o: LenderAsk): LenderTrack[] {
-  const all = lenderFit(o).filter((f) => f.ok);
+  // Those that hold all the loans, chosen among themselves; and after them a few that take part, in nobody's place (chosen in
+  // one list, a lender that took a part pushed out the one that took them all, and the saving with it: 2026-12-24).
+  const fit = lenderFit(o).filter((f) => f.ok);
+  const whole = choose(o, fit.filter((f) => !f.part));
+  const parts = choose(o, fit.filter((f) => f.part)).filter((t) => !whole.some((w) => w.key === t.key));
+  return [...whole, ...parts.slice(0, Math.max(PART_PICKS, PART_ALONE - whole.length))];
+}
+/** Lenders of part of the loans solved beside those that hold them all, and where hardly any does. */
+export const PART_PICKS = 2;
+export const PART_ALONE = 5;
+function choose(o: LenderAsk, all: LenderFit[]): LenderTrack[] {
   const best = undominated(oneEach(all), o);
   // A lender of one track is solved beside the others and takes no other's place: whether one track can hold the deal is
   // known only in the solve.
@@ -663,10 +707,9 @@ export type TierInfo = {
   /** Every loan event read, newest first (the record and `smaller` are cut from it). */
   events: LoanEvent[];
   /**
-   * The non-bank risk grade the condition puts the client in (see LADDER):
-   * A clean · B bank refusal or debts past due ·
-   * C arrears or enforcement · D insolvency. Bank tiers carry it too, for the
-   * override's caveat ("a bank would normally refuse").
+   * The step of the non-bank price ladder the client is priced at (see LADDER), from the client's level (health.ts):
+   * A in order · B a matter that is over, or a debt past its term · C something open today · D insolvency. Bank tiers
+   * carry it too, for the override's caveat ("a bank would normally refuse").
    */
   grade: Grade;
   /**
@@ -675,8 +718,14 @@ export type TierInfo = {
    * non-bank line is built beside the bank's (index.ts refiNonbankOf).
    */
   signals?: string[];
-  /** The client's account is restricted (חוק שיקים ללא כיסוי): no lender of the book writes it. */
-  restricted?: boolean;
+  /** A non-bank tier by judgment and not by a bar: a bank may still say yes, so the pane ranks them by their record and refuses none. */
+  rarely?: true;
+  /** Old and heavy marks, and none now (record.ts heavyPast). */
+  heavyPast?: true;
+  /** What counts against the client and is no mark, by the mark it is a lighter case of (record.ts ClientRecord.like). */
+  like?: Sign[];
+  /** With `rarely`: the premium a bank would price the client at (as TierInfo.premium on a bank tier). */
+  ifBank?: number;
 };
 
 export type Grade = "A" | "B" | "C" | "D";
@@ -688,9 +737,8 @@ export type Grade = "A" | "B" | "C" | "D";
 export function resolveTier(rows: ImportedLoan[], analysis: Analysis | null | undefined, profile: ClientProfile, opts: TierOptions = {}): TierInfo {
   const t = resolveTierCore(rows, analysis, profile, opts);
   if (t.tier === "nonbank" || !t.signals?.length) return t;
-  // The full reason only: the short one is a finding card's one sentence, and the signals have a card of their own
-  // (index.ts findingsOf, "bank-signals").
-  const words = ` בדוח גם ${t.signals.join(", ")}: בנק עלול להקשיח או לסרב, ולכן מוצג גם מחזור אצל מלווה חוץ בנקאי.`;
+  // (The full reason only: the short one is a card's one sentence.)
+  const words = ` בדוח: ${t.signals.join(", ")}. ${t.grade === "A" ? "בנק עשוי לבקש הסבר" : "בנק עלול להקשיח או לסרב"}.`;
   return { ...t, why: `${t.why}${words}` };
 }
 
@@ -858,13 +906,10 @@ function resolveTierCore(rows: ImportedLoan[], analysis: Analysis | null | undef
   const premiumFromRecord = Number.isFinite(level) ? Math.min(PREMIUM_CLAMP[1], Math.max(PREMIUM_CLAMP[0], level)) : PREMIUM_CLAMP[0];
   const bankAll: TrackKey[] = ["prime", "klz", "kz", "mlz", "mz"];
   // Hard signals first: what no bank refinances.
-  const flags = new Set((analysis?.flags ?? []).map((f) => f.id));
-  // (The proceedings themselves where the report prints them: a closed one is a mark, not a proceeding that stands.)
-  const cases = insolvencyOf(analysis?.legal.insolvency);
-  const insolvency = cases.open.length > 0 || (flags.has("insolvency") && !cases.closed.length);
-  const pastInsolvency = !insolvency && cases.closed.length > 0;
-  const arrearsNow = flags.has("arrears-now");
-  const enforced = flags.has("execution") || (analysis?.legal.executionOpen.length ?? 0) > 0;
+  // The client's level, one reading of the report for the price, the lenders and what the page says (health.ts).
+  const rec = recordOf(analysis);
+  const health = levelOf(rec);
+  const insolvency = health === "insolvency";
   // A non-bank lender holding the home's FIRST lien is a signal, not a refusal (owner, 2026-12-19: a client whose only
   // mark was a mortgage at מימון ישיר was never priced at a bank, while the office sent the file to two): why the bank
   // was not the lender then is not in the report (age, speed, a past the report no longer shows). The bank is tried,
@@ -880,39 +925,26 @@ function resolveTierCore(rows: ImportedLoan[], analysis: Analysis | null | undef
   // records the bureau reports, and enforcement files closed since. Neither is
   // a refusal on its own; both cost the client the clean grade.
   const nonpayBureau = (analysis?.flags ?? []).some((f) => f.id === "nonpayment" && (f as { severity?: string }).severity === "critical");
-  const closedFiles = flags.has("execution-closed");
   // /aa111test (owner, 2026-12-12, from the "דרגה ראשונה/שניה ואיחוד הלוואות" session): the report's own signals a
-  // bank reads, which this tier did not. A restricted account, a debt with no payment at all, or one the report marks
-  // as in enforcement → a non-bank lender, grade C (as arrears and open enforcement already are). Returned checks or
-  // debits and past arrears keep the bank, named as signals, with a non-bank line beside it (index.ts
-  // refiNonbankOf): at HIGH severity (3 or more; a 90-day bucket) the grade is B, so only lenders that review red
-  // indicators are offered. Not a non-bank tier: bureau-reported non-payment, a CRITICAL flag, keeps the bank at a
-  // premium (below), and a milder signal moving a file off the bank entirely would contradict it (r04, r06: three or
-  // more dishonored debits; their bank lines stand).
+  // bank reads. What is over keeps the bank, named as signals, with a non-bank line beside it (index.ts refiNonbankOf);
+  // what is open today is a non-bank lender's file. Many inquiries are no conduct, and a bank asks about them.
   type Flag = { id: string; severity?: string; title?: string };
-  const flagOf = (id: string) => (analysis?.flags ?? []).find((f) => f.id === id) as Flag | undefined;
-  const statusFlag = flagOf("client-status");
-  const restricted = !!statusFlag && /מוגבל/.test(statusFlag.title ?? "");
-  const stayed = !!statusFlag && !restricted && /מעוכב/.test(statusFlag.title ?? "");
-  const otherStatus = !!statusFlag && !restricted && !stayed;
-  const hardRemarks = ["remark-nopay", "remark-enforced"].map(flagOf).filter((f): f is Flag => !!f);
-  const highConduct = ["checks", "debits", "arrears-history"].map(flagOf).filter((f): f is Flag => !!f && f.severity === "high");
-  const softConduct = ["checks", "debits", "arrears-history", "shopping"].map(flagOf).filter((f): f is Flag => !!f && f.severity !== "high");
+  const shopping = (analysis?.flags ?? []).find((f) => f.id === "shopping") as Flag | undefined;
+  // A mortgage 90 days late or more in the last year and paid up since (2026-12-23). A JUDGMENT, not a finding: no
+  // rule bars such a client from a bank, few banks are known to have taken one, and too few cases exist to say how rare it
+  // is, where the lenders of the book take them as they take others. A mix at a bank's price is then no answer to count on;
+  // the advisor who has a bank that agrees prices the file at a bank (מי מלווה). Shorter arrears, and arrears on any other
+  // account since paid, keep the bank, and count against it in its match.
+  const homeLate = homeLateHeavy(rec) ? rec.late.homeLast : null;
+  const clears = rec.facts.find((f) => f.kind === "lateHome" && !f.note)?.clears;
+  const said = rec.facts.map((f) => reasonOf(f, rec));
   const signals = [
-    ...highConduct.map((f) => `${f.title ?? f.id} (חמור)`),
-    ...(stayed ? [statusFlag!.title ?? "הגבלה מעוכבת"] : []),
-    ...softConduct.map((f) => f.title ?? f.id),
-    ...(otherStatus ? [statusFlag!.title ?? "סטטוס לקוח שאינו רגיל"] : []),
+    ...said.map((x) => x.title),
+    ...(shopping ? [shopping.title ?? "ריבוי בקשות אשראי"] : []),
     ...(nonbankMortgage ? [`המשכנתא היום אצל ${Array.from(new Set(owedHome.filter((r) => isNonbankLender(r.source_bank)).map((r) => lenderOf(r.source_bank).name || "מלווה חוץ בנקאי"))).join(", ")}`] : []),
     ...(nonbankBehind.length ? [`שעבוד שני אצל ${Array.from(new Set(nonbankBehind.map((r) => lenderOf(r.source_bank).name || "מלווה חוץ בנקאי"))).join(", ")}`] : []),
   ];
-  const grade: Grade = insolvency
-    ? "D"
-    : arrearsNow || enforced || restricted || hardRemarks.length || pastInsolvency
-      ? "C"
-      : opts.pastDue || nonpayBureau || closedFiles || stayed || highConduct.length
-        ? "B"
-        : "A";
+  const grade: Grade = insolvency ? "D" : health === "problem" ? "C" : opts.pastDue || health === "explain" || health === "mixed" ? "B" : "A";
   const base = (tier: PricingTier, why: string, blocked: string | null = null, short = why): TierInfo => ({
     grade,
     tier,
@@ -928,7 +960,8 @@ function resolveTierCore(rows: ImportedLoan[], analysis: Analysis | null | undef
     smaller,
     events,
     ...(signals.length ? { signals } : {}),
-    ...(restricted ? { restricted: true } : {}),
+    ...(grade === "A" && rec.heavyPast ? { heavyPast: true as const } : {}),
+    ...(rec.like.length ? { like: rec.like } : {}),
   });
 
   const blocked =
@@ -938,23 +971,30 @@ function resolveTierCore(rows: ImportedLoan[], analysis: Analysis | null | undef
     const t = base(profile.tier, "נקבע ידנית בפרופיל הלקוח.", blocked);
     return t;
   }
-  if (insolvency || arrearsNow || enforced) {
-    const what = [insolvency && "הליך חדלות פירעון", arrearsNow && "פיגור פעיל בתשלומים", enforced && "תיק הוצאה לפועל פתוח"].filter(Boolean).join(", ");
+  if (insolvency || health === "problem") {
+    // What a bank stops at, by name: open today, or a proceeding that was closed.
+    const open = rec.facts.filter((f) => ["insolvency", "problem"].includes(weightOf(f))).map((f) => reasonOf(f, rec).title);
     return base(
       "nonbank",
-      `בדוח יש ${what}. בנקים כמעט אינם ממחזרים אשראי בפיגור (בספטמבר 2026 רק 4 מתוך 5,464 מחזורים פנימיים היו של חובות בעייתיים, לפי בנק ישראל), ולכן התמחור הוא של גוף חוץ־בנקאי.`,
+      `בדוח: ${open.join(", ")}. בנק בדרך כלל לא ממחזר אשראי ללקוח כזה, ולכן התמחור הוא של גוף חוץ־בנקאי.`,
       blocked,
-      `בדוח יש ${what}, ובנקים כמעט אינם ממחזרים אשראי בפיגור.`
+      `בנק בדרך כלל לא ממחזר אשראי ללקוח כזה: ${open.slice(0, 2).join(", ")}.`
     );
   }
-  if (restricted || hardRemarks.length || pastInsolvency) {
-    const what = [pastInsolvency && `הליך חדלות פירעון שנסגר ב-${cases.closed[0].on}`, restricted && (statusFlag!.title ?? "חשבון מוגבל"), ...hardRemarks.map((f) => f.title ?? f.id)].filter(Boolean).join(", ");
-    return base(
-      "nonbank",
-      `בדוח יש ${what}. בנק לא ממחזר אשראי ללקוח כזה, ולכן התמחור הוא של גוף חוץ־בנקאי.${restricted ? " אף מלווה בספר גופי המימון אינו מסומן כמלווה ללקוחות מוגבלים." : ""}`,
-      blocked,
-      `בדוח יש ${what}, ובנק לא ממחזר אשראי ללקוח כזה.`
-    );
+  if (homeLate) {
+    // The first month whose last twelve hold none of it.
+    const clean = clears ? `${String(clears.month).padStart(2, "0")}/${clears.year}` : "";
+    return {
+      ...base(
+        "nonbank",
+        `המשכנתא הגיעה בשנה האחרונה לפיגור של ${rec.late.home >= 6 ? "180" : rec.late.home * 30} יום ומעלה, והחודש האחרון עם פיגור של 60 יום ומעלה היה ${String(homeLate.month).padStart(2, "0")}/${homeLate.year}. מוכרים לנו מעט אישורים של בנקים ללקוח כזה לפני שעברה שנה נקייה, ולכן התמחור הוא של גוף חוץ־בנקאי. שנה נקייה: מ-${clean}, אם לא יהיה פיגור נוסף.`,
+        null,
+        `המשכנתא פיגרה 90 יום ומעלה בשנה האחרונה, ומוכרים לנו מעט אישורים של בנקים לפני שנה נקייה (מ-${clean}).`
+      ),
+      rarely: true,
+      // (What a bank that does say yes would add for this client's own record, for the banks as the pane lists them.)
+      ifBank: nonpayBureau || (record && record.level >= PREMIUM_EVIDENCE) ? premiumFromRecord : 0,
+    };
   }
   // Under the override, debts left unpaid past their due date put the file outside a bank's appetite.
   if (opts.override && opts.pastDue)
@@ -967,9 +1007,9 @@ function resolveTierCore(rows: ImportedLoan[], analysis: Analysis | null | undef
   if (nonpayBureau && !(record && record.level >= PREMIUM_EVIDENCE)) {
     const t = base(
       "bankPremium",
-      `בדוח רשומות אי עמידה בפירעון שמועברות ללשכת נתוני האשראי, ובנק יתמחר את הלקוח בתוספת סיכון של ${premiumFromRecord.toFixed(2)} נק׳ (הערכה: אין תעריף מפורסם, והלוואות הלקוח עצמו לא מראות תוספת גדולה יותר). יש לברר כל רשומה ואם הוסדרה.`,
+      `בגלל הרישומים בדוח, בנק יתמחר את הלקוח בתוספת סיכון של ${premiumFromRecord.toFixed(2)} נק׳ (הערכה: אין תעריף מפורסם, והלוואות הלקוח עצמו לא מראות תוספת גדולה יותר). יש לברר אם הכול הוסדר.`,
       null,
-      "בדוח אי עמידה בפירעון שמדווחת ללשכה, ובנק יתמחר בתוספת סיכון (הערכה)."
+      "בגלל הרישומים בדוח בנק יתמחר בתוספת סיכון (הערכה)."
     );
     return t;
   }

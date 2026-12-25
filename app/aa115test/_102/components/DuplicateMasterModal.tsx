@@ -1,27 +1,29 @@
 "use client";
 
-// שכפול משכנתא נוכחית — the one question a copy of the master has to ask.
+// שכפול משכנתא נוכחית: the one question a copy of the master has to ask.
 //
-// The master holds the balance the way the bank prints it: יתרת קרן and
-// הצמדת קרן apart, and beside them הפרשי היוון — what leaving each tranche
-// costs today. A proposal borrows ONE sum per row. So the copy adds the two
-// parts back together (which is the amount every calculation already reads),
-// and the advisor decides the only thing that is a decision: does the new
-// mortgage fund the עמלות פרעון מוקדם as well, or does the client pay them out
-// of pocket?
+// The master holds the balance the way the bank prints it: יתרת קרן and הצמדת קרן apart, and beside them הפרשי היוון, what leaving each
+// tranche costs today. A proposal borrows ONE sum per row, so the copy adds the two parts together, and the advisor decides the only thing
+// that is a decision: does the new mortgage fund the fee as well.
 //
-// Two answers, one click each — the same shape SmartNPV's dialog takes, and
-// deliberately so: an advisor who knows that dialog knows this one. What is
-// added is the arithmetic, shown before it is acted on: each answer states the
-// sum it will produce, so the choice is made on figures rather than on a label.
+// THE COPY COMES OUT OF THE ORIGINAL. Aubergine is today, as in the optimizer's strip; the white under it is the copy, and slides out from
+// behind. Its sum is the window's one figure, and the fee is a switch that changes it in place. What is zero is not said.
 
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
+import NumberFlow from "@number-flow/react";
 import { X } from "@phosphor-icons/react";
-import Btn from "./Btn";
-import Money from "./Money";
-import { foldableFeeOf, masterTotals, owedOnly, type ImportedLoan } from "../lib/credit";
+import { masterTotals, owedOnly, type ImportedLoan } from "../lib/credit";
+
+const OUT = [0.2, 0.75, 0.25, 1] as const;
+const ils = (v: number) => Math.round(v).toLocaleString("he-IL");
+const Sum = ({ v }: { v: number }) => (
+  <b className="cp-num">
+    <i>₪</i>
+    {ils(v)}
+  </b>
+);
 
 export default function DuplicateMasterModal({
   mixName,
@@ -35,135 +37,116 @@ export default function DuplicateMasterModal({
   onPick: (withFees: boolean) => void;
   onClose: () => void;
 }) {
-  // The client's own rows — the same set the rail and the totals row add up.
-  // Guarantees still travel with the copy (they are on the board), but they are
-  // nobody's balance to refinance and nobody's fee to fund, so the receipt
-  // states the figures the advisor will recognise from the sheet above.
-  const owed = useMemo(() => owedOnly(loans), [loans]);
-  const t = useMemo(() => masterTotals(owed), [owed]);
-  const feeRows = owed.filter((l) => foldableFeeOf(l) > 0).length;
+  // The client's own rows, the same set the totals add up. Guarantees still travel with the copy, but they are nobody's balance to
+  // refinance and nobody's fee to fund.
+  const t = useMemo(() => masterTotals(owedOnly(loans)), [loans]);
   const hasFees = t.fee > 0;
-
-  // Focus lands on the answer most advisors give — fund the fees — when there
-  // are fees to fund; otherwise on the only answer that does anything.
-  const primaryRef = useRef<HTMLButtonElement>(null);
-  const plainRef = useRef<HTMLButtonElement>(null);
+  // (Most advisors fund the fee, so that is where it stands.)
+  const [fees, setFees] = useState(hasFees);
+  const still = useReducedMotion();
+  const box = useRef<HTMLDivElement>(null);
+  const main = useRef<HTMLButtonElement>(null);
+  const shut = useRef(onClose);
   useEffect(() => {
-    (hasFees ? primaryRef : plainRef).current?.focus();
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    shut.current = onClose;
+  });
+  useEffect(() => {
+    const back = document.activeElement as HTMLElement | null;
+    main.current?.focus({ preventScroll: true });
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") return shut.current();
+      if (e.key !== "Tab" || !box.current) return;
+      const all = Array.from(box.current.querySelectorAll<HTMLElement>("button"));
+      const i = all.indexOf(document.activeElement as HTMLElement);
+      const to = e.shiftKey ? (i <= 0 ? all.length - 1 : i - 1) : i === all.length - 1 ? 0 : i + 1;
+      e.preventDefault();
+      all[to]?.focus();
+    };
     window.addEventListener("keydown", onKey);
     document.body.style.overflow = "hidden";
     return () => {
       window.removeEventListener("keydown", onKey);
       document.body.style.overflow = "";
+      back?.focus?.({ preventScroll: true });
     };
-  }, [onClose]);
+  }, []);
+  const sum = Math.round(fees ? t.withFees : t.balance);
+  // (Pressed again while it leaves, it made a second copy.)
+  const said = useRef(false);
+  const pick = () => {
+    if (said.current) return;
+    said.current = true;
+    onPick(fees && hasFees);
+  };
 
   return createPortal(
-    <motion.div
-      exit={{ opacity: 0, transition: { duration: 0.16 } }}
-      dir="rtl"
-      className="lgr-vars fixed inset-0 z-[120] grid place-items-center p-4"
-      style={{ background: "rgba(14,21,36,.5)" }}
-      onClick={onClose}
-      role="presentation"
-    >
+    <motion.div className="cr-ask lgr-vars cp" dir="rtl" role="presentation" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: 0.16 } }} transition={{ duration: 0.18 }} onClick={onClose}>
       <motion.div
+        ref={box}
         role="dialog"
         aria-modal="true"
-        aria-labelledby="lgr-ask-title"
-        initial={{ opacity: 0, y: 10, scale: 0.985 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-        className="lgr-card lgr-ask"
-        style={{ boxShadow: "var(--shadow-lift)" }}
+        aria-labelledby="cp-title"
+        className="cp-box"
+        initial={still ? false : { y: 16, scale: 0.98 }}
+        animate={{ y: 0, scale: 1 }}
+        exit={still ? undefined : { y: 6, scale: 0.985, transition: { duration: 0.16, ease: [0.4, 0, 1, 1] } }}
+        transition={{ duration: 0.32, ease: OUT }}
         onClick={(e) => e.stopPropagation()}
       >
-        <header className="lgr-head lgr-ask-head">
-          <div className="min-w-0">
-            <h2 id="lgr-ask-title" className="lgr-title">
-              שכפול משכנתא נוכחית
-            </h2>
-            <div className="lgr-sub lgr-ask-sub" title={mixName}>
-              {mixName}
-            </div>
-          </div>
-          <button className="lgr-act ms-auto" onClick={onClose} aria-label="סגירה">
-            <X size={15} weight="bold" />
-          </button>
-        </header>
-
-        <div className="lgr-ask-body">
-          {/* THE QUESTION, in one line — the same one SmartNPV asks. Everything
-              the copy does regardless of the answer (the two parts of the
-              balance become one amount) is shown as arithmetic below, not
-              explained in prose. */}
-          <p className="lgr-ask-q">האם להוסיף את הפרשי ההיוון לקרן ההלוואה?</p>
-
-          <dl className="lgr-ask-sheet" aria-label="פירוט הסכומים">
-            <div className="lgr-ask-line">
-              <dt>יתרת קרן</dt>
-              <dd>
-                <Money value={t.principal} weight={600} />
-              </dd>
-            </div>
-            <div className="lgr-ask-line" data-quiet={t.indexation === 0 || undefined}>
-              <dt>הצמדת קרן</dt>
-              <dd>
-                <Money value={t.indexation} weight={600} sign />
-              </dd>
-            </div>
-            <div className="lgr-ask-line lgr-ask-line-sum">
-              <dt>סכום ההעתק</dt>
-              <dd>
-                <Money value={t.balance} weight={700} size={15} />
-              </dd>
-            </div>
-            <div className="lgr-ask-line" data-quiet={!hasFees || undefined}>
-              <dt>
-                הפרשי היוון
-                {hasFees && <em>{feeRows} {feeRows === 1 ? "שורה" : "שורות"}</em>}
-              </dt>
-              <dd>
-                <Money value={t.fee} weight={600} sign color={hasFees ? "var(--warn)" : undefined} />
-              </dd>
-            </div>
-            {/* The grant's own fee is what repaying the grant would cost. The copy
-                keeps the grant, so that fee is named and left out, not hidden. */}
-            {t.grantFee > 0 && (
-              <div className="lgr-ask-line" data-quiet>
-                <dt>
-                  עמלת המענק המותנה
-                  <em>המענק נשאר, לא נפרע</em>
-                </dt>
+        <header className="cp-today">
+          <h2 id="cp-title">שכפול משכנתא נוכחית</h2>
+          <p title={mixName}>{mixName}</p>
+          {(t.indexation !== 0 || hasFees) && (
+            <dl>
+              <div>
+                <dt>יתרת קרן</dt>
                 <dd>
-                  <Money value={t.grantFee} weight={600} />
+                  <Sum v={t.principal} />
                 </dd>
               </div>
-            )}
-          </dl>
-        </div>
-
-        {/* THE TWO ANSWERS — ordinary buttons, the page's own two weights, each
-            carrying the sum it produces so the choice is made on figures. With
-            no fees on the sheet the second answer folds in nothing, and says
-            so instead of pretending to be a choice. */}
-        <div className="lgr-ask-acts">
-          <Btn ref={plainRef} className="lgr-btn lgr-btn-sm" onClick={() => onPick(false)}>
-            שכפול ללא עמלות
-            <Money value={t.balance} className="lgr-ask-btn-m" block={false} weight={600} size={12} />
-          </Btn>
-          <Btn
-            ref={primaryRef}
-            className={`lgr-btn lgr-btn-sm ${hasFees ? "lgr-btn-primary" : ""}`}
-            disabled={!hasFees}
-            title={hasFees ? undefined : "לא הוזנו הפרשי היוון בתמהיל — אין מה להוסיף לקרן"}
-            onClick={() => onPick(true)}
-          >
-            שכפול עם עמלות
-            <Money value={t.withFees} className="lgr-ask-btn-m" block={false} weight={600} size={12} />
-          </Btn>
-        </div>
+              {t.indexation !== 0 && (
+                <div>
+                  <dt>הצמדת קרן</dt>
+                  <dd>
+                    <Sum v={t.indexation} />
+                  </dd>
+                </div>
+              )}
+              {hasFees && (
+                <div>
+                  <dt>הפרשי היוון</dt>
+                  <dd>
+                    <Sum v={t.fee} />
+                  </dd>
+                </div>
+              )}
+            </dl>
+          )}
+          <button type="button" className="cp-x" onClick={onClose} aria-label="סגירה">
+            <X size={17} weight="bold" />
+          </button>
+        </header>
+        <motion.div className="cp-copy" initial={still ? false : { y: "-101%" }} animate={{ y: 0 }} transition={{ duration: 0.46, delay: 0.1, ease: OUT }}>
+          <div className="cp-sum">
+            <span>סכום ההעתק</span>
+            <strong>
+              <i>₪</i>
+              <NumberFlow value={sum} locales="he-IL" />
+            </strong>
+          </div>
+          {hasFees && (
+            <button type="button" role="switch" aria-checked={fees} className="cp-fee" onClick={() => setFees((v) => !v)}>
+              <span className="cr-switch" aria-hidden>
+                <i />
+              </span>
+              הוספת הפרשי ההיוון לקרן
+            </button>
+          )}
+          {t.grantFee > 0 && <p className="cp-note">המענק המותנה נשאר, ועמלת הפירעון שלו (₪{ils(t.grantFee)}) אינה בסכום</p>}
+          <button ref={main} type="button" className="cr-key" data-main onClick={pick}>
+            שכפול
+          </button>
+        </motion.div>
       </motion.div>
     </motion.div>,
     document.body

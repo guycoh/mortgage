@@ -11,7 +11,7 @@
 // advisor decide; this file is the default it starts from.
 
 import { extractLoans, type ExtractedLoan } from "@/lib/credit-parser/loan-mapping";
-import type { CreditReport } from "@/lib/credit-parser/types";
+import type { CreditReport } from "./reader/types";
 import { lenderOf } from "./lenders";
 
 /**
@@ -66,6 +66,8 @@ export function instalmentCredit(x: {
 export interface CardItem {
   /** `docKey#uid` — matches `source_refs` on the rows it became. */
   ref: string;
+  /** The same, for every report that lists it: a joint debt stands in both spouses' reports. */
+  refs: string[];
   /** Whose report listed it. */
   clientName: string;
   loan: ExtractedLoan;
@@ -83,29 +85,62 @@ export interface CardDoc {
   key: string;
 }
 
+/** One debt, however many of the loaded reports print it. */
+export interface Listed {
+  ref: string;
+  refs: string[];
+  clientName: string;
+  loan: ExtractedLoan;
+}
+
+/** What does not drift between two reports of the same debt: its lender, its dates and the sum it was given for. */
+function printedKey(l: ExtractedLoan): string | null {
+  if (l.category !== "mortgage" && l.category !== "loan") return [lenderOf(l.source).full, l.type, l.limit, l.startDate].join("|");
+  const stated = [l.startDate, l.endDate, l.origAmount > 0 ? String(Math.round(l.origAmount)) : ""];
+  return stated.filter(Boolean).length < 2 ? null : [lenderOf(l.source).name, ...stated].join("|");
+}
+
+/**
+ * The debts of the loaded reports, each once.
+ *
+ * Matched across documents only and one to one, so two look-alike accounts inside one report stay two. `rows` are the references each row
+ * of the master holds: two listings the board has already folded into one row are one debt here as well. A debt that one spouse owes and
+ * the other guarantees is owed, whichever report came first (the rule of mergeReportLoans).
+ */
+export function listedOnce(docs: CardDoc[], keep: (l: ExtractedLoan) => boolean, rows: string[][] = []): Listed[] {
+  const out: (Listed & { key: string | null; from: Set<string> })[] = [];
+  for (const d of docs) {
+    for (const loan of extractLoans(d.report)) {
+      if (!keep(loan)) continue;
+      const ref = `${d.key}#${loan.uid}`;
+      const key = printedKey(loan);
+      const met = out.find((o) => !o.from.has(d.key) && ((key !== null && o.key === key) || rows.some((r) => r.includes(ref) && o.refs.some((x) => r.includes(x)))));
+      if (!met) {
+        out.push({ ref, refs: [ref], clientName: d.clientName, loan, key, from: new Set([d.key]) });
+        continue;
+      }
+      met.from.add(d.key);
+      met.refs.push(ref);
+      if (d.clientName && !met.clientName.split(", ").includes(d.clientName)) met.clientName = [met.clientName, d.clientName].filter(Boolean).join(", ");
+      if (met.loan.role === "guarantor" && loan.role !== "guarantor") Object.assign(met, { loan, ref });
+    }
+  }
+  return out.map(({ ref, refs, clientName, loan }) => ({ ref, refs, clientName, loan }));
+}
+
 /**
  * Every card-related debt across the loaded reports: the card facilities
  * themselves, and the loans a card company gave (Max, Cal, Isracard), which
  * come in as ordinary loans and are listed here so the whole card picture is
  * in one place.
  */
-export function cardItems(docs: CardDoc[]): CardItem[] {
+export function cardItems(docs: CardDoc[], rows: string[][] = []): CardItem[] {
   const items: CardItem[] = [];
-  for (const d of docs) {
-    for (const l of extractLoans(d.report)) {
-      const facility = l.category === "card";
-      const issuerLoan = l.category === "loan" && lenderOf(l.source).kind === "card";
-      if (!facility && !issuerLoan) continue;
-      const verdict = facility ? loanLikeCard(l) : { ok: true, reason: "הלוואה מחברת כרטיסי אשראי" };
-      items.push({
-        ref: `${d.key}#${l.uid}`,
-        clientName: d.clientName,
-        loan: l,
-        kind: facility ? "facility" : "loan",
-        suggested: verdict.ok,
-        reason: verdict.reason,
-      });
-    }
+  const ofCards = (l: ExtractedLoan) => l.category === "card" || (l.category === "loan" && lenderOf(l.source).kind === "card");
+  for (const x of listedOnce(docs, ofCards, rows)) {
+    const facility = x.loan.category === "card";
+    const verdict = facility ? loanLikeCard(x.loan) : { ok: true, reason: "הלוואה מחברת כרטיסי אשראי" };
+    items.push({ ...x, kind: facility ? "facility" : "loan", suggested: verdict.ok, reason: verdict.reason });
   }
   // Loans first (they are already rows), then facilities biggest-first.
   items.sort(

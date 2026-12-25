@@ -21,7 +21,7 @@ export type Band = { color: string; v: number[] };
 /** A balloon: too tall for the scale, so it is a mark above it. */
 export type Pin = { kin?: Kin; color?: string; items: [number, number][]; label: ReactNode };
 
-export const KIN: Record<Kin, string> = { old: "#c91431", new: "#1aa862", alt: "#2b4aa8" };
+export const KIN: Record<Kin, string> = { old: "var(--plum-3)", new: "var(--ax)", alt: "var(--n66)" };
 export const inkOf = (l: { kin?: Kin; color?: string }) => l.color ?? KIN[l.kin ?? "new"];
 
 const still = () => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -549,3 +549,44 @@ export function Diff({ now, was, unit = "money" }: { now: number; was: number; u
     </span>
   );
 }
+
+/* ------------------------------------------------------------ the balloons */
+
+/** A month this many times its neighbours is a balloon, not an instalment. */
+const BALLOON = 3;
+
+/**
+ * The payment without its balloons, and the balloons. A balloon stands alone:
+ * a month, two at most, far above the one before it and the one after. A loan
+ * that is simply dearer for its first two years is not one. What it is said to be is what is repaid at once: the instalment beside it
+ * is no part of it.
+ */
+export function level(v: number[]) {
+  const balloons: [number, number][] = [];
+  const flat = v.slice();
+  for (let m = 2; m < v.length; m++) {
+    const over = (k: number) => v[k] > flat[m - 1] * BALLOON;
+    if (!over(m)) continue;
+    const end = m + 1 < v.length && over(m + 1) ? m + 1 : m;
+    const after = v[end + 1] ?? 0;
+    if (v[m] <= after * BALLOON || v[end] <= after * BALLOON) continue;
+    for (let k = m; k <= end; k++) {
+      balloons.push([k, v[k] - flat[m - 1]]);
+      flat[k] = flat[m - 1];
+    }
+    m = end;
+  }
+  return { flat, balloons };
+}
+
+function BalloonNote({ items }: { items: [number, number][] }) {
+  const top = Math.max(...items.map(([, v]) => v));
+  return (
+    <>
+      {items.length === 1 ? "תשלום בלון" : `${items.length} תשלומי בלון, עד`} <Val v={top} />
+    </>
+  );
+}
+
+export const pinOf = (l: { kin?: Kin; color?: string }, items: [number, number][]): Pin[] =>
+  items.length ? [{ ...l, items, label: <BalloonNote items={items} /> }] : [];

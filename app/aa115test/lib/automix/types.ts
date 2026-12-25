@@ -94,6 +94,9 @@ export type GoalId =
   /** The same beside מחזור ואיחוד, חיסכון מקסימלי. */
   | "togetherSteady";
 
+/** What another borrower pays of the mortgage as it is today: ₪ a month and its share of the payment, and the household's debts it is told apart by. */
+export type CoShare = { pays: number; share: number; mortgage: number; allPurpose: number; loans: number };
+
 export type PropertyType = "single" | "replacement" | "investment";
 
 /** What no credit report states. Every field optional; null = unknown. */
@@ -116,6 +119,12 @@ export type ClientProfile = {
    * way a lender would write it.
    */
   cashOut?: number | null;
+  /**
+   * לווה משלם (owner, 2026-12-24): what another borrower on the mortgage pays of it every month, ₪: a former husband, a sister, a
+   * son. The client's income is held to what is left for the client to pay. It is a share of the mortgage and of nothing else: it
+   * falls with the mortgage's payment, never grows past what is typed, and pays for no loan (index.ts otherPays).
+   */
+  coPays?: number | null;
   propertyType: PropertyType;
   /** Age of the YOUNGEST borrower — caps the term at the bank's age limit. */
   age: number | null;
@@ -205,6 +214,19 @@ export type AutoMixInput = {
    * all the household pays (הוראה 329): no lender is asked past it, and no dearer price for going past it is tried.
    */
   halfIncome?: true;
+  /**
+   * דרגה ראשונה or דרגה שנייה alone (owner, 2026-12-24: "add the ability to select דרגה ראשונה only, דרגה שנייה, and both. by default
+   * don't filter anything"): the best deals are looked for among those of that lien, and none of the other is shown. Absent: both.
+   */
+  liens?: "first" | "second";
+  /** Inside the engine only: the mortgage solved as one part, though parts of it were taken for any purpose. */
+  oneLoan?: true;
+  /** Inside the engine only: at most this many lenders solved per structure, in the order they are chosen. */
+  mostLenders?: number;
+  /** Internal: what the household pays a month outside this build, the mortgage beside a loan on another property. The income is the whole household's. Below 0: what it stops paying there, on the loans' part of a pair. */
+  paidBeside?: number;
+  /** Internal: what another borrower pays of the household's mortgage (ClientProfile.coPays), read once on the household's own rows and handed to every nested build. null: none of it is on this build's rows. */
+  co?: CoShare | null;
   /** Internal: the sheet built to confirm what whyNone promises (it asks no "why" of its own). */
   confirming?: boolean;
   /** Internal: a non-bank build solves this structure alone (the one deal that repays the mortgage and the loans is a first lien: index.ts separate, whyNone). */
@@ -389,6 +411,8 @@ export type NewTranche = {
   monthly: number;
   /** A balloon (rules.ts BALLOON): 3 = בלון חלקי (interest only), 4 = בלון מלא (nothing until the end). */
   schedule?: 3 | 4;
+  /** A balloon's last payment, ₪, and its year. */
+  end?: { due: number; year: number };
   /** The part of `amount` that refinances renovation money: on the board it is its own מחזור לשיפוץ row. */
   renovation?: number;
   /**
@@ -427,8 +451,38 @@ export type StressRow = {
   todayTotalPaid: number;
 };
 
+/**
+ * One lender against ONE MIX (owner, 2026-12-24: "the lender ranking should be based on which lender, bank or non bank, will accept
+ * the customer based on the situation and the תמהיל"): the client's record there, and this mix at its own prices, term, share and
+ * share of the income (index.ts whoTakes).
+ */
+export type MixTaker = {
+  key: string;
+  name: string;
+  kind: "bank" | "nonbank" | "insurer";
+  /** no: this mix is not one it writes for this client. */
+  tone: "high" | "mid" | "maybe" | "low" | "no";
+  /** The mix was built at this one. */
+  mine: boolean;
+  /** Holds the client's mortgage today. */
+  own: boolean;
+  /** All the household pays a month with this mix at this lender's prices, and as a share of the income as it counts it. */
+  monthly: number | null;
+  load: number | null;
+  /** The longest term it gives this client. */
+  years: number;
+  /** The most of the income it lets all the payments take. */
+  cap: number;
+  /** Why not, and what stops it. */
+  why: string | null;
+  stop?: "load" | "share" | "sum" | "age" | "record" | "other";
+  /** Within its limit only if it leaves out what another borrower pays of the mortgage (ClientProfile.coPays). */
+  leans?: true;
+};
 export type Proposal = {
   goal: GoalId;
+  /** Who takes this mix, the surest first. Absent on a line that moves nothing. */
+  who?: { amount: number; lien: "first" | "second"; /** ₪ of the mortgage that stays at its bank in this mix, and that any other lender would have to repay as well. */ kept?: number; /** What another borrower pays of the mortgage in this mix, ₪ a month, and the payments to the income with it in, as the lender the mix is built at counts them (null: a bank finds no income left). */ co?: { pays: number; full: number | null }; /** All that the client pays at the start, to the income: a bank leaves out loans about to end, and takes the others off the income. */ paid?: number; list: MixTaker[] };
   /** The tab's name on the board. */
   label: string;
   /** One line under the name: what this goal does, in the advisor's words. */
@@ -474,6 +528,8 @@ export type Proposal = {
   alts?: Proposal[];
   /** The next surest lender's answer to a combined line, for a client with marks; inside the build only. */
   spare?: Proposal;
+  /** Internal, on the lowest payment of the combined lines: the pair of that pass that is worth the most (adoptLowest gives it the balanced line where it is better on both). */
+  valued?: Proposal;
   /** On a saving line: the mix that is cheapest at an equal payment (index.ts fairSaving), until steadyLines sets it out as its own line. Between builds only, never shown. */
   twin?: Proposal;
   /**
@@ -493,6 +549,10 @@ export type Proposal = {
   refinance?: "internal" | "move";
   /** The bank whose prices this proposal's new money carries ("system" = the average of the banks). */
   priceBank?: BankId;
+  /** On a bank structure: the bank to go to, the client's own or the one that suits them best, and its record with such clients. */
+  bankTo?: { id: BankId; own: boolean; name: string; accept?: AcceptView };
+  /** On a line of two bank loans: the bank of the loans on the client's other property. `bankTo` is then the mortgage's. */
+  bankThere?: { id: BankId; own: boolean; name: string; accept?: AcceptView };
   /**
    * The monthly ceiling this goal was held to (every goal but payment): the
    * budget; for קיצור שנים up to 10% above today's payment when no budget was
@@ -618,6 +678,8 @@ export type AutoMixResult = {
   /** When !ok: why nothing could be built, in Hebrew. */
   reason?: string;
   today: MixMetrics;
+  /** The client's financial health, its level and why (health.ts). On the outermost build alone. */
+  health?: import("./health").Health;
   findings: Finding[];
   proposals: Proposal[];
   recommended: GoalId | null;
@@ -649,6 +711,8 @@ export type AutoMixResult = {
    * today's payment, or above the typed budget) at which it saves materially, its month one and saving, and
    * when the client's typed income caps the payment-to-income ratio (329 §5), the income that saving needs.
    */
+  /** Why one product has nothing by itself: what stays unpaid beside it, as a share of the income. */
+  alone?: Partial<Record<"refi" | "consolidate", { stays: "loans" | "mortgage"; monthly: number; share: number }>>;
   unlock?: { budget: number; monthly: number; saving: number; income?: number } | null;
   /**
    * משכנתא הפוכה, for a client of 58 and over whom no goal relieves (index.ts reverseOf): the reverse and
@@ -658,6 +722,8 @@ export type AutoMixResult = {
   reverse?: { lenders: { lender: string; kind: string; floor: number; ltv: number | null; minAge: number }[]; owed: number; share: number | null; fits: boolean | null; age: number } | null;
   /** /aa111test: who lends this client (index.ts bankFitOf): the bank's verdict, its reasons and risk signals, and every lender of the book with its own verdict. */
   bankFit?: BankFit | null;
+  /** What the balloon deals are worked out from (balloon.ts balloonsFor): only with the home's value, on the sheet's own build. */
+  balloon?: import("./balloon").BalloonFacts | null;
   /** /aa111test: משכנתא לגיל השלישי (index.ts seniorOf), from 55: every senior product of the book, what it would lend at this age and value, and whether today's debt fits. */
   senior?: SeniorBlock | null;
   /** The market the new money was priced on — shown as provenance. */
@@ -699,7 +765,7 @@ export type AutoMixResult = {
      * `outlookPaid`: its total paid under the BoI forecast, so the sheet can state its differences on the
      * board's forecast as the comparison card does (present only when the board runs on the forecast).
      */
-    reference: { monthly: number; totalPaid: number; months: number; pv?: number; outlookPaid?: number };
+    reference: { monthly: number; totalPaid: number; months: number; pv?: number; outlookPaid?: number; /** What it adds to today by a balloon's length in months: the debt left, and the interest until then. */ over?: Record<number, { balance: number; interest: number }> };
     /**
      * No lender of the book writes the client's request for more money (גיוס הסכום unavailable): the reference is the
      * engine's yardstick only, no offer, and the sheet does not show it as one (Astra review 4).
@@ -797,12 +863,12 @@ export type LenderLine = {
 };
 
 /** likely: takes clients like this one; case: some and not others; unlikely: hardly ever. */
-export type AcceptView = { level: "likely" | "case" | "unlikely"; /** The mark it takes least well. */ why: string | null; /** Too little is known to say more than אולי. */ maybe?: boolean };
+export type AcceptView = { level: "likely" | "case" | "unlikely"; /** What is behind the client's back and still makes it no sure thing here. */ was?: string; /** The mark it takes least well. */ why: string | null; /** Too little is known to say more than אולי. */ maybe?: boolean; /** What a mix sent there risks (acceptance.ts Accept.doubt). */ doubt: 0 | 1 | 2; /** The lender's own limit that this client is past. */ over?: string };
 
 /** How well a lender fits the client (match.ts): the weighed sum, and its three pieces, each 0 to 1. */
 export type Match = { score: number; approve: number; price: number; room: number; /** `approve` rests on few answers, or on none. */ thin: boolean };
 /** One mark on the client's report at one lender: how well it takes such clients, 0 to 1. `thin`: too little is known, אולי. */
-export type MarkView = { sign: string; word: string; p: number; thin: boolean };
+export type MarkView = { sign: string; word: string; p: number; thin: boolean; /** The lender's own limit on it, met or passed, in a few words (tolerance.ts). */ limit?: string; /** This client is past it. */ past?: true };
 
 /** One lender of the book against this client (tiers.ts lenderFit). */
 export type LenderRow = {
@@ -814,6 +880,8 @@ export type LenderRow = {
   ok: boolean;
   /** The first rule of the book that leaves it out. */
   why: string | null;
+  /** Left out for want of anything known of it with such a client, and over nothing else: אולי, and no refusal. */
+  unsure?: true;
   /** What the fit rests on that is not typed yet (the property's value, the borrower's age). */
   conditional: string[];
   rates: Partial<Record<"prime" | "kz" | "klz", number>>;
@@ -874,8 +942,14 @@ export type BankFit = {
   whole: { amount: number; ltv: number | null; /** All of today's payments to the income. */ pti: number | null; rows: LenderRow[] } | null;
   /** On the second lien's question, the bank that holds the mortgage: it lends all-purpose money beside its own first lien. */
   behind: LenderRow[];
+  /** The loans on the client's other property, that has nothing on it: a first lien there. null: no such property, or no loans. */
+  free?: { amount: number; ltv: number | null; pti: number | null; rows: LenderRow[] } | null;
   /** Bridges (≤ 5 years): in the book, never a mix. */
-  bridges: { name: string; ltv: number | null; years: number | null; price: string; accepts: "green" | "redCase" | "red"; note: string | null }[];
+  /** Why no bank refinances this file, where the file itself decides it. */
+  refused?: string | null;
+  /** The home, and all the debts as a share of it. null: its value is not typed. */
+  home?: { value: number; all: number; mortgage: boolean } | null;
+  bridges: { name: string; lien?: "first" | "second"; minValue?: number | null; minAmount?: number | null; ltv: number | null; years: number | null; price: string; accepts: "green" | "redCase" | "red"; note: string | null }[];
   /** The sources' dates, for the panel's foot. */
   asOf: { office: string; nonbank: string; senior: string };
 };

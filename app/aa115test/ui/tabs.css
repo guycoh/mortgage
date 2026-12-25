@@ -2,8 +2,8 @@
    CREDIS, THE TABS: the tab as a place.
 
    One rule for the three of them: a chosen tab wears the ground of the place it
-   opens, and its edge runs into that place without a corner. Nothing else marks
-   it: no track, no underline, no icon.
+   opens, and its edge runs into that place without a corner. Under its word is
+   the accent line, which everywhere on the page says: this is the one that is open.
 
      product   tone only: the mist of the page rises into the white bar     14.5
      mix       white, edged, the widest and boldest: the figures and band    20
@@ -29,8 +29,10 @@
   .cr-plate > i:nth-child(1) { width: 100px; inset-block: 0 -1px; border-block: 1px solid transparent; border-top-color: var(--e); background: var(--f) padding-box; transform-origin: 0 0; transform: translateX(calc((var(--x) + var(--r-n) - 1) * 1px)) scaleX(calc((var(--w) - 2 * var(--r-n) + 2) / 100)); }
   .cr-plate > i:nth-child(2) { transform: translateX(calc((var(--x) - var(--r-n)) * 1px)); }
   .cr-plate > i:nth-child(3) { transform: translateX(calc((var(--x) + var(--w) - var(--r-n)) * 1px)); }
-  .cr-plate:not([data-ready]) > i { transition: none; }
-  .cr-plate[data-live] > i { transition-duration: 90ms; transition-timing-function: linear; }
+  /* the line under the word travels with the ground */
+  .cr-plate > b { position: absolute; left: 0; bottom: var(--line-up, 8px); width: 100px; height: 3px; border-radius: 2px; background: var(--ax); transform: translateX(calc(var(--lx, 0) * 1px)) scaleX(calc(var(--lw, 0) / 100)); transform-origin: 0 0; transition: transform 400ms var(--tab-spring); will-change: transform; }
+  .cr-plate:not([data-ready]) > :is(i, b) { transition: none; }
+  .cr-plate[data-live] > :is(i, b) { transition-duration: 90ms; transition-timing-function: linear; }
   /* the outer curve */
   .cr-plate > i:nth-child(n + 2)::before { content: ""; position: absolute; inset-block: 0; width: var(--r); background: var(--f); border-top: 1px solid var(--e); }
   .cr-plate > i:nth-child(2)::before { left: var(--r); border-left: 1px solid var(--e); border-top-left-radius: var(--r); }
@@ -69,10 +71,10 @@
 
   /* ----------------------------------------------------- 1. which instrument */
   .cr-top .lgr-nav-tabs { position: relative; align-self: stretch; height: auto; margin-block: 0; }
-  .cr-top .lgr-nav-tabs > .cr-plate { --r: 10px; --r-n: 10; --f: var(--cr-ground); --e: var(--cr-ground); top: 11px; }
+  .cr-top .lgr-nav-tabs > .cr-plate { --r: 10px; --r-n: 10; --f: var(--cr-ground); --e: var(--cr-ground); --line-up: 9px; top: 11px; }
   .cr-top .lgr-nav-tab { padding-inline: 20px; padding-top: 3px; font-size: 14.5px; font-weight: 500; color: var(--lgr-3); }
   .cr-top .lgr-nav-tab::before { display: none; }
-  .cr-top .lgr-nav-tab::after { inset: 15px 4px 9px; border-radius: 9px; background: #f4f7fb; }
+  .cr-top .lgr-nav-tab::after { inset: 15px 4px 9px; border-radius: 9px; background: var(--n98); }
   .cr-top .lgr-nav-tab:is(:hover, [data-on="true"]) { color: var(--ink); }
   .cr-top .lgr-nav-tab[data-on="true"] { font-weight: 600; }
   .cr-top .lgr-nav-ico { display: none; }
@@ -88,7 +90,7 @@
   .cr-mixes { position: relative; z-index: 1; display: flex; align-items: flex-end; gap: 10px; height: 60px; padding-inline: var(--cr-gutter); }
   .cr-mixes:has(.cr-menu) { z-index: 45; }
   .cr-mix-tabs { position: relative; display: flex; min-width: 0; margin-inline-start: calc(-1 * var(--tab-pad)); }
-  .cr-mix-tabs > .cr-plate { --r: 16px; --r-n: 16; }
+  .cr-mix-tabs > .cr-plate { --r: 16px; --r-n: 16; --line-up: 8px; }
   .cr-mix-tab { position: relative; display: flex; align-items: center; min-width: 0; height: 52px; padding-inline-end: 9px; }
   /* the open mix and the mortgage as it stands are never cut short */
   .cr-mix-tab:is([data-on], [data-base]) { flex-shrink: 0; }
@@ -127,7 +129,7 @@
   .cr-mix-add:hover { background: var(--tab-lift); color: var(--ink); }
   .cr-mix-add:active { background: #fff; }
   /* seven mixes and more: the names keep the room */
-  .cr-mixes:has(.cr-mix-tab:nth-of-type(7)) .cr-mix-add { flex: none; width: 40px; padding: 0; justify-content: center; gap: 0; font-size: 0; }
+  .cr-mixes:is(:has(.cr-mix-tab:nth-of-type(7)), [data-tight]) .cr-mix-add { flex: none; width: 40px; padding: 0; justify-content: center; gap: 0; font-size: 0; }
   /* eight and more: only the open mix keeps its key (a right click still opens any) */
   .cr-mixes:has(.cr-mix-tab:nth-of-type(8)) {
     --tab-pad: 17px;
@@ -140,8 +142,21 @@
     .cr-mix-tab:not([data-on]) .cr-mix-label { font-size: 17px; }
   }
 
+  /* the mixes past the room of the row. What stands in it is read whole */
+  .cr-mixes[data-tight] .cr-mix-tab { flex-shrink: 0; }
+  .cr-mixes[data-tight] .cr-mix-tab > button[role="tab"] { font-size: 18px; }
+  .cr-mixes[data-tight] .cr-mix-tab:not([data-on]) { padding-inline-end: 0; }
+  .cr-mixes[data-tight] .cr-mix-tab:not([data-on]) .cr-mix-more { display: none; }
+  .cr-mix-rest { position: relative; flex: none; margin-bottom: 6px; }
+  .cr-mix-rest > button { display: inline-flex; align-items: center; gap: 7px; height: 40px; padding-inline: 13px; border: 0; border-radius: 11px; background: var(--n92); color: var(--ink); font-size: 16px; font-weight: 500; white-space: nowrap; cursor: pointer; }
+  .cr-mix-rest > button:hover, .cr-mix-rest > button[aria-expanded="true"] { background: #fff; }
+  .cr-mix-rest > button > svg { transition: rotate 180ms var(--ease); }
+  .cr-mix-rest > button[aria-expanded="true"] > svg { rotate: 180deg; }
+  .cr-mix-rest > .cr-menu { min-width: 270px; max-height: 60vh; overflow-y: auto; }
+  .cr-mix-rest > .cr-menu > button { height: 42px; font-size: 16px; }
+
   .cr-veil { position: fixed; inset: 0; z-index: 40; }
-  .cr-menu { position: absolute; z-index: 41; top: calc(100% + 5px); inset-inline-end: 0; min-width: 180px; padding: 6px; border-radius: 14px; background: #fff; box-shadow: 0 0 0 1px rgba(15, 26, 56, 0.08), 0 18px 40px -14px rgba(15, 26, 56, 0.38); transform-origin: top left; }
+  .cr-menu { position: absolute; z-index: 41; top: calc(100% + 5px); inset-inline-end: 0; min-width: 180px; padding: 6px; border-radius: 14px; background: #fff; box-shadow: 0 0 0 1px rgb(from var(--plum) r g b / 0.08), 0 18px 40px -14px rgb(from var(--plum) r g b / 0.38); transform-origin: top left; }
   .cr-menu > button { display: flex; align-items: center; gap: 10px; width: 100%; height: 40px; padding-inline: 11px; border: 0; border-radius: 9px; background: none; font-size: 15px; font-weight: 500; text-align: start; cursor: pointer; }
   .cr-menu > button > svg { color: var(--lgr-3); }
   .cr-menu > button:hover { background: var(--card-3); }
@@ -152,11 +167,12 @@
 
   /* ----------------------------------------------------------- 3. which view */
   .cr-views { position: relative; display: flex; align-self: stretch; margin-inline-start: -16px; }
-  .cr-views > .cr-plate { --r: 12px; --r-n: 12; top: 8px; }
+  .cr-views > .cr-plate { --r: 12px; --r-n: 12; --line-up: 7px; top: 8px; }
   .cr-views > button { position: relative; display: inline-flex; align-items: center; gap: 7px; padding-inline: 16px; padding-top: 6px; border: 0; background: none; font-size: 16px; font-weight: 500; color: var(--lgr-3); white-space: nowrap; cursor: pointer; transition: color 160ms var(--ease); }
   .cr-views > button::before { inset: 11px 4px 5px; border-radius: 9px; }
   .cr-views > button:hover { color: var(--ink); }
   .cr-views > button[aria-selected="true"] { font-weight: 600; color: var(--ink); transition: none; }
+  .cr-views > button[aria-selected="true"] > b { font-weight: 600; color: var(--ax-deep); }
   .cr-views > button > * { position: relative; z-index: 1; }
   .cr-views > button > b { font-size: 13.5px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--lgr-3); }
   .cr-views > button:focus-visible { outline: none; }
@@ -166,5 +182,5 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .lgr-root[data-design="credis"] .cr-plate > i { transition: none; }
+  .lgr-root[data-design="credis"] .cr-plate > :is(i, b) { transition: none; }
 }

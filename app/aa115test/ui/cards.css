@@ -1,0 +1,74 @@
+/* ============================================================================
+   כרטיסי אשראי (_102/components/CardsPanel.tsx).
+
+   Each line is a card: its lender on a small card face, and under what is owed a
+   line as long as the limit, filled as far as it is used. The groups stand on the
+   same plates as the table's sections, and the one that is counted in the table
+   is marked in the accent. After table.css.
+   ========================================================================== */
+.cr-view[data-view="cards"] { padding-bottom: 40px; }
+.cc { --ln: var(--line-soft, var(--n92)); width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; font-size: 16px; font-variant-numeric: tabular-nums; color: var(--ink); }
+.cc-c-pick { width: calc(var(--cr-gutter) + 46px); }
+.cc-c-who { width: 21%; }
+.cc-c-used { width: 23%; }
+.cc-c-fig { width: 9.5%; }
+.cc :is(th, td) { padding: 0 14px; text-align: start; vertical-align: middle; }
+.cc thead th { position: sticky; z-index: 20; top: var(--cr-bar); height: 48px; background: #fff; border-bottom: 1px solid var(--key-line); font-size: 15px; font-weight: 500; color: var(--lgr-2); }
+
+/* ------------------------------------------------------------- the groups */
+.cc-group { position: relative; z-index: 0; }
+.cc-group > th::before { content: ""; position: absolute; z-index: -1; inset-block: 14px 6px; inset-inline: calc(var(--cr-gutter) - 14px); border-radius: 14px; background: var(--cr-ground); }
+.cc-group > * { height: 70px; padding-top: 8px !important; }
+.cc-group > th { padding-inline-start: var(--cr-gutter) !important; font-size: 17px; font-weight: 650; letter-spacing: -0.012em; }
+.cc-group > th > b { margin-inline-start: 5px; font-size: 15.5px; font-weight: 500; color: var(--lgr-2); }
+.cc-group .cc-num { font-size: 18px; font-weight: 650; }
+.cc-group[data-g="in"] > th::before { background: var(--t95); }
+
+/* --------------------------------------------------------------- the cards */
+.cc-row { cursor: pointer; }
+.cc-row > td { height: 74px; border-bottom: 1px solid var(--ln); background: #fff; transition: background-color 140ms var(--ease); }
+.cc-row:has(+ .cc-group) > td, .cc-row:last-child > td { border-bottom-color: transparent; }
+.cc-row:hover > td { background: var(--t98); }
+.cc-row > td:first-child { padding-inline: var(--cr-gutter) 0; }
+.cr .cc-pick { position: relative; display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 8px; background: #fff; box-shadow: inset 0 0 0 1.5px var(--n75); color: transparent; cursor: pointer; transition: background-color 140ms var(--ease), box-shadow 140ms var(--ease), color 140ms var(--ease); }
+.cc-pick::after { content: ""; position: absolute; inset: -12px; }
+.cc-row:hover .cc-pick { box-shadow: inset 0 0 0 1.5px var(--ax-deep); }
+.cc-row:not([data-on]):hover .cc-pick { color: var(--ax-soft); }
+.cr .cc-pick[aria-checked="true"] { background: var(--plum); box-shadow: none; color: #fff; }
+.cr .cc-pick:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+.cc-who { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.cc-who > div { min-width: 0; }
+.cc-who b { display: block; overflow: hidden; font-size: 17px; font-weight: 650; line-height: 22px; letter-spacing: -0.012em; text-overflow: ellipsis; white-space: nowrap; }
+.cc-who small { display: block; font-size: 14.5px; line-height: 19px; color: var(--lgr-2); text-wrap: balance; }
+/* a card's face: the dark stripe across it, and whose it is */
+.cc-card { position: relative; flex: none; display: grid; place-items: end start; box-sizing: border-box; width: 58px; height: 38px; padding: 0 5px 4px; overflow: hidden; border-radius: 8px; background: linear-gradient(115deg, var(--n97), var(--n92)); box-shadow: inset 0 0 0 1px var(--n87), 0 3px 7px -4px rgb(from var(--plum) r g b / 0.4); }
+.cc-card::before { content: ""; position: absolute; inset: 6px 0 auto; height: 7px; background: var(--plum); }
+.cc-card > * { position: relative; }
+/* (A loan from a card company is not a card.) */
+.cc-card[data-kind="loan"] { place-items: center; padding: 0; }
+.cc-card[data-kind="loan"]::before { content: none; }
+
+.cc-num { display: inline-flex; align-items: baseline; direction: ltr; unicode-bidi: isolate; white-space: nowrap; }
+.cc-num > i { margin-inline-end: 0.04em; font-size: 0.76em; font-style: normal; font-weight: 500; opacity: 0.75; }
+.cc-used { max-width: 300px; }
+.cc-used > p { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0; }
+.cc-used > p > .cc-num { font-size: 19px; font-weight: 650; letter-spacing: -0.015em; }
+.cc-used small { font-size: 14.5px; color: var(--lgr-2); white-space: nowrap; }
+.cc-line { display: block; height: 6px; margin-top: 7px; border-radius: 4px; background: var(--n91); }
+.cc-line > i { display: block; height: 100%; border-radius: 4px; background: var(--plum-3); }
+.cc-row[data-on] .cc-line > i { background: var(--ax); }
+.cc-line[data-over] > i { background: #c0301f; }
+.cc-fig { font-weight: 600; }
+.cc-fig > em { font-style: normal; font-weight: 400; color: var(--lgr-3); }
+.cc-note { margin: 0; font-size: 15px; line-height: 21px; color: var(--lgr-2); text-wrap: pretty; }
+.cc-note > span { display: inline-block; margin-inline-end: 8px; padding: 2px 9px; border-radius: 8px; background: var(--t93); font-size: 14px; font-weight: 600; line-height: 20px; color: var(--ink); white-space: nowrap; }
+.cc-note > span[data-tone="bad"] { background: #fde4e1; color: #a32016; }
+@media (max-width: 1480px) {
+  .cc { font-size: 15px; }
+  .cc-c-who { width: 22%; }
+  .cc-c-used { width: 24%; }
+  .cc :is(th, td) { padding-inline: 10px; }
+  .cc-who { gap: 11px; }
+  .cc-who b { font-size: 16px; }
+}

@@ -12,8 +12,8 @@
 
 .cr-up { position: absolute; z-index: 25; inset: var(--cr-bar) 0 0; padding: 20px var(--cr-gutter) var(--cr-gutter); background: #fff; }
 .cr-up[data-headed] { top: calc(var(--cr-bar) + var(--up-head)); }
-.cr-up-zone { position: relative; height: 100%; border-radius: 20px; background: #f3f7fd; transition: background-color 200ms var(--ease); }
-.cr-up-zone:has(.cr-up-hit:hover:not(:disabled)) { background: #eaf1fc; }
+.cr-up-zone { position: relative; height: 100%; border-radius: 20px; background: var(--n97); transition: background-color 200ms var(--ease); }
+.cr-up-zone:has(.cr-up-hit:hover:not(:disabled)) { background: var(--t97); }
 
 /* the dashed line everyone knows, drawn so that its corners stay round */
 .cr-up-edge { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
@@ -21,7 +21,7 @@
   width: calc(100% - 2px);
   height: calc(100% - 2px);
   fill: none;
-  stroke: #8fa5cf;
+  stroke: var(--ax-soft);
   stroke-width: 2;
   stroke-linecap: round;
   stroke-dasharray: 9 9;
@@ -52,7 +52,7 @@
 .cr-up-acts .cr-key { height: 54px; padding-inline: 28px; border-radius: 13px; font-size: 17px; }
 .cr-up-acts > button { pointer-events: auto; }
 /* the area and its key answer as one */
-.cr-up-zone:has(.cr-up-hit:hover:not(:disabled)) .cr-key[data-main] { background: #1d3a94; box-shadow: 0 12px 24px -10px rgba(29, 58, 148, 0.75); }
+.cr-up-zone:has(.cr-up-hit:hover:not(:disabled)) .cr-key[data-main] { background: var(--plum-2); box-shadow: 0 12px 24px -10px rgb(from var(--plum-2) r g b / 0.75); }
 .cr-up-zone:has(.cr-up-hit:active:not(:disabled)) .cr-key[data-main] { background: var(--primary-press); box-shadow: none; }
 .cr-up-rest { visibility: hidden; }
 /* gone before the one instruction takes their place, and back once it has left */
@@ -84,7 +84,7 @@
   transition: opacity 160ms var(--ease), scale 320ms var(--cr-out);
 }
 .cr-main[data-file]::after { opacity: 1; scale: 1; }
-.cr-up[data-armed] .cr-up-zone { background: #e3edfd; }
+.cr-up[data-armed] .cr-up-zone { background: var(--t95); }
 .cr-up[data-armed] .cr-up-edge rect { stroke: var(--focus); animation: cr-march 700ms linear infinite; }
 @keyframes cr-march { to { stroke-dashoffset: -18; } }
 
@@ -92,7 +92,7 @@
 .cr-seat { position: relative; }
 .cr-seat[data-empty] { height: 70px; }
 .cr-ghost { position: absolute; inset: 0 var(--cr-gutter) auto; display: flex; gap: 2px; height: 50px; }
-.cr-ghost > span { position: relative; isolation: isolate; flex: 1 1 0; display: flex; align-items: center; padding-inline: 16px; font-size: 15px; font-weight: 500; color: color-mix(in oklab, var(--track) 45%, #0b1430); }
+.cr-ghost > span { position: relative; isolation: isolate; flex: 1 1 0; display: flex; align-items: center; padding-inline: 16px; font-size: 15px; font-weight: 500; color: color-mix(in oklab, var(--track) 45%, var(--n21)); }
 .cr-ghost > span::before {
   content: "";
   position: absolute;

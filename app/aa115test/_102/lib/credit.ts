@@ -9,7 +9,7 @@
 
 import { paths as STATIC_PATHS } from "@/app/data/paths";
 import { fxCurrencyOf } from "@/lib/fx";
-import type { CreditReport } from "@/lib/credit-parser/types";
+import type { CreditReport } from "./reader/types";
 import type { BankStatement } from "@/lib/bank-parser/types";
 import { extractLoans, type ExtractedLoan } from "@/lib/credit-parser/loan-mapping";
 import { isGrant, priceLoan, type Assume } from "./price";

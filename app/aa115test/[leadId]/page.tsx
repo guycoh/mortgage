@@ -7,7 +7,7 @@ import { createClient } from "@supabase/supabase-js";
 import Simulator from "@/app/aa115test/_102/Simulator";
 import { parseTool } from "@/app/aa115test/_102/lib/tools";
 import { LenderMarks } from "../ui/LenderMarks";
-import { CredisLogo, parseBrand } from "../brand/Credis";
+import { CredisLogo } from "../brand/Credis";
 import "../_105/board.css";
 import "../../aa107test/ledger.css";
 
@@ -49,7 +49,7 @@ export default async function LeadBoardPage({
         base="/aa115test"
         autoMix="bounds"
         design="credis"
-        brand={<CredisLogo brand={parseBrand("A-caps-ocean")!} />}
+        brand={<CredisLogo />}
       />
     </LenderMarks>
   );

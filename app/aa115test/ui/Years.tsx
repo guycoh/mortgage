@@ -12,7 +12,7 @@
 // buildTimeline). Nothing is worked out here but a running sum.
 
 import { useCallback, useMemo, useState, type ReactNode } from "react";
-import Plot, { Bars, CardRows, Diff, KIN, Val, inkOf, type Kin, type Line, type Pin } from "./plot";
+import Plot, { Bars, CardRows, Diff, KIN, Val, inkOf, level, pinOf, type Kin, type Line } from "./plot";
 import { PATH_LABEL, type ImportedLoan } from "@/app/aa115test/_102/lib/credit";
 import { buildMixLine, buildTimeline, type MixLine, type TrackSeries } from "@/app/aa115test/_102/lib/timeline";
 import { asEcon, type Assume } from "@/app/aa115test/_102/lib/price";
@@ -21,14 +21,13 @@ import { atPayment, type MixFigures } from "@/app/aa115test/_102/lib/compare-met
 import "./plot.css";
 
 const SPLIT = [
-  { key: "principal", label: "קרן", color: "#2b4aa8" },
-  { key: "indexation", label: "הצמדה", color: "#7fa0f0" },
-  { key: "interest", label: "ריבית", color: "#cf7a0e" },
+  { key: "principal", label: "קרן", color: "var(--plum-3)" },
+  { key: "indexation", label: "הצמדה", color: "var(--ax-soft)" },
+  { key: "interest", label: "ריבית", color: "var(--ax)" },
 ] as const;
-const MARKET = { rate: "#2b4aa8", cpi: "#cf7a0e" };
-
-/** A month this many times its neighbours is a balloon, not an instalment. */
-const BALLOON = 3;
+/** Better and worse than today, in the colours they have everywhere. */
+const SAVED = { good: "#1aa862", bad: "#c91431" };
+const MARKET = { rate: "var(--plum-3)", cpi: "var(--ax)" };
 
 /** By month, from today: month 0 stands where month 1 does unless it is given. */
 const byMonth = (pts: [number, number][]) => {
@@ -37,29 +36,6 @@ const byMonth = (pts: [number, number][]) => {
   if (v[0] === undefined) v[0] = v[1] ?? 0;
   return v;
 };
-
-/**
- * The payment without its balloons, and the balloons. A balloon stands alone:
- * a month, two at most, far above the one before it and the one after. A loan
- * that is simply dearer for its first two years is not one.
- */
-function level(v: number[]) {
-  const balloons: [number, number][] = [];
-  const flat = v.slice();
-  for (let m = 2; m < v.length; m++) {
-    const over = (k: number) => v[k] > flat[m - 1] * BALLOON;
-    if (!over(m)) continue;
-    const end = m + 1 < v.length && over(m + 1) ? m + 1 : m;
-    const after = v[end + 1] ?? 0;
-    if (v[m] <= after * BALLOON || v[end] <= after * BALLOON) continue;
-    for (let k = m; k <= end; k++) {
-      balloons.push([k, v[k]]);
-      flat[k] = flat[m - 1];
-    }
-    m = end;
-  }
-  return { flat, balloons };
-}
 
 /** The cost so far at each year's end; the last is the sum the comparison quotes, to the shekel. */
 const running = (l: MixLine) => {
@@ -81,18 +57,6 @@ const steady = (v: number[], within = 0.12) =>
   });
 
 const yearOf = (m: number) => Math.max(1, Math.ceil(m / 12));
-
-function BalloonNote({ items }: { items: [number, number][] }) {
-  const top = Math.max(...items.map(([, v]) => v));
-  return (
-    <>
-      {items.length === 1 ? "תשלום בלון" : `${items.length} תשלומי בלון, עד`} <Val v={top} />
-    </>
-  );
-}
-
-const pinOf = (l: { kin?: Kin; color?: string }, items: [number, number][]): Pin[] =>
-  items.length ? [{ ...l, items, label: <BalloonNote items={items} /> }] : [];
 
 /* ------------------------------------------------------------------ parts */
 
@@ -146,7 +110,10 @@ export function CostGap({
   onAt,
   height,
   keep,
+  end,
 }: {
+  /** The month the last of them stands at, where it is no year's end. */
+  end?: number;
   /** The sum at the end of each year. */
   now: number[];
   was: number[];
@@ -165,7 +132,8 @@ export function CostGap({
       for (let y = 0; y < n; y++) {
         const a = y ? (ends[Math.min(y, ends.length) - 1] ?? 0) : 0;
         const b = ends[Math.min(y, ends.length - 1)] ?? a;
-        for (let m = 1; m <= 12; m++) v.push(a + ((b - a) * m) / 12);
+        const long = y === n - 1 && end ? end - y * 12 : 12;
+        for (let m = 1; m <= long; m++) v.push(a + ((b - a) * m) / long);
       }
       return v;
     };
@@ -173,11 +141,13 @@ export function CostGap({
       { kin: kin.was, name: names.was, v: run(was) },
       { kin: kin.now, name: names.now, v: run(now) },
     ];
-  }, [now, was, n, names.now, names.was, kin.now, kin.was]);
+  }, [now, was, n, end, names.now, names.was, kin.now, kin.was]);
+  const months = end ?? n * 12;
+  const at0 = (v: number[], m: number) => v[Math.min(m, months)] ?? 0;
   return (
     <Plot
       lines={lines}
-      months={n * 12}
+      months={months}
       height={height}
       floor={0}
       gap={GAP}
@@ -191,9 +161,9 @@ export function CostGap({
           ? undefined
           : (m) => (
               <CardRows
-                title={`עד סוף שנה ${m / 12}`}
-                rows={[...lines].map((l) => ({ ink: inkOf(l), name: l.name, v: l.v[m] ?? 0 }))}
-                foot={<Diff now={lines[1].v[m] ?? 0} was={lines[0].v[m] ?? 0} />}
+                title={end && m >= end ? "עד סוף הבלון" : `עד סוף שנה ${Math.ceil(m / 12)}`}
+                rows={[...lines].map((l) => ({ ink: inkOf(l), name: l.name, v: at0(l.v, m) }))}
+                foot={<Diff now={at0(lines[1].v, m)} was={at0(lines[0].v, m)} />}
               />
             )
       }
@@ -203,39 +173,11 @@ export function CostGap({
 /** The new mix is the second line; the gap favours it. */
 const GAP: [number, number] = [1, 0];
 
-/** The sums the comparison quotes, at every year's end. */
-export const costByYear = (f: MixFigures, years: number) => Array.from({ length: years }, (_, i) => atPayment(f, (i + 1) * 12).costSoFar);
-
-/** The comparison's graph: the year it is left on is the year its figures speak of. */
-export function CompareCost({
-  a,
-  b,
-  names,
-  kin,
-  years,
-  year,
-  onYear,
-}: {
-  a: MixFigures;
-  b: MixFigures;
-  names: { a: string; b: string };
-  kin: { now: Kin; was: Kin };
-  years: number;
-  year: number;
-  onYear: (y: number) => void;
-}) {
-  const now = useMemo(() => costByYear(a, years), [a, years]);
-  const was = useMemo(() => costByYear(b, years), [b, years]);
-  return (
-    <CostGap now={now} was={was} names={{ now: names.a, was: names.b }} kin={kin} at={year * 12} onAt={(m) => m !== null && onYear(Math.ceil(m / 12))} height={300} keep />
-  );
-}
-
 /* --------------------------------------------------------------- the view */
 
 type Side = { name: string; kin: Kin; loans: ImportedLoan[] };
 
-export default function Years({ mix, other, assume, isBase }: { mix: Side; other: Side | null; assume: Assume; isBase: boolean }) {
+export default function Years({ mix, other, until, assume, isBase }: { mix: Side; other: Side | null; /** The first balloon of the two: what they cost is compared up to there. */ until?: number | null; assume: Assume; isBase: boolean }) {
   const [at, setAt] = useState<number | null>(null);
   const econ = asEcon(assume);
 
@@ -254,7 +196,7 @@ export default function Years({ mix, other, assume, isBase }: { mix: Side; other
         <span className="cr-years-src">{source}</span>
       </div>
       {b && other ? (
-        <Two a={a} b={b} t={t} mix={mix} other={other} at={at} setAt={setAt} />
+        <Two a={a} b={b} t={t} mix={mix} other={other} until={until ?? null} at={at} setAt={setAt} />
       ) : (
         <One a={a} t={t} mix={mix} isBase={isBase} at={at} setAt={setAt} />
       )}
@@ -269,7 +211,7 @@ type T = NonNullable<ReturnType<typeof buildTimeline>>;
 const whenOf = (at: number | null, rest: string) => (at === null ? rest : `שנה ${yearOf(at)}`);
 const cardHead = (m: number) => ({ title: `שנה ${yearOf(m)}`, sub: `חודש ${Math.max(1, m)}` });
 
-function Two({ a, b, t, mix, other, at, setAt }: { a: MixLine; b: MixLine; t: T; mix: Side; other: Side } & Hold) {
+function Two({ a, b, t, mix, other, until, at, setAt }: { a: MixLine; b: MixLine; t: T; mix: Side; other: Side; until: number | null } & Hold) {
   const months = Math.max(a.maxMonth, b.maxMonth);
   const two = useCallback(
     (now: number[], was: number[]): Line[] => [
@@ -281,19 +223,30 @@ function Two({ a, b, t, mix, other, at, setAt }: { a: MixLine; b: MixLine; t: T;
   const d = useMemo(() => {
     const pa = level(byMonth(a.payment));
     const pb = level(byMonth(b.payment));
-    const n = Math.max(a.yearCost.length, b.yearCost.length);
+    // (A balloon is sold for or borrowed again at its end: the cost of the years after it is nobody's saving.)
+    const n = Math.min(until ? Math.ceil(until / 12) : Infinity, Math.max(a.yearCost.length, b.yearCost.length));
+    // (One that ends inside a year is counted up to its own month.)
+    const cut = until && until % 12 ? until : null;
+    const upTo = (l: MixLine) => {
+      const v = running(l).slice(0, n);
+      if (cut) v[n - 1] = Math.round(l.costTo[Math.min(cut, l.costTo.length) - 1] ?? 0);
+      return v;
+    };
+    const [costNow, costWas] = [upTo(a), upTo(b)];
+    const inYear = (v: number[], i: number) => (v[Math.min(i, v.length - 1)] ?? 0) - (i ? v[Math.min(i, v.length) - 1] ?? 0 : 0);
     return {
+      cut,
       pay: two(pa.flat, pb.flat),
       paid: { now: byMonth(a.payment), was: byMonth(b.payment) },
       pins: [...pinOf({ kin: other.kin }, pb.balloons), ...pinOf({ kin: mix.kin }, pa.balloons)],
       debt: two(byMonth(a.balance), byMonth(b.balance)),
       rate: two(steady(byMonth(a.rate)), steady(byMonth(b.rate))),
       rated: { now: byMonth(a.rate), was: byMonth(b.rate) },
-      costNow: running(a),
-      costWas: running(b),
-      saved: Array.from({ length: n }, (_, i) => (b.yearCost[i] ?? 0) - (a.yearCost[i] ?? 0)),
+      costNow,
+      costWas,
+      saved: Array.from({ length: n }, (_, i) => (cut && i === n - 1 ? inYear(costWas, i) - inYear(costNow, i) : (b.yearCost[i] ?? 0) - (a.yearCost[i] ?? 0))),
     };
-  }, [a, b, two, mix.kin, other.kin]);
+  }, [a, b, two, mix.kin, other.kin, until]);
 
   const m = at ?? 0;
   const get = (v: number[], past?: number) => v[m] ?? past;
@@ -365,7 +318,7 @@ function Two({ a, b, t, mix, other, at, setAt }: { a: MixLine; b: MixLine; t: T;
 
       <Pane
         title="ריבית והצמדה שהצטברו"
-        when={y === null ? "לאורך כל התקופה" : `עד סוף שנה ${y}`}
+        when={y === null || (until && y > last) ? (until ? "עד סוף הבלון" : "לאורך כל התקופה") : `עד סוף שנה ${y}`}
         figs={
           <>
             <Fig ink={KIN[other.kin]} v={sumAt(d.costWas)} />
@@ -382,6 +335,7 @@ function Two({ a, b, t, mix, other, at, setAt }: { a: MixLine; b: MixLine; t: T;
           at={at}
           onAt={setAt}
           height={272}
+          end={d.cut ?? undefined}
         />
       </Pane>
       <Pane
@@ -394,8 +348,8 @@ function Two({ a, b, t, mix, other, at, setAt }: { a: MixLine; b: MixLine; t: T;
         }
       >
         <Bars
-          years={d.saved.map((v) => [{ color: v >= 0 ? KIN[mix.kin] : KIN[other.kin], v }])}
-          months={months}
+          years={d.saved.map((v) => [{ color: v >= 0 ? SAVED.good : SAVED.bad, v }])}
+          months={until ? last * 12 : months}
           height={272}
           at={at}
           onAt={setAt}
@@ -403,7 +357,7 @@ function Two({ a, b, t, mix, other, at, setAt }: { a: MixLine; b: MixLine; t: T;
           card={(k) => (
             <CardRows
               title={`שנה ${k}`}
-              rows={[{ ink: d.saved[k - 1] >= 0 ? KIN[mix.kin] : KIN[other.kin], name: d.saved[k - 1] >= 0 ? "חיסכון" : "תוספת", v: Math.abs(d.saved[k - 1] ?? 0), box: true }]}
+              rows={[{ ink: d.saved[k - 1] >= 0 ? SAVED.good : SAVED.bad, name: d.saved[k - 1] >= 0 ? "חיסכון" : "תוספת", v: Math.abs(d.saved[k - 1] ?? 0), box: true }]}
             />
           )}
         />

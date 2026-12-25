@@ -1,0 +1,468 @@
+/* ============================================================================
+   CREDIS, THE KEYS. Everything on the board that is pressed or typed.
+
+   ONE SOLID KEY. Aubergine is תמהיל אופטימלי, beside the mixes, and the answer in
+   a question. Nothing else on the page is filled.
+
+   THE REST STAND IN TRAYS. Keys that belong together share one white tray with a
+   hairline round it, and part by a short line. The one under the hand takes a
+   warm ground and its neighbours' lines step back.
+
+   TWO TONES. Every sign is drawn in aubergine over soft ember, the two ends of
+   the logo; under the hand its ember comes up. Only what adds a debt carries
+   that debt's own colour, because there the colour says which.
+
+   WHAT IS TYPED HAS A LINE, NOT A BOX: soft ember, full when it is reached. The
+   same line as the facts in the optimizer's strip.
+
+   After credis.css, tabs.css and table.css.
+   ========================================================================== */
+.lgr-root[data-design="credis"],
+html[data-design="credis"] .lgr-vars {
+  --key-tone: var(--ax-tone);       /* the sign's second tone */
+  --key-tone-hot: var(--ax-2);
+  --key-warm: var(--t96);       /* under the hand */
+  --key-warm-2: var(--t93);     /* pressed */
+  --key-line: var(--n87);
+  --type-line: var(--ax-soft);
+  --type-line-hot: var(--ax);
+}
+
+/* ------------------------------------------------------ the keys of a window */
+.cr-key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  height: 46px;
+  padding-inline: 22px;
+  border: 0;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: inset 0 0 0 1.5px var(--line-2);
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 150ms var(--ease), box-shadow 150ms var(--ease), color 150ms var(--ease);
+}
+.cr-key:hover:not(:disabled) { box-shadow: inset 0 0 0 1.5px var(--ink); }
+.cr-key:disabled { color: var(--lgr-4); cursor: default; }
+.cr .cr-key[data-main] { background: var(--primary); box-shadow: none; color: #fff; }
+.cr .cr-key[data-main]:hover:not(:disabled) { background: var(--plum-2); box-shadow: none; }
+.cr .cr-key[data-main]:disabled { background: var(--n89); color: var(--n48); }
+.cr .cr-key[data-main][aria-busy="true"]:disabled { background: var(--primary); color: #fff; }
+
+/* ------------------------------------------------------------ the solid key */
+.cr .cr-optimize {
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  flex: none;
+  height: 44px;
+  margin: 0;
+  padding-inline: 16px 20px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--primary);
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: #fff;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 180ms var(--ease);
+}
+.cr .cr-optimize:hover:not(:disabled) { background: var(--plum-2); }
+.cr .cr-optimize > svg { flex: none; overflow: visible; }
+.cr-optimize path { transition: transform 320ms var(--cr-out), fill 160ms var(--ease); }
+.cr .cr-optimize:is(:hover, :focus-visible):not(:disabled):not(:active) {
+  [data-part="main"] { transform: translate(-13px, -13px); }
+  [data-part="light"] { transform: translate(13px, -13px); }
+  [data-part="second"] { transform: translate(13px, 13px); }
+  [data-part="foot"] { transform: translate(-13px, 13px); }
+}
+.cr .cr-optimize:disabled { background: var(--n89); color: var(--n48); cursor: default; }
+.cr .cr-optimize:disabled path { fill: var(--n74); }
+.cr .cr-optimize:disabled path[data-part="light"] { fill: var(--n83); }
+.cr-mixes > .cr-optimize { align-self: flex-end; z-index: 2; margin-bottom: 5px; margin-inline-start: 6px; }
+
+/* -------------------------------------------------- who, and their documents */
+.cr-docs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.cr-doc {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding-inline: 13px;
+  border: 0;
+  border-radius: 11px;
+  background: #fff;
+  font-size: 14.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 150ms var(--ease), color 150ms var(--ease);
+}
+.cr-doc:not([data-add]):hover:not(:disabled) { background: var(--key-warm); }
+.cr-doc:disabled { cursor: default; }
+.cr-doc time { font-variant-numeric: tabular-nums; font-weight: 400; color: var(--lgr-2); }
+.cr-doc[data-add] { background: none; color: var(--ink); }
+.cr-doc[data-add] > svg { color: var(--type-line-hot); }
+.cr-doc[data-add]:hover:not(:disabled) { background: #fff; }
+
+.cr-readings { display: flex; align-items: center; gap: 8px; flex: none; }
+.cr-reset { height: 40px; padding-inline: 13px; border: 0; border-radius: 12px; background: none; font-size: 14.5px; font-weight: 500; color: var(--lgr-2); cursor: pointer; transition: background-color 150ms var(--ease), color 150ms var(--ease); }
+.cr-reset:hover { background: #fff; color: var(--neg); }
+
+.lgr-root[data-design="credis"][data-sheet="clear"][data-v="v105"] {
+  /* ------------------------------------------------------------- the trays */
+  :is(.cr-readings, .cr-slot) .v5-join.v5-join,
+  .cr-slot .lgr-anchor-bar {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    height: 42px;
+    padding: 4px;
+    border: 0;
+    border-radius: 14px;
+    background: #fff;
+    box-shadow: inset 0 0 0 1px var(--key-line);
+  }
+  .cr-slot .v5-sheet-tools { padding: 0; border: 0; }
+
+  :is(.cr-readings, .cr-slot) .lgr-btn.lgr-btn {
+    position: relative;
+    height: 34px;
+    margin: 0;
+    padding-inline: 11px 12px;
+    gap: 8px;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    box-shadow: none;
+    font-size: 15px;
+    font-weight: 500;
+    letter-spacing: -0.005em;
+    color: var(--ink);
+    translate: none;
+    transition: background-color 150ms var(--ease), color 150ms var(--ease);
+  }
+  :is(.cr-readings, .cr-slot) .lgr-btn.lgr-btn:hover:not(:disabled) { background: var(--key-warm); box-shadow: none; }
+  :is(.cr-readings, .cr-slot) .lgr-btn.lgr-btn:active:not(:disabled) { background: var(--key-warm-2); box-shadow: none; }
+  :is(.cr-readings, .cr-slot) .lgr-btn.lgr-btn:focus-visible { z-index: 2; box-shadow: 0 0 0 2px var(--focus); }
+  :is(.cr-readings, .cr-slot) .lgr-btn.lgr-btn:disabled { opacity: 1; color: var(--n64); cursor: default; }
+
+  /* the short line between two keys, gone from both sides of the one in hand */
+  .v5-join.v5-join > .lgr-btn + .lgr-btn::before { content: ""; position: absolute; inset-inline-start: -2px; top: 9px; bottom: 9px; width: 1px; background: var(--key-line); transition: opacity 150ms var(--ease); }
+  .v5-join.v5-join > .lgr-btn:is(:hover, :focus-visible):not(:disabled)::before,
+  .v5-join.v5-join > .lgr-btn:is(:hover, :focus-visible):not(:disabled) + .lgr-btn::before { opacity: 0; }
+
+  /* the signs */
+  :is(.cr-readings, .cr-slot) .lgr-btn.lgr-btn > svg {
+    flex: none;
+    box-sizing: border-box;
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    padding: 0;
+    border-radius: 0;
+    background: none !important;
+    box-shadow: none !important;
+    color: var(--primary) !important;
+    scale: none;
+    rotate: none;
+    transition: none;
+  }
+  :is(.cr-readings, .cr-slot) .lgr-btn.lgr-btn > svg path[opacity] { opacity: 1; fill: var(--key-tone); transition: fill 180ms var(--ease); }
+  :is(.cr-readings, .cr-slot) .lgr-btn.lgr-btn:hover:not(:disabled) > svg path[opacity] { fill: var(--key-tone-hot); }
+  :is(.cr-readings, .cr-slot) .lgr-btn.lgr-btn:disabled > svg { color: var(--n73) !important; }
+  :is(.cr-readings, .cr-slot) .lgr-btn.lgr-btn:disabled > svg path[opacity] { fill: var(--n93); }
+
+  /* the file it goes out as: a key of its own, in Excel's own green */
+  .cr-slot .v5-sheet-tools { display: flex; align-items: center; gap: 10px; }
+  .cr-slot .v5-excel.v5-join { box-shadow: inset 0 0 0 1px #bcdcca; }
+  .cr-slot .lgr-btn.lgr-btn-excel { padding-inline: 9px 13px; gap: 9px; font-weight: 600; }
+  .cr-slot .lgr-btn.lgr-btn-excel > svg { width: 21px; height: 21px; overflow: visible; }
+  .cr-slot .lgr-btn.lgr-btn-excel:hover:not(:disabled) { background: #e8f5ee; }
+  .cr-slot .lgr-btn.lgr-btn-excel:active:not(:disabled) { background: #d5ecdf; }
+  .cr-slot .lgr-btn.lgr-btn-excel[aria-busy="true"]:disabled { color: var(--ink); }
+  .cr-slot .lgr-btn.lgr-btn-excel:disabled:not([aria-busy="true"]) > .xl { filter: grayscale(1); opacity: 0.42; }
+  .xl-sheet { transition: transform 320ms var(--cr-out); }
+  .lgr-btn-excel:is(:hover, :focus-visible):not(:disabled) .xl-sheet { transform: translateX(2.6px); }
+  .xl-x, .xl-tick { fill: none; stroke: #fff; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; transition: opacity 140ms var(--ease); }
+  .xl-tick { opacity: 0; stroke-width: 2.1; stroke-dasharray: 1; stroke-dashoffset: 1; }
+  .xl[data-state="done"] .xl-x { opacity: 0; }
+  .xl[data-state="done"] .xl-tick { opacity: 1; stroke-dashoffset: 0; transition: stroke-dashoffset 320ms 60ms var(--cr-out); }
+  .xl[data-state="done"] .xl-tile { fill: #0c6b38; }
+  .xl[data-state="busy"] .xl-sheet > path { animation: xl-cell 900ms ease-in-out infinite; }
+  .xl[data-state="busy"] .xl-sheet > path:nth-child(2n) { animation-delay: 150ms; }
+  .xl[data-state="busy"] .xl-sheet > path:nth-child(n + 3) { animation-delay: 300ms; }
+
+  /* what adds a debt: its plus on that debt's colour */
+  .cr-slot .lgr-btn.lgr-btn[data-role="add"] { padding-inline: 7px 13px; }
+  .cr-slot .lgr-btn.lgr-btn[data-role="add"] > svg { width: 22px; height: 22px; padding: 5px; border-radius: 7px; background: color-mix(in oklab, var(--fam) 15%, #fff) !important; color: var(--fam-text, var(--fam)) !important; transition: background-color 180ms var(--ease), color 180ms var(--ease); }
+  .cr-slot .lgr-btn.lgr-btn[data-role="add"]:hover:not(:disabled) { background: color-mix(in oklab, var(--fam) 8%, #fff); }
+  .cr-slot .lgr-btn.lgr-btn[data-role="add"]:hover:not(:disabled) > svg { background: var(--fam) !important; color: #fff !important; }
+
+  /* ----------------------------------------------- the mix's amount, typed */
+  .cr-slot .lgr-target { margin: 0; gap: 16px; }
+  .cr-slot .lgr-target-field { gap: 10px; cursor: text; }
+  .cr-slot .lgr-target-field > span { font-size: 15px; font-weight: 500; color: var(--ink); }
+  .cr-slot .lgr-target-field > .lgr-cell {
+    width: auto;
+    min-width: 64px;
+    max-width: 128px;
+    height: 32px;
+    padding: 0 2px;
+    border: 0;
+    border-bottom: 1.5px solid var(--type-line);
+    border-radius: 4px 4px 0 0;
+    background: none;
+    box-shadow: none;
+    field-sizing: content;
+    font-size: 17px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: var(--ink);
+    transition: border-color 150ms var(--ease), background-color 150ms var(--ease);
+  }
+  .cr-slot .lgr-target-field:hover > .lgr-cell { border-bottom-color: var(--type-line-hot); }
+  .cr-slot .lgr-target-field > .lgr-cell:focus { outline: none; border-bottom-color: var(--type-line-hot); background: rgba(255, 255, 255, 0.75); box-shadow: 0 1px 0 var(--type-line-hot); }
+  .cr-slot .lgr-target-left { font-size: 15px; font-weight: 500; color: var(--lgr-2); }
+}
+@keyframes xl-cell { 50% { opacity: 0.35; } }
+
+/* ------------------------------------------------------------- the lists */
+/* A field opens into its list: the same white, the same words in the same line, an ember edge on the field while it is open. The name
+   in hand takes the keys' warm ground; the chosen one is bold and ticked in ember. */
+html[data-design="credis"] .lgr-pop.lgr-vars {
+  border: 0;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--key-line), 0 2px 6px rgb(from var(--plum) r g b / 0.07), 0 20px 40px -16px rgb(from var(--plum) r g b / 0.34);
+  color: var(--ink);
+  /* (One property of the standard pair is enough to bring the system's bar with its arrows, and the page hands it down.) */
+  scrollbar-color: auto;
+  scrollbar-width: auto;
+}
+html[data-design="credis"] .lgr-pop::-webkit-scrollbar { width: 12px; }
+html[data-design="credis"] .lgr-pop::-webkit-scrollbar-track { margin-block: 8px; background: transparent; }
+html[data-design="credis"] .lgr-pop::-webkit-scrollbar-thumb { border: 4px solid #fff; border-radius: 99px; background: var(--n81); }
+html[data-design="credis"] .lgr-pop::-webkit-scrollbar-thumb:hover { background: var(--n68); }
+html[data-design="credis"] .lgr-pop[data-list] { box-sizing: border-box; padding: 6px; overscroll-behavior: contain; }
+html[data-design="credis"] .lgr-pop[data-cols] { display: grid; grid-auto-flow: column; grid-template-rows: repeat(var(--rows), 36px); column-gap: 13px; }
+html[data-design="credis"] .lgr-pop .lgr-sel-item {
+  position: relative;
+  height: 36px;
+  gap: 9px;
+  padding: 0 11px;
+  border-radius: 10px;
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: -0.005em;
+  color: var(--ink);
+  white-space: nowrap;
+}
+html[data-design="credis"] .lgr-pop .lgr-sel-item[data-hi] { background: var(--key-warm); }
+html[data-design="credis"] .lgr-pop .lgr-sel-item:active { background: var(--key-warm-2); }
+html[data-design="credis"] .lgr-pop .lgr-sel-item[data-on] { font-weight: 650; }
+html[data-design="credis"] .lgr-pop .lgr-sel-item .lgr-dot { width: 10px; height: 10px; margin-inline-end: -3px; border-radius: 3px; }
+html[data-design="credis"] .lgr-pop .lgr-sel-item > svg:not(.lgr-sel-check) { flex: none; }
+html[data-design="credis"] .lgr-pop .lgr-sel-check { margin-inline-start: auto; color: var(--type-line-hot); }
+html[data-design="credis"] .lgr-pop .lgr-sel-item > .truncate { margin-inline-end: 6px; }
+html[data-design="credis"] .lgr-pop .lgr-sel-note { font-family: var(--ui); font-size: 14px; color: var(--lgr-2); }
+
+/* the calendar, in the same material */
+html[data-design="credis"] .lgr-cal { padding: 14px; }
+html[data-design="credis"] .lgr-cal .lgr-cal-head { gap: 6px; margin-bottom: 10px; }
+html[data-design="credis"] .lgr-cal .lgr-cal-nav { width: 32px; height: 32px; border: 0; border-radius: 10px; background: none; color: var(--ink); }
+html[data-design="credis"] .lgr-cal .lgr-cal-nav:hover { background: var(--key-warm); }
+html[data-design="credis"] .lgr-cal .lgr-cal-nav:focus-visible, html[data-design="credis"] .lgr-cal .lgr-cal-day:focus-visible { box-shadow: 0 0 0 2px var(--focus); }
+html[data-design="credis"] .lgr-cal .lgr-cell.lgr-sel-btn { width: 100%; height: 32px !important; padding-inline: 9px; border: 0; border-radius: 10px; background: none; box-shadow: none; font-size: 15px !important; font-weight: 600; color: var(--ink); }
+html[data-design="credis"] .lgr-cal .lgr-sel-btn > .truncate { flex: none; }
+html[data-design="credis"] .lgr-cal .lgr-sel-btn > .lgr-sel-caret { margin-inline-start: 0; color: var(--lgr-3); }
+html[data-design="credis"] .lgr-cal .lgr-cell.lgr-sel-btn:is(:hover, [data-open="true"]) { background: var(--key-warm); }
+html[data-design="credis"] .lgr-cal .lgr-cell.lgr-sel-btn:focus-visible { box-shadow: 0 0 0 2px var(--focus); }
+html[data-design="credis"] .lgr-cal .lgr-cal-dow { height: 26px; font-size: 14px; font-weight: 500; color: var(--lgr-3); }
+html[data-design="credis"] .lgr-cal .lgr-cal-day { border: 0; border-radius: 10px; font-family: var(--ui); font-size: 15px; color: var(--ink); }
+html[data-design="credis"] .lgr-cal .lgr-cal-day[data-out="true"] { color: var(--n56); }
+html[data-design="credis"] .lgr-cal .lgr-cal-day:hover { background: var(--key-warm); }
+html[data-design="credis"] .lgr-cal .lgr-cal-day[data-today="true"]:not([data-on]) { box-shadow: inset 0 -2px 0 var(--type-line); border-radius: 10px; }
+html[data-design="credis"] .lgr-cal .lgr-cal-day[data-on="true"] { background: var(--primary); color: #fff; }
+html[data-design="credis"] .lgr-cal .lgr-cal-foot { justify-content: space-between; margin-top: 10px; padding-top: 10px; border-color: var(--line); }
+html[data-design="credis"] .lgr-cal .lgr-cal-foot .lgr-btn { height: 34px; padding-inline: 12px; gap: 7px; border: 0; border-radius: 10px; background: none; box-shadow: none; font-size: 15px; font-weight: 500; color: var(--ink); }
+html[data-design="credis"] .lgr-cal .lgr-cal-foot .lgr-btn:hover { background: var(--key-warm); }
+html[data-design="credis"] .lgr-cal .lgr-cal-foot .lgr-cal-hint { display: none; }
+
+/* the field while its list is open, or while it is typed in */
+.lgr-root[data-design="credis"][data-sheet="clear"][data-v="v105"] {
+  /* (The older boards light a row's fields in its debt's colour.) */
+  .cr-view .lgr-table .lgr-row { --focus: var(--ax-deep); --focus-ring: var(--t93); }
+  .cr-view .lgr-table .lgr-row .lgr-well:not([data-auto]):not([data-mismatch]):not([data-flash]) .lgr-cell:not(.lgr-sel-btn):not([data-state]):focus,
+  .cr-view .lgr-table .lgr-row > td .lgr-cell.lgr-sel-btn.lgr-sel-btn:is([data-open="true"], :focus-visible),
+  .cr-view .lgr-table .lgr-row .lgr-fam-sel.lgr-sel-btn.lgr-sel-btn:is([data-open="true"], :focus-visible) {
+    border-color: var(--focus);
+    background: #fff;
+    box-shadow: 0 0 0 0.5px var(--focus), 0 6px 14px -8px rgb(from var(--ax-deep) r g b / 0.45);
+  }
+  .cr-view .lgr-table .lgr-sel-btn[data-open="true"] .lgr-sel-caret { color: var(--focus); }
+}
+
+/* -------------------------------------------------- what the figures assume */
+/* One small key in the page's far corner, and what it holds (ui/Assume.tsx). */
+.cr-as { position: relative; z-index: 50; margin-inline-end: -9px; }
+.cr .cr-as-key { position: relative; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 13px; background: none; color: var(--primary); cursor: pointer; transition: background-color 150ms var(--ease); }
+.cr-as-key > svg path[opacity] { opacity: 1; fill: var(--key-tone); transition: fill 180ms var(--ease); }
+.cr .cr-as-key:is(:hover, [aria-expanded="true"]) { background: var(--key-warm); }
+.cr-as-key:is(:hover, [aria-expanded="true"]) > svg path[opacity] { fill: var(--key-tone-hot); }
+.cr .cr-as-key:focus-visible { outline: 2px solid var(--focus); outline-offset: 0; }
+.cr-as-key[data-off]::after { content: ""; position: absolute; top: 6px; inset-inline-end: 6px; width: 9px; height: 9px; border-radius: 50%; background: var(--type-line-hot); box-shadow: 0 0 0 2px #fff; }
+/* the way from the key to what it holds is part of it */
+.cr-as-box::before { content: ""; position: absolute; inset: -14px 0 100%; }
+.cr-as-box { position: absolute; top: calc(100% + 9px); inset-inline-end: 0; width: 274px; padding: 9px; border-radius: 18px; background: #fff; box-shadow: 0 0 0 1px var(--key-line), 0 2px 6px rgb(from var(--plum) r g b / 0.07), 0 24px 46px -18px rgb(from var(--plum) r g b / 0.42); color: var(--ink); transform-origin: top left; }
+.cr .cr-as-line { display: flex; align-items: center; justify-content: space-between; gap: 14px; width: 100%; height: 46px; padding: 0 11px; border: 0; border-radius: 12px; background: none; font-size: 16px; font-weight: 500; text-align: start; white-space: nowrap; transition: background-color 140ms var(--ease); }
+.cr .cr-as-line:hover { background: var(--key-warm); }
+.cr-as label.cr-as-line { cursor: text; }
+.cr-as button.cr-as-line { cursor: pointer; }
+.cr .cr-as-src { display: flex; align-items: center; justify-content: space-between; width: 100%; height: 40px; margin: 0; padding: 0 11px; border: 0; border-radius: 12px; background: none; font-size: 15px; font-weight: 400; color: var(--lgr-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cr button.cr-as-src { cursor: pointer; }
+.cr button.cr-as-src:hover { background: var(--key-warm); color: var(--ink); }
+.cr-as :is(.cr-as-line, .cr-as-src):focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.cr-rate-well {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 1px;
+  min-width: 44px;
+  height: 30px;
+  padding-inline: 3px;
+  border-bottom: 1.5px solid var(--type-line);
+  border-radius: 4px 4px 0 0;
+  direction: ltr;
+  font-size: 16px;
+  line-height: 29px;
+  transition: border-color 150ms var(--ease), background-color 150ms var(--ease), box-shadow 150ms var(--ease);
+}
+.cr-as-line:hover .cr-rate-well { border-bottom-color: var(--type-line-hot); }
+.cr-rate-well:focus-within { border-bottom-color: var(--type-line-hot); background: var(--key-warm); box-shadow: 0 1px 0 var(--type-line-hot); }
+.cr .cr-rate-well input { min-width: 1ch; max-width: 6ch; margin: 0; padding: 0; border: 0; outline: none; background: none; font: inherit; font-weight: 600; text-align: right; color: var(--ink); font-variant-numeric: tabular-nums; appearance: textfield; field-sizing: content; }
+.cr-rate-well input::-webkit-inner-spin-button { display: none; }
+.cr-rate-well i { font-style: normal; font-size: 14px; font-weight: 500; color: var(--lgr-2); }
+
+/* ------------------------------------------ the anchors, over their column */
+.lgr-root[data-design="credis"][data-sheet="clear"][data-v="v105"] .cr-view .lgr-table thead {
+  .lgr-th-anchor { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
+  .lgr-anchor-key { position: relative; display: grid; place-items: center; flex: none; width: 24px; height: 24px; margin-block: -4px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--ax-deep); cursor: pointer; transition: background-color 150ms var(--ease), color 150ms var(--ease); }
+  .lgr-anchor-key > svg { width: 1.12em; height: 1.12em; transition: rotate 460ms var(--cr-out); }
+  /* the key is small, the place to press it is not */
+  .lgr-anchor-key::after { content: ""; position: absolute; inset: -8px -3px; }
+  .lgr-anchor-key:hover { background: var(--key-warm); }
+  .lgr-anchor-key:hover > svg { rotate: 90deg; }
+  .lgr-anchor-key:active { background: var(--key-warm-2); }
+  .lgr-anchor-key:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--focus); }
+  .lgr-anchor-key[aria-busy="true"] > svg { animation: cr-round 760ms linear infinite; }
+}
+@keyframes cr-round { to { rotate: 360deg; } }
+
+/* the name of a sign */
+.cr-tip { position: fixed; z-index: 160; padding: 7px 13px 8px; border-radius: 11px; background: var(--plum, #3a0f2c); box-shadow: 0 10px 24px -10px rgb(from var(--plum) r g b / 0.7); color: #fff; font-family: "Google Sans Variable", "Assistant", system-ui, sans-serif; font-size: 15px; font-weight: 500; line-height: 20px; white-space: nowrap; pointer-events: none; transform-origin: top; }
+.cr-tip::before { content: ""; position: absolute; top: -4px; left: 50%; width: 11px; height: 11px; margin-left: -5.5px; border-radius: 3px 0 0 0; background: inherit; rotate: 45deg; }
+
+/* ------------------------------------------------- the logo's colour sets */
+.cr-tones { position: relative; z-index: 60; }
+.cr .cr-logo { display: block; margin: -8px -10px; padding: 8px 10px; border: 0; border-radius: 13px; background: none; cursor: pointer; transition: background-color 150ms var(--ease); }
+.cr .cr-logo:is(:hover, [aria-expanded="true"]) { background: var(--key-warm); }
+.cr .cr-logo:focus-visible { outline: 2px solid var(--focus); outline-offset: 0; }
+.cr-tone-box { position: absolute; top: calc(100% + 14px); inset-inline-start: -10px; display: grid; grid-template-columns: repeat(3, 124px); gap: 6px; padding: 10px; border-radius: 20px; background: #fff; box-shadow: 0 0 0 1px var(--key-line), 0 2px 6px rgb(from var(--plum) r g b / 0.07), 0 26px 50px -18px rgb(from var(--plum) r g b / 0.42); transform-origin: top right; }
+.cr .cr-tone-box > button { display: grid; padding: 5px; border: 0; border-radius: 15px; background: none; cursor: pointer; transition: background-color 150ms var(--ease); }
+.cr .cr-tone-box > button:hover { background: var(--key-warm); }
+.cr .cr-tone-box > button[aria-checked="true"] { box-shadow: inset 0 0 0 2px var(--ax); }
+.cr .cr-tone-box > button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+/* the mark on its ground, and its accent along the foot of it */
+.cr-tone-box > button > span { position: relative; display: grid; grid-template-columns: 5fr 3fr 2fr; place-items: end stretch; overflow: hidden; width: 100%; height: 66px; border-radius: 10px; }
+.cr-tone-box > button > span > svg { position: absolute; inset: 0 0 6px; margin: auto; }
+.cr-tone-box > button > span > i { height: 6px; }
+html[data-toning]::view-transition-old(root) { animation: none; }
+html[data-toning]::view-transition-new(root) { animation: tone-out 620ms cubic-bezier(0.5, 0, 0.2, 1); mix-blend-mode: normal; }
+@keyframes tone-out { from { clip-path: circle(0 at var(--tone-from)); } to { clip-path: circle(var(--tone-far) at var(--tone-from)); } }
+
+/* --------------------------------------------------- the copy of a mortgage */
+.cr-ask.cp { z-index: 120; }
+.cp-box { width: min(100%, 440px); overflow: hidden; border-radius: 26px; background: #fff; color: var(--ink); box-shadow: 0 2px 6px rgb(from var(--plum) r g b / 0.12), 0 34px 80px -20px rgb(from var(--plum) r g b / 0.6); font-size: 16px; font-variant-numeric: tabular-nums; }
+.cp-today { position: relative; z-index: 1; padding: 24px 28px 22px; background: var(--plum); color: #fff; }
+.cp-today > h2 { margin: 0; padding-inline-end: 40px; font-size: 24px; font-weight: 700; line-height: 30px; letter-spacing: -0.022em; }
+.cp-today > p { overflow: hidden; margin: 2px 0 0; font-size: 16px; line-height: 22px; color: rgba(255, 255, 255, 0.78); text-overflow: ellipsis; white-space: nowrap; }
+.cp-today > dl { display: flex; margin: 18px 0 0; }
+.cp-today > dl > div { flex: 1 1 auto; padding-inline-start: 18px; border-inline-start: 1px solid rgba(255, 255, 255, 0.2); }
+.cp-today > dl > div:first-child { padding-inline-start: 0; border: 0; }
+.cp-today dt { font-size: 14.5px; color: rgba(255, 255, 255, 0.78); }
+.cp-today dd { margin: 1px 0 0; }
+.cp-num { display: inline-flex; align-items: baseline; direction: ltr; font-size: 19px; font-weight: 600; letter-spacing: -0.015em; }
+.cp :is(.cp-num, .cp-sum strong) > i { margin-inline-end: 0.05em; font-size: 0.74em; font-style: normal; font-weight: 500; }
+.cp-x { position: absolute; top: 18px; inset-inline-end: 18px; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 12px; background: none; color: #fff; cursor: pointer; transition: background-color 150ms var(--ease); }
+.cp-x:hover { background: rgba(255, 255, 255, 0.14); }
+.cp-x:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+.cp-copy { display: grid; padding: 22px 28px 28px; }
+.cp-sum > span { font-size: 16px; font-weight: 500; }
+.cp-sum > strong { display: flex; align-items: baseline; justify-content: flex-end; direction: ltr; font-size: 52px; font-weight: 700; line-height: 60px; letter-spacing: -0.035em; }
+.cp-sum number-flow-react { --number-flow-mask-height: 0.08em; line-height: 1.1; }
+.cp-fee { display: flex; align-items: center; gap: 11px; height: 48px; margin: 10px -12px 0; padding: 0 12px; border: 0; border-radius: 13px; background: none; color: inherit; font: inherit; font-weight: 500; text-align: start; cursor: pointer; transition: background-color 150ms var(--ease); }
+.cp-fee:hover { background: var(--key-warm); }
+.cp-fee:focus-visible, .cp .cr-key:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.cp-note { margin: 10px 0 0; font-size: 15px; line-height: 21px; color: var(--lgr-2); }
+.cp .cr-key { width: 100%; height: 52px; margin-top: 20px; border-radius: 16px; background: var(--primary); box-shadow: none; color: #fff; font: inherit; font-size: 17px; font-weight: 600; }
+.cp .cr-key:hover { background: var(--plum-2); }
+
+/* THE BAR GIVES WAY A STEP AT A TIME, and only as far as it must (useFit, Board.tsx: it is measured, because what stands in it changes with
+   the mix, its names and what is typed). First two tools stand by their signs and say their names to the hand, then Excel and the way back of the anchors, then the mix's
+   name goes, then the amount's; the tools go last. */
+.lgr-root[data-design="credis"][data-sheet="clear"][data-v="v105"] .cr-viewbar:not([data-fit="0"]) .v5-sheet-tools .lgr-btn.lgr-btn:not(.lgr-btn-excel),
+.lgr-root[data-design="credis"][data-sheet="clear"][data-v="v105"] .cr-viewbar:not([data-fit="0"], [data-fit="1"]) .lgr-anchor-bar .lgr-btn.lgr-btn,
+.lgr-root[data-design="credis"][data-sheet="clear"][data-v="v105"] .cr-viewbar:not([data-fit="0"], [data-fit="1"]) .v5-sheet-tools .lgr-btn.lgr-btn.lgr-btn { gap: 0; padding-inline: 9px; font-size: 0 !important; }
+.cr-viewbar:is([data-fit="3"], [data-fit="4"], [data-fit="5"]) .cr-held > span:first-child { display: none; }
+.lgr-root[data-design="credis"][data-sheet="clear"][data-v="v105"] .cr-viewbar:is([data-fit="4"], [data-fit="5"]) .lgr-target-field > span { display: none; }
+.lgr-root[data-design="credis"][data-sheet="clear"][data-v="v105"] .cr-viewbar[data-fit="5"] .v5-sheet-tools { display: none; }
+
+/* ------------------------------------------------------------ smaller screens */
+@media (max-width: 1600px) {
+  .lgr-root[data-design="credis"][data-sheet="clear"][data-v="v105"] {
+    :is(.cr-readings, .cr-slot) .v5-join.v5-join, .cr-slot .lgr-anchor-bar { height: 40px; padding: 3px; border-radius: 13px; }
+    :is(.cr-readings, .cr-slot) .lgr-btn.lgr-btn { padding-inline: 10px 11px; gap: 7px; font-size: 14.5px; }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cr-optimize path, .xl-sheet { transition: none; transform: none !important; }
+  .xl[data-state="busy"] .xl-sheet > path { animation: none; }
+}
+
+/* ============================================================ a mix is made */
+/* Its tab comes lit: the ground is warm and lets go, the line under its name swells for a moment, and the light runs on into the figures it
+   opens (.cr-figs), because tab and place are one ground. What was on the sheet is held over the new table and fades (Pass.tsx). */
+@property --f { syntax: "<color>"; inherits: true; initial-value: #fff; }
+.lgr-root[data-design="credis"] {
+  .cr-plate[data-fresh] { animation: cr-lit 2300ms cubic-bezier(0.4, 0, 0.3, 1) both; }
+  .cr-plate[data-fresh] > b { animation: cr-line 900ms cubic-bezier(0.3, 0, 0.2, 1); }
+  .cr-figs { position: relative; }
+  .cr-figs > * { position: relative; }
+  .cr-figs[data-fresh]::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(var(--t95), rgb(from var(--t95) r g b / 0));
+    pointer-events: none;
+    animation: cr-lit-place 2300ms cubic-bezier(0.4, 0, 0.3, 1) both;
+  }
+  .cr-gone { position: absolute; z-index: 5; inset-inline: 0; overflow: clip; background: #fff; pointer-events: none; }
+  .cr-sheet { position: relative; }
+  /* what a proposal's row has and today's has not */
+  .cr-slot :is(.lgr-target, .lgr-anchor-bar) { transition: opacity 320ms var(--ease), translate 420ms var(--cr-out); }
+  @starting-style { .cr-slot :is(.lgr-target, .lgr-anchor-bar) { opacity: 0; translate: 14px 0; } }
+}
+@keyframes cr-lit { 0%, 34% { --f: var(--t95); } 100% { --f: #fff; } }
+@keyframes cr-lit-place { 0% { opacity: 0; } 14%, 34% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes cr-line { 40% { height: 6px; bottom: calc(var(--line-up) - 2px); } }
+@media (prefers-reduced-motion: reduce) {
+  .lgr-root[data-design="credis"] .cr-plate[data-fresh] > b { animation: none; }
+}

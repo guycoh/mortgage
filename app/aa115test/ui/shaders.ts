@@ -119,145 +119,21 @@ void main() {
   vec3 n = normalize(vNormal) * (gl_FrontFacing ? 1.0 : -1.0);
   vec3 ink = texture2D(uMap, vUv).rgb;
   // the back shows what is printed on the front, faintly
-  vec3 paper = gl_FrontFacing ? ink : mix(vec3(0.968, 0.976, 0.99), ink, 0.16);
+  vec3 paper = gl_FrontFacing ? ink : mix(vec3(0.99, 0.974, 0.982), ink, 0.16);
 
   float d = dot(n, SUN) - SUN.z;
   float lit = 1.0 + (d < 0.0 ? d * 0.62 : d * 0.1);
   float shade = uUnder * (0.05 + 0.2 * exp(-(1.0 - vUv.x) * 2.6));
   lit = clamp(lit - shade, 0.0, 1.05);
-  vec3 col = paper * mix(vec3(0.47, 0.54, 0.7), vec3(1.0), lit);
+  vec3 col = paper * mix(vec3(0.66, 0.52, 0.6), vec3(1.0), lit);
 
   // the cut edge of the sheet
   float edge = 1.0 - smoothstep(0.0, 1.3, min(e.x, e.y));
-  col = mix(col, vec3(0.70, 0.755, 0.85), edge * 0.6);
+  col = mix(col, vec3(0.85, 0.76, 0.81), edge * 0.6);
   gl_FragColor = vec4(col, 1.0) * (cover * uAlpha);
 }
 `;
 
-/* ---------------------------------------------------------------- the strips */
-export const STRIP_VERT = /* glsl */ `
-${COMMON}
-attribute vec4 aFrom;  // centre and size on the page
-attribute vec4 aTo;    // centre and size on the band
-attribute vec2 aCut;   // the part of the page it carries, bottom and top
-attribute vec4 aMark;  // the printed line: from, to, middle, half height (page units, 0..1)
-attribute vec3 aInk;
-attribute vec4 aTime;  // marked at, leaves at, how high it flies, which way it turns
-uniform vec3 uPos;
-uniform vec4 uQuat;
-uniform float uScale;
-uniform float uLift;
-uniform float uT;
-uniform float uFly;
-varying vec2 vUv;
-varying vec3 vNormal;
-varying float vHeight;
-varying vec3 vInk;
-varying vec4 vMark;
-varying float vMarked;
-varying float vLand;
-varying vec2 vAt;
-
-vec3 along(float e, vec3 a, vec3 b, vec3 c, vec3 d) {
-  float i = 1.0 - e;
-  return i * i * i * a + 3.0 * i * i * e * b + 3.0 * i * e * e * c + e * e * e * d;
-}
-
-vec3 strip(vec2 q, float t, float loose) {
-  // leaves gently, arrives slowing down
-  float e = mix(t * t * (3.0 - 2.0 * t), 1.0 - pow(1.0 - t, 3.0), t);
-  vec3 a = uPos + turned(uQuat, vec3(aFrom.xy, uLift) * uScale);
-  vec3 d = vec3(aTo.xy, 0.0);
-  vec3 way = d - a;
-  vec3 b = a + vec3(way.x * 0.06, way.y * 0.1, aTime.z);
-  vec3 c = d + vec3(-way.x * 0.2, -way.y * 0.02 - 26.0, aTime.z * 0.55);
-  vec3 mid = along(e, a, b, c, d);
-
-  float w = mix(aFrom.z * uScale, aTo.z, soft(0.16, 0.9, e));
-  float h = mix(aFrom.w * uScale, aTo.w, soft(0.5, 0.98, e));
-
-  // it turns over once, and the turn runs along it like a ribbon
-  float run = aTime.w > 0.0 ? q.x + 0.5 : 0.5 - q.x;
-  float over = soft(0.0, 1.0, clamp(t * 1.62 - 0.16 - 0.42 * run, 0.0, 1.0));
-  float ang = PI * over * sign(aTime.w) + loose * 0.22 * sign(aTime.w) * (1.0 - t);
-  float air = sin(PI * clamp(t, 0.0, 1.0));
-  vec3 at = vec3(q.x * w, q.y * h * cos(ang), q.y * h * sin(ang));
-  at.z += sin(q.x * 5.2 + t * 8.0 + aFrom.y) * air * min(w, 240.0) * 0.085;
-  at.y += sin(q.x * 3.1 - t * 5.0 + aFrom.y * 0.7) * air * min(w, 240.0) * 0.05;
-  // a long one tips less, or its ends would sweep the whole screen
-  float roll = air * 0.3 * aTime.w * min(1.0, 230.0 / w);
-  at.xy = mat2(cos(roll), sin(roll), -sin(roll), cos(roll)) * at.xy;
-  at.z += loose * 9.0 * (1.0 - t);
-  return mid + at;
-}
-
-void main() {
-  vec2 q = position.xy;
-  float t = clamp((uT - aTime.y) / uFly, 0.0, 1.0);
-  // the page comes apart a moment before its strips leave
-  float loose = soft(aTime.y - 210.0, aTime.y, uT);
-  vec3 world = strip(q, t, loose);
-  vec3 dx = strip(q + vec2(0.006, 0.0), t, loose) - world;
-  vec3 dy = strip(q + vec2(0.0, 0.05), t, loose) - world;
-  vNormal = normalize(cross(dx, dy));
-  vUv = vec2(q.x + 0.5, mix(aCut.x, aCut.y, q.y + 0.5));
-  vInk = aInk;
-  vMark = aMark;
-  vMarked = clamp((uT - aTime.x) / 240.0, 0.0, 1.0);
-  vLand = soft(0.72, 1.0, t);
-  vAt = world.xy;
-  vHeight = 0.0;
-  ${PROJECT}
-}
-`;
-
-export const STRIP_FRAG = /* glsl */ `
-${COMMON}
-uniform sampler2D uMap;
-uniform float uAlpha;
-uniform vec4 uBand;    // the band's box: centre and half size
-uniform float uRound;
-varying vec2 vUv;
-varying vec3 vNormal;
-varying float vHeight;
-varying vec3 vInk;
-varying vec4 vMark;
-varying float vMarked;
-varying float vLand;
-varying vec2 vAt;
-
-void main() {
-  float thrown = uAlpha * (1.0 - vLand);
-  ${SHADE}
-  vec3 n = normalize(vNormal) * (gl_FrontFacing ? 1.0 : -1.0);
-  float d = dot(n, SUN) - SUN.z;
-  float alpha = uAlpha;
-  vec3 col;
-  if (gl_FrontFacing) {
-    vec3 paper = texture2D(uMap, vUv).rgb;
-    // the line it is printed on takes its colour, from the right as it is read
-    float done = 1.0 - pow(1.0 - vMarked, 3.0);
-    float from = mix(vMark.y, vMark.x, done);
-    vec2 px = fwidth(vUv) + 1e-6;
-    float inX = clamp((vUv.x - from) / px.x + 0.5, 0.0, 1.0) * clamp((vMark.y - vUv.x) / px.x + 0.5, 0.0, 1.0);
-    float inY = clamp((vMark.w - abs(vUv.y - vMark.z)) / px.y + 0.5, 0.0, 1.0);
-    paper = mix(paper, vInk, inX * inY * step(0.001, vMarked));
-    float lit = clamp(1.0 + (d < 0.0 ? d * 0.62 : d * 0.1), 0.0, 1.05);
-    col = paper * mix(vec3(0.47, 0.54, 0.7), vec3(1.0), lit);
-  } else {
-    // the other side is the colour of its track, with the sheen of coated paper
-    float lit = 1.0 + (d < 0.0 ? d * 0.6 : d * 0.55);
-    vec3 h = normalize(SUN + vec3(0.0, 0.0, 1.0));
-    float shine = max(0.0, pow(max(0.0, dot(n, h)), 26.0) - pow(h.z, 26.0)) * 0.34;
-    col = mix(vInk * vec3(0.5, 0.52, 0.62), vInk, clamp(lit, 0.0, 1.0)) + max(0.0, lit - 1.0) * 0.5 * vInk + shine;
-  }
-  // the band has round ends
-  vec2 e = abs(vAt - uBand.xy) - uBand.zw + uRound;
-  float past = min(max(e.x, e.y), 0.0) + length(max(e, 0.0)) - uRound;
-  alpha *= mix(1.0, clamp(0.5 - past, 0.0, 1.0), vLand);
-  gl_FragColor = vec4(col, 1.0) * alpha;
-}
-`;
 
 /* ---------------------------------------------------------------- the shadow */
 export const FULL_VERT = /* glsl */ `
@@ -293,6 +169,6 @@ varying vec2 vUv;
 void main() {
   vec2 s = texture2D(uMap, vUv).rg;
   float a = min(0.42, s.r * 0.13 + s.g * 0.32);
-  gl_FragColor = vec4(vec3(0.075, 0.118, 0.263) * a, a);
+  gl_FragColor = vec4(vec3(0.2, 0.05, 0.15) * a, a);
 }
 `;

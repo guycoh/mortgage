@@ -34,7 +34,7 @@ import {
   WarningCircle,
   X,
 } from "@phosphor-icons/react";
-import { extractPages, reportFromPages } from "@/lib/credit-parser/extract.client";
+import { extractPages, reportFromPages } from "../lib/reader/extract.client";
 import { isCreditReport } from "@/lib/credit-parser/detect";
 import { parseBankStatement } from "@/lib/bank-parser";
 import { assembleDrop, type PdfPart } from "@/lib/bank-parser/assemble";

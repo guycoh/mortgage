@@ -79,7 +79,7 @@ export type SolverDebt = {
   bullet?: boolean;
   /** Typed month-one payment (the board's figure). */
   monthly: number;
-  /** Bank affordability charge while kept, including the income effect of a consumer loan. */
+  /** What the debt weighs against the income while kept: at a bank with the income effect of a consumer loan, at another lender its whole payment. */
   bankCharge?: number;
   /** Every future payment, per economy, ₪. */
   paid: Vec;
@@ -319,6 +319,12 @@ export type Spec = {
   unlock?: string[];
   /** Payment cap from income (329 §5), on the housing-secured payment. */
   ptiCap: number | null;
+  /**
+   * Another borrower pays `share` of the mortgage (ClientProfile.coPays). ptiCap holds the most he pays; this holds the rest of it:
+   * what he pays falls with the mortgage's payment, and none of it is on a loan. Every payment less his share of the mortgage's
+   * stays under `cap`. All-purpose money counts as the mortgage's only where nothing but the mortgage can move into it.
+   */
+  ptiCo?: { share: number; cap: number };
   /** LTV: property value, the housing cap, the all-purpose total cap. */
   ltv: { value: number; housing: number; withAp: number } | null;
   /**
@@ -577,6 +583,11 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
   // to the left. Refinancing a loan releases its deduction exactly once.
   const charge = (d: SolverDebt) => includeExpenses && d.bankCharge != null ? d.bankCharge : d.group === "mortgage" ? d.monthly : 0;
   const mortgageMonthly = sum(debts.map(charge));
+  // (Another borrower's share of the mortgage: Spec.ptiCo.)
+  const co = s.ptiCap !== null && s.ptiCo ? s.ptiCo : null;
+  const coOnAp = co && cureAll === 0 && movable.every((d) => d.group === "mortgage") ? co.share : 0;
+  const lessCo = (d: SolverDebt) => (co && d.group === "mortgage" ? 1 - co.share : 1);
+  const colCo = (c: Column) => (co ? 1 - (c.segment === "housing" ? co.share : coOnAp) : 1);
 
   const needH = movable.some((d) => d.segment === "housing");
   const needAp = movable.some((d) => d.segment === "allPurpose") || cureAll > 0;
@@ -631,6 +642,7 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
   const keptCost = sum(debts.map(costOfDebt));
   if (s.typedCostCap != null) C.set("tcost", { max: (s.typedCostCap - keptCost) / U });
   if (s.ptiCap !== null) C.set("pti", { max: s.ptiCap - mortgageMonthly });
+  if (co) C.set("ptico", { max: co.cap - sum(debts.map((d) => charge(d) * lessCo(d))) });
   const capAt = (k: number) => (Array.isArray(s.peakCap) ? s.peakCap[k] ?? s.peakCap[s.peakCap.length - 1] : (s.peakCap as number));
   // A guard row no mix can reach is left out: every debt kept at its own payment
   // there, plus all the money that could be lent at the dearest column there, is
@@ -768,6 +780,7 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
     if (s.typedInterestCap != null) add(v, "tint", c.typedInterest);
     if (s.typedCostCap != null) add(v, "tcost", c.typedPaid - 1);
     if (s.ptiCap !== null) add(v, "pti", (bankLaw ? c.bankInterest ?? c.monthly : c.monthly) * U);
+    if (co) add(v, "ptico", (bankLaw ? c.bankInterest ?? c.monthly : c.monthly) * U * colCo(c));
     for (const g of pkRows) add(v, g.row, c.early[g.k][g.i] * U);
     if (aheadCap) aheadCap.forEach((_, j) => add(v, AH(j), c.ahead?.[j] ?? 0));
     guardAt.forEach((g, j) => add(v, GA(j), (g.col[c.key] ?? 0) * U));
@@ -826,6 +839,7 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
       // whole shekels, so keeping the master stays feasible at the budget itself.
       if (s.budget !== null) add(o, "budget", ROUNDING);
       if (s.ptiCap !== null) add(o, "pti", ROUNDING);
+      if (co) add(o, "ptico", ROUNDING);
       if (s.balanceT) add(o, "trel", ROUNDING);
       C.set(`up:${tk}`, { max: 0 });
       C.set(`lo:${tk}`, { min: 0 });
@@ -954,6 +968,7 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
     if (s.typedInterestCap != null) put("tint", -d.typedInterest / U);
     if (s.typedCostCap != null) put("tcost", -costOfDebt(d) / U);
     if (s.ptiCap !== null) put("pti", -charge(d));
+    if (co) put("ptico", -charge(d) * lessCo(d));
     if ((s.lendMin ?? 0) > 0 && cureAll === 0) put(seg === "h" ? "sz_h" : "sz_ap", -1);
     for (const g of pkRows) put(g.row, -d.early[g.k][g.i]);
     if (aheadCap) aheadCap.forEach((_, j) => put(AH(j), -(d.ahead?.[j] ?? 0) / U));
@@ -1106,6 +1121,19 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
     const x = (val.get(`x:${c.key}`) ?? 0) * U;
     if (x > 0.5) amounts[c.key] = x;
   }
+  // One term per track holds in the solver to its tolerance: a few shekels can be left on a second term. They are the first
+  // one's. (Left there, a later step raised ₪1 to the smallest loan a mix is built on: two loans on one track, a payment
+  // ₪1,700 higher, and the goal had no offer. Fuzz 193, 2026-12-24.)
+  if (oneTerm && !relaxed) {
+    const main = new Map<string, string>();
+    for (const c of use) if (amounts[c.key] && amounts[c.key] > (amounts[main.get(famOf(c)) ?? ""] ?? 0)) main.set(famOf(c), c.key);
+    for (const c of use) {
+      const to = main.get(famOf(c));
+      if (!to || to === c.key || !amounts[c.key] || amounts[c.key] >= DUST) continue;
+      amounts[to] += amounts[c.key];
+      delete amounts[c.key];
+    }
+  }
   const zOf = (d: SolverDebt) => {
     const k = zConst(d.id);
     return k === null ? val.get(`z:${d.id}`) ?? 0 : k;
@@ -1115,11 +1143,16 @@ function solveOnceInner(debts: SolverDebt[], colsIn: Column[], s: Spec, relaxed:
   // row can change the branching order (and the winner at a node limit).
   // The first problem is a relaxation: charges can only increase. Check
   // unrounded amounts and fractional decisions too, before any plan escapes.
-  if (bankLaw && s.ptiCap !== null && !includeExpenses && debts.some((d) => (d.bankCharge ?? 0) > charge(d))) {
+  if (s.ptiCap !== null && !includeExpenses && debts.some((d) => (d.bankCharge ?? 0) > charge(d))) {
     const held = sum(debts.map((d) => (d.bankCharge ?? charge(d)) * (movable.includes(d) ? 1 - zOf(d) : 1)));
-    const fresh = sum(use.map((c) => (val.get(`x:${c.key}`) ?? 0) * U * (c.bankInterest ?? c.monthly)));
+    const fresh = sum(use.map((c) => (val.get(`x:${c.key}`) ?? 0) * U * (bankLaw ? c.bankInterest ?? c.monthly : c.monthly)));
     if (held + fresh + ROUNDING * Object.keys(amounts).length > s.ptiCap + 1e-6)
       return solveOnceInner(debts, colsIn, s, relaxed, oneTerm, cap, true);
+    if (co) {
+      const his = sum(debts.map((d) => (d.bankCharge ?? charge(d)) * lessCo(d) * (movable.includes(d) ? 1 - zOf(d) : 1)));
+      const ours = sum(use.map((c) => (val.get(`x:${c.key}`) ?? 0) * U * (bankLaw ? c.bankInterest ?? c.monthly : c.monthly) * colCo(c)));
+      if (his + ours + ROUNDING * Object.keys(amounts).length > co.cap + 1e-6) return solveOnceInner(debts, colsIn, s, relaxed, oneTerm, cap, true);
+    }
   }
   const anyH = refinance.some((id) => debts.find((d) => d.id === id)!.segment === "housing");
   // An all-purpose file is opened for refinanced consumer debt, or to bring a kept debt current.
@@ -1189,6 +1222,8 @@ const better = (a: Plan, b: Plan) => a.ok && (!b.ok || a.objective < b.objective
 /** A starting point another goal reached: which debts moved and each track's term. */
 export type Seed = { refinance: string[]; terms: Record<string, number> };
 
+/** Less than this on a second term of a track is the solver's rounding, and no loan. */
+const DUST = 100;
 /** A column's track family: its track, its schedule when it is a balloon, and its segment (one term per family). */
 export const famOf = (c: { track: string; segment: string; sched?: number }) => `${c.track}${c.sched === 3 || c.sched === 4 ? `~${c.sched}` : ""}|${c.segment}`;
 

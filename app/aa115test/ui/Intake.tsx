@@ -2,17 +2,18 @@
 
 // THE DOCUMENT, FROM THE CURSOR TO THE TABLE.
 //
-// One sheet of paper does the whole journey. It lies on the upload area; when a
-// file is dragged over the window it goes to the file and is carried by it;
-// dropped, it goes back to its place and is read, page by page, in the client's
-// own layout; then the page is taken apart, a strip for every debt, and each
-// strip lands as that debt's share of the mix band. What is left of the paper
-// becomes the document's button beside the client's name.
+// The sheet lies on the upload area; when a file is dragged over the window it
+// goes to the file and is carried by it. Let go of, it goes into THE READER: the
+// credis mark, with the client's own pages running through it. When the debts
+// are found they light up on the page they are printed on, and each one lands as
+// its share of the mix band, while the mark goes to its place in the key that
+// builds a better mix.
 //
-// This file decides when; stage.ts says what a stage must be able to do, and
-// scene.ts (three.js) or flat.ts (no graphics card) draws it. Nothing here can
-// hold the advisor up: the board is live from the moment the debts take off, any
-// key or click ends it, and without a stage the documents simply load.
+// This file decides when. stage.ts says what can carry the sheet, and scene.ts
+// (three.js) or flat.ts (no graphics card) draws it; reader.ts is the rest.
+// Nothing here can hold the advisor up: the board is live from the moment the
+// debts take off, any key or click ends it, and without motion the documents
+// simply load.
 
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { RawPage } from "@/lib/credit-parser/types";
@@ -20,6 +21,7 @@ import type { ImportedLoan } from "@/app/aa115test/_102/lib/credit";
 import { planFlight } from "./flight";
 import { JourneyContext, useJourney } from "./journey";
 import { paperOf, type Paper } from "./paper";
+import { Reader } from "./reader";
 import { boxOf, DOCS, type Mode, type Stage } from "./stage";
 import "./intake.css";
 
@@ -62,6 +64,7 @@ export default function Intake({
   rejects,
   reading,
   rows,
+  found,
   documents,
   lift,
 }: {
@@ -73,6 +76,8 @@ export default function Intake({
   reading: Reading | null;
   /** What the client owes today, as the board has it. */
   rows: ImportedLoan[];
+  /** Every line of today's mix, guarantees too: what its tab counts. */
+  found: number;
   /** How many documents the board holds. */
   documents: number;
   /** The pointer is on בחירת קבצים. */
@@ -82,12 +87,15 @@ export default function Intake({
   const phase = useJourney((m) => m.phase);
   const layer = useRef<HTMLDivElement>(null);
   const stage = useRef<Stage | null>(null);
+  const reader = useRef<Reader | null>(null);
+  /** Where the mouse was last: a file is let go of there. */
+  const hand = useRef<{ x: number; y: number } | null>(null);
   const [ready, setReady] = useState(0);
   const [carried, setCarried] = useState(1);
-  const now = useRef({ start, rows, documents, rejects, reading });
-  now.current = { start, rows, documents, rejects, reading };
+  const now = useRef({ start, rows, found, documents, rejects, reading });
+  now.current = { start, rows, found, documents, rejects, reading };
   /** Taken at the drop: what was on the board before this document. */
-  const before = useRef({ documents: 0, ids: new Set<string>(), rejects: 0 });
+  const before = useRef({ documents: 0, found: 0, ids: new Set<string>(), rejects: 0 });
   const landing = useRef(0);
   const inks = useRef<Record<number, string>>({});
 
@@ -97,6 +105,7 @@ export default function Intake({
     if (!el || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     let gone = false;
     inks.current = inksOf(el);
+    reader.current = new Reader(el);
     const use = (s: Stage | null) => {
       stage.current?.dispose();
       stage.current = s;
@@ -129,8 +138,8 @@ export default function Intake({
         await flat();
       }
     })();
-    const resize = () => stage.current?.resize();
-    const moved = () => stage.current?.moved();
+    const resize = () => (stage.current?.resize(), reader.current?.moved());
+    const moved = () => (stage.current?.moved(), reader.current?.moved());
     window.addEventListener("resize", resize);
     window.addEventListener("scroll", moved, { passive: true });
     return () => {
@@ -139,6 +148,8 @@ export default function Intake({
       window.removeEventListener("scroll", moved);
       stage.current?.dispose();
       stage.current = null;
+      reader.current?.clear();
+      reader.current = null;
       el.replaceChildren();
     };
   }, []);
@@ -157,6 +168,7 @@ export default function Intake({
       c.x = e.clientX;
       c.y = e.clientY;
       last = t;
+      hand.current = { x: c.x, y: c.y };
       stage.current?.cursor({ ...c }, held);
     };
     const enter = (e: DragEvent) => {
@@ -166,7 +178,10 @@ export default function Intake({
       go(e, true);
     };
     const over = (e: DragEvent) => holds(e) && go(e, true);
-    const move = (e: PointerEvent) => now.current.start && go(e, false);
+    const move = (e: PointerEvent) => {
+      if (now.current.start) go(e, false);
+      else hand.current = { x: e.clientX, y: e.clientY };
+    };
     window.addEventListener("dragenter", enter, true);
     window.addEventListener("dragover", over, true);
     window.addEventListener("pointermove", move, { passive: true });
@@ -180,30 +195,32 @@ export default function Intake({
   /* ------------------------------------------------------ where it belongs */
   const mode: Mode = phase ? "read" : armed ? "carry" : start ? "rest" : "gone";
   const docs = Math.min(DOCS, Math.max(1, phase ? (reading?.files ?? 1) : armed ? carried : 1));
-  useLayoutEffect(() => stage.current?.update({ mode, docs, lift }), [ready, mode, docs, lift]);
-  useLayoutEffect(() => stage.current?.papers(reading?.papers ?? []), [ready, reading]);
+  useLayoutEffect(() => stage.current?.update({ mode, docs, lift, into: mode === "read" ? reader.current?.mouth() : undefined }), [ready, mode, docs, lift]);
+  useLayoutEffect(() => reader.current?.papers(reading?.papers ?? []), [reading]);
 
   /* ------------------------------------------------------------- the drop */
   const dropped = reading?.n ?? 0;
   useLayoutEffect(() => {
-    if (!dropped || !stage.current) return;
+    if (!dropped || !reader.current) return;
     const s = now.current;
-    before.current = { documents: s.documents, ids: new Set(s.start ? [] : s.rows.map((r) => r.id)), rejects: s.rejects };
+    before.current = { documents: s.documents, found: s.start ? 0 : s.found, ids: new Set(s.start ? [] : s.rows.map((r) => r.id)), rejects: s.rejects };
     if (!s.start && window.scrollY > 0) window.scrollTo({ top: 0, behavior: "smooth" });
     landing.current++;
-    stage.current.clear();
+    stage.current?.clear();
+    // it opens from where the file was let go of, or from the key that chose it
+    const key = document.querySelector(".cr-up .cr-key[data-main]")?.getBoundingClientRect();
+    const at = hand.current ?? (key ? { x: key.left + key.width / 2, y: key.top + key.height / 2 } : { x: window.innerWidth / 2, y: window.innerHeight / 2 });
+    reader.current.open(at, s.start, s.reading?.files ?? 1);
     journey.go("air", s.start);
   }, [dropped, journey]);
 
   const stop = useCallback(
     (refused: boolean) => {
-      const mine = ++landing.current;
-      const away = refused && !now.current.start;
-      if (!away) stage.current?.clear();
+      ++landing.current;
+      if (refused) reader.current?.refuse();
+      else reader.current?.close();
       if (refused) stage.current?.refuse();
       journey.go(null);
-      // over a working board it leaves as the page it was, and is put away after
-      if (away) setTimeout(() => landing.current === mine && stage.current?.clear(), 600);
     },
     [journey]
   );
@@ -211,7 +228,7 @@ export default function Intake({
   const land = useCallback(async () => {
     const mine = ++landing.current;
     const gone = () => landing.current !== mine;
-    const on = stage.current;
+    const on = reader.current;
     const was = before.current;
     const skip = () => on?.skip();
     window.addEventListener("pointerdown", skip, true);
@@ -235,7 +252,7 @@ export default function Intake({
     const end = bar.querySelector(".cr-seg-in");
     if (end) band.round = parseFloat(getComputedStyle(end).borderStartStartRadius) || 0;
 
-    await on.land(sheets, band, inks.current, {
+    await on.land(sheets, band, inks.current, Math.max(1, now.current.found - was.found), {
       fly: () => {
         if (gone()) return;
         journey.go("fly");
@@ -251,10 +268,27 @@ export default function Intake({
     if (!gone()) on.clear();
   }, [journey, stop]);
 
+  // the board was reset in the middle of it: there is nothing to read for any more
+  const had = useRef(documents);
+  useEffect(() => {
+    const less = documents < had.current;
+    had.current = documents;
+    if (!less || !phase) return;
+    ++landing.current;
+    reader.current?.clear();
+    journey.go(null);
+  }, [documents, phase, journey]);
+
   // the documents are on the board: once the last of the drop is in, take off
   useEffect(() => {
     if (phase !== "air" || busy || documents <= before.current.documents) return;
-    const t = setTimeout(land, 60);
+    // (Two reports in one drop, and the board asks about the second: both wait for the answer, and land together.)
+    let t: ReturnType<typeof setTimeout>;
+    const go = () => {
+      if (document.querySelector(".cr-q")) t = setTimeout(go, 80);
+      else land();
+    };
+    t = setTimeout(go, 60);
     return () => clearTimeout(t);
   }, [phase, busy, documents, land]);
 

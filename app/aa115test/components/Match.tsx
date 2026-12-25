@@ -27,8 +27,8 @@ export type Lien = "first" | "second";
 /** What the lenders of the list are asked for, and the client's side of their limits. */
 export type Asking = { amount: number; ltv: number | null; pti: number | null };
 /** One set of words for the whole screen. */
-const WORD: Record<Tone, string> = { high: "גבוהה", mid: "בינונית", low: "נמוכה", maybe: "אולי" };
-const full = (t: Tone) => (t === "maybe" ? "אולי מתאים" : `התאמה ${WORD[t]}`);
+export const WORD: Record<Tone, string> = { high: "גבוה", mid: "בינוני", low: "נמוך", maybe: "לא ידוע" };
+const full = (t: Tone) => `סיכוי ${WORD[t]}`;
 
 /**
  * THE STRENGTH, the one loud thing of the pane: three rising steps, as many full as the match is strong, hollow where too
@@ -37,14 +37,24 @@ const full = (t: Tone) => (t === "maybe" ? "אולי מתאים" : `התאמה $
  * chip. Only a high one is solid green.
  */
 const STEPS: Record<Tone, number> = { high: 3, mid: 2, low: 1, maybe: 0 };
+/** The three steps alone. */
+const Steps = ({ tone }: { tone: Tone }) => (
+  <svg viewBox="0 0 20 18" aria-hidden>
+    {[0, 1, 2].map((i) => (
+      <rect key={i} data-on={i < STEPS[tone] || undefined} style={{ "--s": i } as React.CSSProperties} x={0.8 + i * 6.9} y={11.4 - i * 5.3} width={4.6} height={5.8 + i * 5.3} rx={1.7} />
+    ))}
+  </svg>
+);
+/** One problem at one lender, in a cell of the health panel's table: the same steps, and the word for whoever does not see them. */
+export const StrengthCell = ({ tone, title }: { tone: Tone; title: string }) => (
+  <span className="mx-mt-str" data-tone={tone} data-cell role="img" aria-label={title} title={title}>
+    <Steps tone={tone} />
+  </span>
+);
 export function Strength({ tone, plate = false, whole = false }: { tone: Tone; /** On the card. */ plate?: boolean; /** The full words, where no column says what the word is of. */ whole?: boolean }) {
   return (
     <span className="mx-mt-str" data-tone={tone} data-plate={plate || undefined}>
-      <svg viewBox="0 0 20 18" aria-hidden>
-        {[0, 1, 2].map((i) => (
-          <rect key={i} data-on={i < STEPS[tone] || undefined} style={{ "--s": i } as React.CSSProperties} x={0.8 + i * 6.9} y={11.4 - i * 5.3} width={4.6} height={5.8 + i * 5.3} rx={1.7} />
-        ))}
-      </svg>
+      <Steps tone={tone} />
       {plate || whole ? full(tone) : WORD[tone]}
     </span>
   );
@@ -116,6 +126,8 @@ const TRACKS = [
   { k: "klz", name: "קל״צ" },
 ] as const;
 
+/** What a lender's answer to one problem is called. */
+export const toneOfMark = (m: MarkView): Tone => (m.thin ? "maybe" : m.p >= LIKELY_MIN && !m.past ? "high" : m.p >= CASE_MIN ? "mid" : "low");
 function Mark({ m }: { m: MarkView }) {
   return (
     <li>
@@ -123,7 +135,7 @@ function Mark({ m }: { m: MarkView }) {
       <span className="mx-mt-meter" aria-hidden>
         <i data-thin={m.thin || undefined} style={{ width: `${m.p * 100}%` }} />
       </span>
-      <b>{WORD[m.thin ? "maybe" : m.p >= LIKELY_MIN ? "high" : m.p >= CASE_MIN ? "mid" : "low"]}</b>
+      <b>{WORD[toneOfMark(m)]}</b>
     </li>
   );
 }
@@ -147,7 +159,7 @@ function Card({ r, id, fit, asking: ask, lien, inMix, more, onMore }: { r: Lende
   const ev = useEvidence();
   const tone = toneOf(r);
   const said = heard(ev?.says?.[r.name], fit, ask, lien, (r.marks ?? []).map((m) => m.sign));
-  const tags = [inMix ? "בתמהיל הפתוח" : null, r.own ? "הבנק של היום" : null, r.senior ? "גיל שלישי" : null].filter((x): x is string => !!x);
+  const tags = [inMix ? "בתמהיל הפתוח" : null, r.own ? "הבנק הנוכחי" : null, r.senior ? "גיל שלישי" : null].filter((x): x is string => !!x);
   const swap = calm ? {} : { initial: { opacity: 0, y: 14, filter: "blur(6px)" }, animate: { opacity: 1, y: 0, filter: "blur(0px)" }, exit: { opacity: 0, y: -10, filter: "blur(6px)" }, transition: { duration: 0.32, ease: EASE } };
   return (
     <section className="mx-mt-card" data-tone={tone} aria-live="polite" aria-label={`${r.name}, ${full(tone)}`}>
@@ -180,7 +192,7 @@ function Card({ r, id, fit, asking: ask, lien, inMix, more, onMore }: { r: Lende
             {ask.ltv === null ? "שווי לא הוזן" : `${pc(ask.ltv)} ללקוח`}
           </Fig>
           <Fig name="החזר עד" v={(r.pti ?? 0.5) * 100} unit="%" maybe={r.pti === null} title="מההכנסה נטו">
-            {ask.pti === null ? "הכנסה לא הוזנה" : `${pc(ask.pti)} ללקוח`}
+            {ask.pti === null ? "הכנסה לא הוזנה" : `היום ${pc(ask.pti)}`}
           </Fig>
           <Fig name="תקופה עד" v={r.years} unit="שנים" word>
             {r.minAmount ? (
@@ -289,12 +301,12 @@ export function LenderBoard({ rows, fit, asking, lien, mixKeys = [] }: { rows: L
       <div className="mx-mt-stick" data-more={more || undefined}>
         <Card r={cur.r} id={cur.id} fit={fit} asking={asking} lien={lien} inMix={mixKeys.includes(cur.r.key)} more={more} onMore={setMore} />
         <div className="mx-mt-h" aria-hidden>
-          <span>התאמה</span>
+          <span>סיכוי</span>
           <span>מחיר</span>
           <span>מימון</span>
         </div>
       </div>
-      <div className="mx-mt-list" ref={list} role="radiogroup" aria-label="גופי מימון לפי התאמה" onKeyDown={step}>
+      <div className="mx-mt-list" ref={list} role="radiogroup" aria-label="גופי מימון לפי סיכוי לאישור" onKeyDown={step}>
         {lines.map(({ r, id }, i) => {
           const on = id === cur.id;
           const tone = toneOf(r);

@@ -7,25 +7,21 @@ import { redirect } from "next/navigation";
 import Simulator from "@/app/aa115test/_102/Simulator";
 import { parseTool } from "@/app/aa115test/_102/lib/tools";
 import { LenderMarks } from "./ui/LenderMarks";
-import { CredisLogo, credisIcon, parseBrand } from "./brand/Credis";
+import { CredisLogo, credisIcon } from "./brand/Credis";
 import "./_105/board.css";
 import "../aa107test/ledger.css";
 
-type Search = Promise<{ lead?: string; tool?: string; brand?: string; ui?: string }>;
+type Search = Promise<{ lead?: string; tool?: string; ui?: string }>;
 
-/** The redesign carries the logo; `?brand=` still tries another, `?ui=classic` is the page as it was. */
-const DEFAULT_BRAND = "A-caps-ocean";
-
+/** The redesign carries the logo; `?ui=classic` is the page as it was. */
 export async function generateMetadata({ searchParams }: { searchParams: Search }): Promise<Metadata> {
   const q = await searchParams;
-  const brand = parseBrand(q.brand ?? (q.ui === "classic" ? undefined : DEFAULT_BRAND));
-  return brand ? { title: "CREDIS", icons: { icon: { url: credisIcon(brand), type: "image/svg+xml", sizes: "any" } } } : {};
+  return q.ui === "classic" ? {} : { title: "credis", icons: { icon: { url: credisIcon(), type: "image/svg+xml", sizes: "any" } } };
 }
 
 export default async function Aa111TestPage({ searchParams }: { searchParams: Search }) {
-  const { lead, tool, brand: asked, ui } = await searchParams;
+  const { lead, tool, ui } = await searchParams;
   const classic = ui === "classic";
-  const brand = parseBrand(asked ?? (classic ? undefined : DEFAULT_BRAND));
   const initialTool = parseTool(tool);
 
   const id = Number(lead);
@@ -42,7 +38,7 @@ export default async function Aa111TestPage({ searchParams }: { searchParams: Se
         base="/aa115test"
         autoMix="bounds"
         design={classic ? undefined : "credis"}
-        brand={brand ? <CredisLogo brand={brand} cap={brand.mark === "B" ? 23 : 20} /> : undefined}
+        brand={classic ? undefined : <CredisLogo />}
       />
     </LenderMarks>
   );

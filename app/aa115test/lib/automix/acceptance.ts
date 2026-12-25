@@ -10,8 +10,11 @@
 // says how strong the match is and never how many were taken or refused. Too little known is said as אולי. Past deals are evidence of who a lender takes, never of a good mix.
 //
 // How it is read:
-//   A mark is defined on the credit report exactly as signsOf reads it here, so the evidence and the client are measured by
-//   one rule.
+//   A mark is defined on the credit report exactly as record.ts reads it, so the evidence and the client are measured by
+//   one rule, and the client's report is read as it stood on the day of the answer.
+//   A lender's own mortgage customers are left out: a bank that reschedules its own late loan has not taken a late client.
+//   Arrears on a mortgage are a mark of their own (2026-12-23): under one mark with a late overdraft or card, a bank that
+//   took clients of the second kind was said to suit those of the first, whom banks hardly ever took.
 //   Per lender and mark, how many clients with it were approved and how many refused. Few answers are pulled to 0.4: a lender
 //   nobody with this mark was sent to is a case to ask about, not one that takes it and not one that refuses.
 //   Where a lender approved many and hardly one had a mark that is common among the office's clients, the missing ones count
@@ -21,118 +24,75 @@
 //   Two other readings were tried on the same clients and told approvals from refusals less well: how rare the mark is among
 //   those a lender approved, and the hardest mark alone.
 // Refusals are written down less often than approvals, so "takes" is better supported than "refuses".
+// What it does not know: which of two lenders that both take such clients will take this one. On clients the table was not
+// built from, its order found the lender that said yes no more often than going by who approves most (2026-12-24). The level
+// (takes, sometimes, hardly) is what the evidence supports.
 
 import type { Analysis } from "@/app/aa115test/_102/lib/analysis";
 import type { Product } from "./lender-book";
 import { ACCEPTANCE_DATA } from "./acceptance-data";
+import { depthOf, recordOf, type Depth, type Late, type Sign, type Year } from "./record";
 import { SAID_MARKS, type SaidMark, type SaidOn } from "./said";
+import { isPast, togetherOf, toleranceOf, type Tolerance } from "./tolerance";
 
-/** A mark on the credit report, as an underwriter reads it. */
-export type Sign = "ret" | "arr" | "morta" | "enf" | "enfc" | "ins" | "low" | "res";
+/** Each mark in the few words a lender's row has room for. What stands behind it, with its months and sums, is health.ts. */
 export const SIGN_WORDS: Record<Sign, string> = {
-  ret: "החזרות ב-3 חודשים ומעלה בשנה האחרונה",
-  arr: "פיגור של 60 יום ומעלה בשנה האחרונה",
+  ret: "החזרות תשלומים בשנה האחרונה",
+  arr: "פיגור בהלוואה או בכרטיס",
+  arrm: "פיגור במשכנתא בשנה האחרונה",
   morta: "פיגור במשכנתא היום",
-  enf: 'תיק פתוח בהוצאה לפועל',
-  enfc: 'תיק הוצאה לפועל שנסגר',
-  ins: "הליך חדלות פירעון בדוח",
-  low: "רישום על אי עמידה בתשלומים",
+  enf: "תיק פתוח בהוצאה לפועל",
+  enfc: "תיק הוצאה לפועל שנסגר",
+  ins: "הליך חדלות פירעון",
+  low: "הליך משפטי או רישום על חוב שלא שולם",
   res: "חשבון מוגבל",
+  resx: "הגבלה על חשבון שהסתיימה",
 };
-
-/** Months between a report's date and a month (mm/yyyy): 0 is the report's own month. */
-const back = (ref: Date, month: number, year: number) => (ref.getFullYear() - year) * 12 + ref.getMonth() + 1 - month;
-const dateOf = (s: string | null | undefined): Date | null => {
-  const m = /^(\d{1,2})[/.](\d{1,2})[/.](\d{4})/.exec(String(s ?? "").trim());
-  return m ? new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1])) : null;
-};
-const READ = new WeakMap<object, Sign[]>();
-
-/** The marks of this client's report. Empty: none, or no report. */
-export function signsOf(a: Analysis | null | undefined): Sign[] {
-  if (!a) return [];
-  const had = READ.get(a);
-  if (had) return had;
-  const out: Sign[] = [];
-  const dates = (a.clients ?? []).map((c) => dateOf(c.reportDate)).filter((d): d is Date => !!d);
-  const ref = dates.length ? new Date(Math.max(...dates.map(Number))) : null;
-  const b = a.behaviour;
-  if (ref && b) {
-    const recent = [...(b.checksReturnedWhen ?? []), ...(b.debitsDishonoredWhen ?? [])].filter((w) => {
-      const m = /^(\d{1,2})\/(\d{4})$/.exec(w);
-      const k = m ? back(ref, Number(m[1]), Number(m[2])) : -1;
-      return k >= 0 && k < 12;
-    }).length;
-    if (recent >= RETURNS_MIN) out.push("ret");
-    let worst = 0;
-    for (const y of b.arrears ?? [])
-      y.months.forEach((x, i) => {
-        const k = back(ref, i + 1, Number(y.year));
-        if (x && k >= 0 && k < 12) worst = Math.max(worst, x);
-      });
-    if (worst >= ARREARS_BUCKET) out.push("arr");
-  }
-  const overdue = (a.lines ?? []).filter((l) => l.role === "debtor" && l.section !== "inactive" && l.category === "mortgage").reduce((s, l) => s + (Number(l.overdue) || 0), 0);
-  if (overdue > 0) out.push("morta");
-  if ((a.legal?.executionOpen?.length ?? 0) > 0) out.push("enf");
-  else if ((a.legal?.execution?.length ?? 0) > 0) out.push("enfc");
-  if ((a.legal?.insolvency?.length ?? 0) > 0) out.push("ins");
-  if ((a.legal?.nonPayment?.length ?? 0) > 0) out.push("low");
-  if ((a.clients ?? []).some((c) => /מוגבל/.test(c.systemStatus ?? ""))) out.push("res");
-  READ.set(a, out);
-  return out;
-}
-/**
- * The report's last twelve months as they are, for a lender that asks for none at all (policies.ts): the marks above start
- * where a file gets heavy, at three months of returned payments and 60 days of arrears. null: no dated credit report.
- */
-export type Year = { returns: number; arrears: number; overdue: boolean };
-export function yearOf(a: Analysis | null | undefined): Year | null {
-  const dates = (a?.clients ?? []).map((c) => dateOf(c.reportDate)).filter((d): d is Date => !!d);
-  if (!a?.behaviour || !dates.length) return null;
-  const ref = new Date(Math.max(...dates.map(Number)));
-  const within = (month: number, year: number) => { const k = back(ref, month, year); return k >= 0 && k < 12; };
-  return {
-    returns: [...(a.behaviour.checksReturnedWhen ?? []), ...(a.behaviour.debitsDishonoredWhen ?? [])].filter((w) => {
-      const m = /^(\d{1,2})\/(\d{4})$/.exec(w);
-      return !!m && within(Number(m[1]), Number(m[2]));
-    }).length,
-    arrears: Math.max(0, ...(a.behaviour.arrears ?? []).flatMap((y) => y.months.map((x, i) => (x && within(i + 1, Number(y.year)) ? x : 0)))),
-    overdue: (a.lines ?? []).some((l) => l.role === "debtor" && l.section !== "inactive" && Number(l.overdue) > 0),
-  };
-}
-/**
- * Returned payments are all there is against the client, and too few in the last year for the mark (RETURNS_MIN), or older:
- * the grade is B for their number, and such clients were approved about as often as clean ones. Anything else that lowers
- * the grade (arrears of 90 days, a debt past its term, a stayed restriction) is not this.
- */
-export function onlyReturns(a: Analysis | null | undefined): boolean {
-  const y = yearOf(a);
-  if (!a || !y || signsOf(a).length || y.arrears || y.overdue) return false;
-  const flags = a.flags ?? [];
-  return flags.some((f) => f.id === "checks" || f.id === "debits") && !flags.some((f) => f.id === "client-status" || (f.id === "arrears-history" && f.severity === "high"));
-}
-export const RETURNS_MIN = 3;
-/** Buckets of 30 days: 2 is 60 to 89. */
-export const ARREARS_BUCKET = 2;
+/** The marks, the last year and the arrears of this client's report (record.ts, where they are read). */
+export const signsOf = (a: Analysis | null | undefined): Sign[] => recordOf(a).signs;
+export const yearOf = (a: Analysis | null | undefined): Year | null => recordOf(a).year;
+/** How much of each mark, and how long ago. */
+export const sizeOfMarks = (a: Analysis | null | undefined): Depth => depthOf(recordOf(a));
+export const lateOf = (a: Analysis | null | undefined): Late => recordOf(a).late;
+export { ARREARS_BUCKET, RETURNS_MIN, type Late, type Sign, type Year } from "./record";
 
 export type AcceptLevel = "likely" | "case" | "unlikely";
 export type Accept = {
   level: AcceptLevel;
   /** The score the lenders are ranked by, 0 to 1: what was only heard of (said.ts) counts here, and in no level or refusal. */
   p: number;
+  /**
+   * What a mix sent there risks: 0 it takes such clients, 1 some of them, 2 hardly any. By the level, and by what its own
+   * people say where the answers are too few for one: a lender heard to take hardly any is shown as אולי, and a mix does
+   * not go there for a better price (2026-12-24: הראל led for clients with open files while the list put it last).
+   */
+  doubt: 0 | 1 | 2;
   /** The client's marks this was read on. */
   signs: Sign[];
   /** Every one of the marks has approvals enough behind it: a lender the book is silent on opens only then. */
   enough: boolean;
   /** One of the marks alone is one this lender refuses, with refusals to show for it. */
   refuses: boolean;
+  /** A bank known to refuse one of them: said as low, however little is known of the others. */
+  shut?: true;
   /** The mark it takes least well. null for a clean client: nothing to explain. */
   why: string | null;
   /** Every mark at this lender, the one it takes least well first, with its own score. `thin`: too little is known to say more than אולי. */
-  marks: { sign: Sign; word: string; p: number; thin: boolean }[];
+  marks: { sign: Sign; word: string; p: number; thin: boolean; /** The lender's own limit on it (tolerance.ts), and whether this client is past it. */ limit?: string; past?: true }[];
+  /** The rule by which it does not take this client, in its own terms: said before any reading of the answers. */
+  rule?: string;
+  /** Past its limit on one of them, where no rule shuts it. */
+  over?: string;
+  /** No mark of the year, and still behind the client's back: a mortgage badly late before it (index.ts bankTakes). */
+  was?: string;
+  /** The refusal over it, as a sentence of its own. */
+  overWhy?: string;
+  /** That limit is one it holds to, and was not heard once. */
+  held?: true;
   /** A mark too little is known about: why a lender the book is silent on stays shut. */
   fewWhy?: string;
+  /** Read as the client's own bank (ownBank). */
+  own?: true;
 };
 export const LIKELY_MIN = ACCEPTANCE_DATA.levels.likely;
 export const CASE_MIN = ACCEPTANCE_DATA.levels.case;
@@ -146,7 +106,7 @@ export const CHANCE: Record<AcceptLevel, number> = ACCEPTANCE_DATA.chance;
 export const evidenceName = (p: Pick<Product, "lender" | "use">) => (DATA[`${p.lender}/${p.use}`] ? `${p.lender}/${p.use}` : p.lender);
 
 /** Marks heavy enough to put a report in grade C by themselves: money owed and unpaid, an open file, insolvency, a restricted account. */
-const HEAVY: Sign[] = ["arr", "morta", "enf", "ins", "res"];
+const HEAVY: Sign[] = ["arr", "arrm", "morta", "enf", "ins", "res"];
 /**
  * Do the marks this table knows explain the grade? A grade C that comes from something else (a remark that enforcement was
  * taken, arrears of under 60 days) is a client the evidence says nothing about.
@@ -168,43 +128,135 @@ function withSaid(p: Pick<Product, "lender" | "use">, sign: Sign, m: number, f: 
   return as === "yes" || as === "case" ? { m: score, f: "ke", strength: score } : { m, f, strength: score };
 }
 
+/**
+ * What the lender says of a mark at THIS size and age (tolerance.ts), beside what its answers say of the mark at any: eleven
+ * returned payments are not three.
+ *   A rule settles it, and past a limit its own people hold to, the mark is one it hardly takes.
+ *   A condition it holds to ("a month or two of arrears") keeps the mark a case: taken by some, never surely.
+ *   The rest is read where its answers are few: they are then half and half. Where they are many they speak, and what was
+ *   heard moves only the strength, a quarter of the way: clients past a limit heard once were taken there again and again.
+ */
+const LIMIT_SCORE = { hardly: 0.3, case: 0.45, yes: 0.6 } as const;
+function withLimit(x: { m: number; f: string; strength: number }, l: Tolerance | null): { m: number; f: string; strength: number } {
+  if (!l) return x;
+  const thin = x.f.includes("t") || x.f.includes("n") || !!l.apart;
+  if (l.as === "no") return { m: Math.min(x.m, 0.1), f: "kr", strength: Math.min(x.strength, 0.1) };
+  const at = LIMIT_SCORE[l.as];
+  if (l.as === "hardly" && l.firm) return { m: Math.min(x.m, at), f: "k", strength: Math.min(x.strength, at) };
+  if (l.caps) return { ...x, m: Math.min(LIKELY_MIN - 0.01, x.m), strength: Math.min(LIKELY_MIN - 0.01, x.strength) };
+  if (l.as === "case" && l.firm && l.lifts) return x.m >= at ? { ...x, f: thin ? "ke" : x.f.includes("e") ? x.f : `${x.f}e` } : { m: at, f: "ke", strength: Math.max(x.strength, at) };
+  if (l.as === "case" && l.firm) return { m: Math.min(LIKELY_MIN - 0.01, Math.max(x.m, at)), f: thin ? "ke" : x.f, strength: Math.min(LIKELY_MIN - 0.01, Math.max(x.strength, at)) };
+  // Toward the limit and never past it: what lifts never lowers, what lowers never lifts.
+  const toward = (v: number, w: number) => (l.as === "yes" || l.lifts ? Math.max(v, v + (at - v) * w) : Math.min(v, v + (at - v) * w));
+  // (Past a limit it is a case and no more, and shuts nobody. And the strength stays in the band of the level: with one mark
+  // alone a client cannot read two answers in one row.)
+  if (!thin) {
+    const m = l.as === "hardly" ? Math.min(x.m, LIKELY_MIN - 0.01) : x.m;
+    const s = toward(x.strength, 0.25);
+    return { ...x, m, strength: m >= LIKELY_MIN ? Math.max(LIKELY_MIN, s) : m >= CASE_MIN ? Math.min(LIKELY_MIN - 0.001, Math.max(CASE_MIN, s)) : Math.min(CASE_MIN - 0.001, s) };
+  }
+  if (l.as === "yes" && l.firm) return { m: Math.max(x.m, at), f: "ke", strength: Math.max(x.strength, at) };
+  // (What is said of every lender alike lifts one that is known to take less, and is no news of one known to take as much.)
+  if (l.apart && l.lifts && x.m >= at && !x.f.includes("t") && !x.f.includes("n")) return x;
+  return { m: toward(x.m, 0.5), f: l.apart ? "t" : x.f, strength: toward(x.strength, 0.5) };
+}
+
+/**
+ * What is over is never worse than the same thing still open: a closed file and an open one, a restriction that ended and one in
+ * force, a mortgage that was late and one that is. The answers are few, and at many lenders they came out the other way round.
+ * (On clients the table was not built from, holding to this order tells yes from no better. 2026-12-24.)
+ */
+const STILL_OPEN: Partial<Record<Sign, Sign>> = { enfc: "enf", resx: "res", arrm: "morta" };
+const IS_OVER: Partial<Record<Sign, Sign>> = { enf: "enfc", res: "resx", morta: "arrm" };
+type Cell = readonly [number, string];
+function readCell(cell: (s: Sign) => Cell | undefined, sign: Sign, none: Cell): Cell {
+  const own = cell(sign);
+  // (Never answered with it open: no better than what it said of the same thing when over.)
+  const open = (s: Sign): Cell => { const [x, over] = [cell(s) ?? none, cell(IS_OVER[s]!)]; return x[1].includes("n") && over && over[0] < x[0] ? over : x; };
+  if (IS_OVER[sign]) return open(sign);
+  if (!STILL_OPEN[sign]) return own ?? none;
+  const still = open(STILL_OPEN[sign]!);
+  return !own || still[0] > own[0] ? still : own;
+}
+
 /** How likely this lender is to take this client, by what it did with others like them. */
 export function acceptOf(p: Pick<Product, "lender" | "use" | "kind" | "accepts">, signs: Sign[], on: SaidOn = {}): Accept {
   const row = DATA[evidenceName(p)];
   // A clean client is no evidence for one lender over another: among the office's clean clients whom one lender approved and
   // another refused, no lender stood out. What decides there is the property, the age and the income, and the book has those.
-  if (!signs.length) return { level: "likely", p: 1, signs, enough: false, refuses: false, why: null, marks: [] };
+  if (!signs.length) return { level: "likely", p: 1, doubt: 0, signs, enough: false, refuses: false, why: null, marks: [] };
   // One that publishes that it takes refused borrowers starts from its word.
   const red = p.accepts === "red";
   const start = red ? ACCEPTANCE_DATA.prior.red : ACCEPTANCE_DATA.prior.other;
   const read = signs.map((sign) => {
-    const [m, f, r] = row?.[sign] ?? [start, "tn", start];
-    return { sign, ...withSaid(p, sign, red ? r ?? m : m, f, on) };
+    const [m, f] = readCell((s) => row?.[s] ?? (p.kind === "bank" ? ACCEPTANCE_DATA.bank[s] : undefined), sign, [start, "tn"]);
+    const limit = p.use === "long" ? toleranceOf(p.lender, p.kind, sign, on.depth, on) : null;
+    return { sign, limit, ...withLimit(withSaid(p, sign, m, f, on), limit) };
   });
-  const score = read.reduce((t, x) => t + x.m, 0) / read.length;
-  const strength = read.reduce((t, x) => t + x.strength, 0) / read.length;
+  const all = p.use === "long" ? togetherOf(p.lender, p.kind, on.depth) : null;
   const worst = read.reduce((a, b) => (b.m < a.m ? b : a), read[0]);
+  const least = Math.min(...read.map((x) => x.strength));
+  // (Never far over the mark it takes worst: by the mean alone, a client with an open file and three lighter problems beside
+  // it stood better at a bank than one with the file alone. On clients the table was not built from it tells yes from no as
+  // well as the mean. 2026-12-24.)
+  const one = withLimit({ m: Math.min(read.reduce((t, x) => t + x.m, 0) / read.length, worst.m + OVER_WORST), f: "t", strength: Math.min(read.reduce((t, x) => t + x.strength, 0) / read.length, least + OVER_WORST) }, all);
+  const [score, strength] = [one.m, one.strength];
+  // A bank is said as low and never as refusing: what it writes in a form it sometimes looks past, and the advisor may know why.
+  const no = [...read.map((x) => x.limit), all].find((x) => x?.as === "no");
+  const past = [...read.map((x) => x.limit), all].filter((x): x is Tolerance => !!x && isPast(x));
+  const over = past.find((x) => x.firm) ?? past[0];
   // "Likely" asks for every mark to be one the lender takes, so a mark more never makes a lender surer; and one refusal is no
   // policy against a lender that publishes that it reviews such clients.
-  const known = p.accepts === "green" || read.some((x) => x.m < CASE_MIN && x.f.includes("k"));
+  const known = !!all || p.accepts === "green" || read.some((x) => x.m < CASE_MIN && x.f.includes("k"));
   const mean = levelOf(score);
-  const level: AcceptLevel = mean === "likely" && worst.m < LIKELY_MIN ? "case" : mean === "unlikely" && !known ? "case" : mean;
+  // A bank that is known to refuse one of them refuses the client, whatever else is in the report. A lender outside the banks
+  // weighs them together: there the same rule was wrong as often as right.
+  const shut = p.kind === "bank" && (read.some((x) => x.m < CASE_MIN && x.f.includes("k") && !x.f.includes("n")) || !!no || (!!all && all.firm));
+  // (Nor is it said higher than on its worst mark alone, known or not: one problem more is no help.)
+  const level: AcceptLevel = shut || (p.kind === "bank" && worst.m < CASE_MIN) ? "unlikely" : mean === "likely" && worst.m < LIKELY_MIN ? "case" : mean === "unlikely" && !known ? "case" : mean;
   const few = read.filter((x) => !x.f.includes("e"));
   return {
     level,
     p: strength,
+    // (A bank by its worst mark alone: by the mean, a client with a claim in court had a mix recommended at a bank once payments
+    // came back as well, and none without them. A lender outside the banks weighs them together.)
+    // (What the sheet calls אולי is not chosen as sure: a mark with few answers behind it took a deal from the bank at a dearer price.)
+    doubt: Math.max(doubtBy(level, p.kind === "bank" ? Math.min(least, strength) : strength), !shut && read.some((x) => x.f.includes("t")) ? 1 : 0) as 0 | 1 | 2,
     signs,
     enough: !few.length,
     refuses: read.some((x) => x.m < CASE_MIN && x.f.includes("r")),
+    ...(shut ? { shut: true as const } : {}),
+    ...(no && p.kind !== "bank" ? { rule: no.say } : {}),
+    ...(no || over ? { over: (no ?? over)!.say, ...((no ?? over)!.no ? { overWhy: (no ?? over)!.no! } : {}), ...((no ?? over)!.firm ? { held: true as const } : {}) } : {}),
     why: SIGN_WORDS[worst.sign],
     marks: read
       .slice()
       .sort((x, y) => x.strength - y.strength)
-      .map((x) => ({ sign: x.sign, word: SIGN_WORDS[x.sign], p: Math.round(x.strength * 1000) / 1000, thin: x.f.includes("t") })),
+      .map((x) => ({ sign: x.sign, word: SIGN_WORDS[x.sign], p: Math.round(x.strength * 1000) / 1000, thin: x.f.includes("t") && !(shut && x.m < CASE_MIN && x.f.includes("k")), ...(x.limit ? { limit: x.limit.say, ...(isPast(x.limit) ? { past: true as const } : {}) } : {}) })),
     fewWhy: SIGN_WORDS[(few.find((x) => x.f.includes("n")) ?? few[0] ?? worst).sign],
   };
+}
+/** How far the mean of a client's marks may stand over the worst of them. */
+const OVER_WORST = 0.1;
+const doubtBy = (level: AcceptLevel, p: number): 0 | 1 | 2 => (level === "likely" ? 0 : level === "unlikely" || p < CASE_MIN ? 2 : 1);
+/**
+ * A client's own bank: one step surer. It knows them, and took its own customers with marks more often than other banks took
+ * them. Not where the mark is on the mortgage it holds (that bank is the one that was not paid), nor with something open
+ * today, money overdue, or late in the year at this very bank (`owes`), a file, a proceeding, a restriction, nor where the bank
+ * refuses such clients or they are past a limit of its own (`over`). And it is one step: what is weak or little known becomes a
+ * case and keeps its אולי.
+ */
+const NOT_EASED: Sign[] = ["arrm", "morta", "enf", "ins", "res", "resx"];
+export function ownBank(a: Accept, owes = false): Accept {
+  if (owes || !a.signs.length || a.level === "likely" || a.refuses || a.over || a.signs.some((s) => NOT_EASED.includes(s))) return a;
+  const known = a.p >= CASE_MIN && !a.marks.some((m) => m.thin);
+  const level: AcceptLevel = a.level === "case" && known ? "likely" : "case";
+  const p = Math.max(a.p, level === "likely" ? LIKELY_MIN : CASE_MIN);
+  // (One problem alone: what the bank says of it and what it says of the client are one answer.)
+  const marks = a.marks.length === 1 ? a.marks.map((m) => ({ ...m, p: Math.max(m.p, p) })) : a.marks;
+  return { ...a, level, p, marks, doubt: doubtBy(level, p), ...(known ? { own: true as const } : {}) };
 }
 const levelOf = (p: number): AcceptLevel => (p >= LIKELY_MIN ? "likely" : p >= CASE_MIN ? "case" : "unlikely");
 
 /** How a bank answered clients with these marks, by the name the evidence files it under. */
-export const acceptBank = (name: string, signs: Sign[]): Accept => acceptOf({ lender: name, use: "long", kind: "bank", accepts: "green" }, signs);
+export const acceptBank = (name: string, signs: Sign[], depth?: Depth): Accept => acceptOf({ lender: name, use: "long", kind: "bank", accepts: "green" }, signs, { depth });

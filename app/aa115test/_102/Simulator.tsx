@@ -11,6 +11,7 @@
 // drag a report in and work — but there is nowhere to save it until a lead is
 // picked, and nothing is restored from a previous visit.
 
+import { owedSum, pairEnd, type MixMarks } from "@/app/aa115test/_102/lib/balloon-mix";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import { AnimatePresence, motion } from "motion/react";
@@ -22,7 +23,6 @@ import {
   DotsThree,
   FloppyDisk,
   ListChecks,
-  MicrosoftExcelLogo,
   PencilSimple,
   Plus,
   Trash,
@@ -68,6 +68,7 @@ import Charts from "./components/Charts";
 import Compare from "./components/Compare";
 import ScheduleModal from "./components/ScheduleModal";
 import Select from "./components/Select";
+import ExcelMark from "../ui/ExcelMark";
 import {
   FAMILY,
   PATH_LABEL,
@@ -90,6 +91,9 @@ import Plate from "@/app/aa115test/ui/Plate";
 import { cardItems, type CardItem } from "./lib/cards";
 import CardsPanel from "./components/CardsPanel";
 import DuplicateMasterModal from "./components/DuplicateMasterModal";
+// The board without the credis page (?ui=classic) keeps the window and the list its own stylesheet draws.
+import CardsPanelClassic from "./components/classic/CardsPanel";
+import DuplicateMasterClassic from "./components/classic/DuplicateMasterModal";
 import Ask from "./components/Ask";
 import ResetAsk from "./components/ResetAsk";
 import { asPurposeId } from "./lib/purposes";
@@ -160,6 +164,9 @@ const AutoMixV107 = dynamic(() => import("@/app/aa107test/components/AutoMix"), 
 // /aa111test has its own copy of the sheet: גבולות תמהיל and its own visual hierarchy (2026-12-12).
 const loadV111 = () => import("@/app/aa115test/components/AutoMix");
 const AutoMixV111 = dynamic(loadV111, { ssr: false });
+/** /aa115test's own screen (CREDIS). The one before it still serves ?ui=classic. */
+const loadOptimal = () => import("@/app/aa115test/components/Optimal");
+const Optimal = dynamic(loadOptimal, { ssr: false });
 
 /**
  * תמהיל אופטימלי stands in front of the board, so whether it is open is kept
@@ -168,13 +175,19 @@ const AutoMixV111 = dynamic(loadV111, { ssr: false });
 function OptimizerDoor({
   knob,
   reports,
+  keep,
   children,
 }: {
   knob: React.MutableRefObject<{ open: () => void; close: () => void } | null>;
   reports: ImportSummary[];
-  children: (close: () => void, analysis: ReturnType<typeof analyseReports> | null) => React.ReactNode;
+  /** CREDIS: whose screen it is. Once opened it stays, put away, for as long as the client is the same, and opens again as it was left. */
+  keep?: string;
+  children: (close: () => void, analysis: ReturnType<typeof analyseReports> | null, open: boolean) => React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  const [kept, setKept] = useState<string | null>(null);
+  if (open && keep !== undefined && kept !== keep) setKept(keep);
+  const there = open || (keep !== undefined && kept === keep);
   const close = useCallback(() => setOpen(false), []);
   useEffect(() => {
     knob.current = { open: () => setOpen(true), close };
@@ -183,15 +196,16 @@ function OptimizerDoor({
     };
   }, [knob, close]);
   const analysis = useMemo(() => {
-    const read = open ? reports.filter((r) => r.report) : [];
+    const read = there ? reports.filter((r) => r.report) : [];
     return read.length ? analyseReports(read.map((r) => r.report!), read.map((r) => r.fileName)) : null;
-  }, [open, reports]);
-  return open ? children(close, analysis) : null;
+  }, [there, reports]);
+  return there ? children(close, analysis, open) : null;
 }
 // /aa111test's own page around the same table, state and dialogs (`design`, 2026-12-22).
 const CredisBoard = dynamic(() => import("@/app/aa115test/ui/Board"));
 const CredisYears = dynamic(() => import("@/app/aa115test/ui/Years"), { ssr: false });
-const CredisCompareCost = dynamic(() => import("@/app/aa115test/ui/Years").then((m) => m.CompareCost), { ssr: false, loading: () => <div style={{ height: 300 }} /> });
+const loadCompare = () => import("@/app/aa115test/ui/Compare");
+const CredisCompare = dynamic(loadCompare, { ssr: false, loading: () => <div style={{ height: 420 }} /> });
 /** CREDIS draws its windows out as well as in; the other boards take them away at once. */
 const Leaving = ({ on, children }: { on: boolean; children: React.ReactNode }) => (on ? <AnimatePresence>{children}</AnimatePresence> : <>{children}</>);
 
@@ -202,7 +216,7 @@ type Mix = {
   is_base?: boolean;
   /** גובה התמהיל — the total the אחוז column allocates against. Proposals only. */
   target_amount?: number | null;
-};
+} & MixMarks;
 
 
 /** The five canonical tracks, shaped like the hook's rows. */
@@ -590,6 +604,13 @@ export default function Simulator({
   const [showClient, setShowClient] = useState(false);
   const [showCost, setShowCost] = useState(false);
   const [exporting, setExporting] = useState(false);
+  /** The file is out: its key says so for a moment. */
+  const [exported, setExported] = useState(false);
+  useEffect(() => {
+    if (!exported) return;
+    const id = window.setTimeout(() => setExported(false), 2200);
+    return () => clearTimeout(id);
+  }, [exported]);
   const [saving, setSaving] = useState(false);
   /** Held for a beat after a save lands, so the button can confirm it. */
   const [justSaved, setJustSaved] = useState(false);
@@ -747,7 +768,7 @@ export default function Simulator({
   const canAutoMix = !!master?.loans.some((l) => !l.is_guarantor && (Number(l.amount) || 0) > 0);
   // Its code is fetched as soon as it can be pressed, so the press opens it at once.
   useEffect(() => {
-    if (design && canAutoMix) void loadV111().catch(() => undefined);
+    if (design && canAutoMix) void Promise.all([loadOptimal(), loadCompare()]).catch(() => undefined);
   }, [design, canAutoMix]);
 
   /**
@@ -781,9 +802,10 @@ export default function Simulator({
       cardItems(
         reports
           .filter((r) => r.report)
-          .map((r) => ({ report: r.report!, clientName: r.clientName, key: docKey(r) }))
+          .map((r) => ({ report: r.report!, clientName: r.clientName, key: docKey(r) })),
+        (master?.loans ?? []).map((l) => l.source_refs ?? [])
       ),
-    [reports]
+    [reports, master]
   );
   const cardsOnBoard = useMemo(
     () => new Set((master?.loans ?? []).flatMap((l) => l.source_refs ?? [])),
@@ -792,12 +814,12 @@ export default function Simulator({
   const toggleCard = useCallback(
     (item: CardItem, on: boolean) => {
       if (!master) return;
-      const row = on ? toLoanRow(item.loan, master.id, "loan", item.ref) : null;
+      const row = on ? { ...toLoanRow(item.loan, master.id, "loan", item.ref), source_refs: item.refs } : null;
       setMixes((prev) =>
         (prev ?? []).map((m) => {
           if (m.id !== master.id) return m;
           if (row) return { ...m, loans: [...m.loans, row] };
-          return { ...m, loans: m.loans.filter((l) => !(l.source_refs ?? []).includes(item.ref)) };
+          return { ...m, loans: m.loans.filter((l) => !(l.source_refs ?? []).some((r) => item.refs.includes(r))) };
         })
       );
       // A row the list put back is the document's own figure, not an edit.
@@ -883,7 +905,12 @@ export default function Simulator({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lead?.id, adopt, endpoint]);
 
-  useEffect(() => setCompareMixId(null), [activeMixId]);
+  /** (Both sides chosen in the comparison itself: the pair stands, and the press of a tab still starts it anew.) */
+  const pairSet = useRef(false);
+  useEffect(() => {
+    if (pairSet.current) pairSet.current = false;
+    else setCompareMixId(null);
+  }, [activeMixId]);
 
   // A reading can only be about a document that is here. Clearing the board, or
   // dropping the other kind first, must not leave the buttons pointing at a
@@ -1002,7 +1029,7 @@ export default function Simulator({
 
   /* תמהיל אופטימלי — each answer lands as an ordinary proposal tab beside the
      master, every row editable like any other. The first one made is opened. */
-  const applyAutoMix = (made: { rows: ImportedLoan[]; name: string; target: number }[]) => {
+  const applyAutoMix = (made: ({ rows: ImportedLoan[]; name: string; target: number } & MixMarks)[]) => {
     if (!made.length) return;
     const taken = new Set(list.map((m) => m.mix_name));
     const fresh: Mix[] = made.map((p) => {
@@ -1010,11 +1037,11 @@ export default function Simulator({
       let label = p.name;
       for (let i = 2; taken.has(label); i++) label = `${p.name} ${i}`;
       taken.add(label);
-      return { id, mix_name: label, is_base: false, target_amount: Math.round(p.target) || null, loans: p.rows.map((r) => ({ ...r, id: crypto.randomUUID(), mix_id: id })) };
+      return { id, mix_name: label, is_base: false, target_amount: Math.round(p.target) || null, ...(p.balloon ? { balloon: true } : {}), ...(p.raised ? { raised: { ...p.raised, of: owedSum(p.rows) } } : {}), loans: p.rows.map((r) => ({ ...r, id: crypto.randomUUID(), mix_id: id })) };
     });
     setMixes((prev) => [...(prev ?? []), ...fresh]);
     setActiveMixId(fresh[0].id);
-    const say = () => flash4s({ kind: "ok", text: fresh.length === 1 ? `נוצר ${fresh[0].mix_name}` : `נוצרו ${fresh.length} תמהילים` });
+    const say = () => flash4s({ kind: "ok", text: fresh.length === 1 ? `נוסף ללוח: ${fresh[0].mix_name}` : `${fresh.length} תמהילים נוספו ללוח` });
     // CREDIS: the window closes itself into the new tab, and the word comes once it has
     if (design) return void window.setTimeout(say, 360);
     optimizer.current?.close();
@@ -1242,7 +1269,6 @@ export default function Simulator({
         (l) => (Number(l.amount) || 0) > 0 || !!l.source_bank
       );
       const first = !hasRows;
-      let duplicates = 0;
 
       /* --- 3. IS THIS THE SAME PERSON? --------------------------------------
          A second document naming a DIFFERENT person is either the legitimate
@@ -1276,22 +1302,25 @@ export default function Simulator({
         }
       }
 
+      // A letter that hides margin inside its printed anchor (Mizrahi's
+      // pre-2023 bond tracks) is settled here, against the bank's own
+      // projection of each tranche — see lib/builtin.
+      const incoming = settleBuiltIns(summary.loans, activeForecast).map((l) => ({ ...l, mix_id: activeMixId }));
+      // Counted here and not where the rows are folded: React may leave that for the next drawing of the board, and the notice below then
+      // said "no overlap" about a report whose every debt had been matched.
+      const duplicates = first || !target ? 0 : mergeReportLoans(target.loans, incoming, summary.clientName).duplicates;
+
       /** Rows that arrived in THIS import, for the baseline below. */
       let landed: ImportedLoan[] = [];
 
       setMixes((prev) => {
         const next = (prev ?? []).map((m) => {
           if (m.id !== activeMixId) return m;
-          // A letter that hides margin inside its printed anchor (Mizrahi's
-          // pre-2023 bond tracks) is settled here, against the bank's own
-          // projection of each tranche — see lib/builtin.
-          const incoming = settleBuiltIns(summary.loans, activeForecast).map((l) => ({ ...l, mix_id: activeMixId }));
           if (first) {
             landed = incoming;
             return { ...m, mix_name: nameFor(m, summary, true, reports.map((r) => r.clientName)), loans: incoming };
           }
           const res = mergeReportLoans(m.loans, incoming, summary.clientName);
-          duplicates = res.duplicates;
           landed = res.merged;
           return { ...m, mix_name: nameFor(m, summary, false, reports.map((r) => r.clientName)), loans: res.merged };
         });
@@ -1432,9 +1461,11 @@ export default function Simulator({
             .filter((r) => r.report)
             .map((r) => ({ report: r.report!, clientName: r.clientName, key: docKey(r) })),
           onMaster: [...cardsOnBoard],
+          rows: (master?.loans ?? []).map((l) => l.source_refs ?? []),
           isMaster: isPrimaryMix,
         },
       });
+      setExported(true);
     } catch {
       flash4s({ kind: "err", text: "ייצוא האקסל נכשל" });
     } finally {
@@ -1454,7 +1485,7 @@ export default function Simulator({
                 disabled={!loans.length}
                 title={loans.length ? "לוח סילוקין של כל התמהיל, חודש בחודש" : "אין שורות בתמהיל"}
               >
-                <ListChecks size={14} weight="bold" />
+                <ListChecks size={18} weight="duotone" />
                 לוח סילוקין מאוחד
               </Btn>
               <Btn
@@ -1469,25 +1500,24 @@ export default function Simulator({
                     : "יצירת עותק של התמהיל הזה כנקודת פתיחה להצעה"
                 }
               >
-                <Copy size={14} weight="bold" />
+                <Copy size={18} weight="duotone" />
                 שכפל תמהיל
               </Btn>
-              <Btn
-              className="lgr-btn lgr-btn-sm lgr-btn-excel"
-              data-role="act"
-              onClick={exportExcel}
-              disabled={!loans.length || exporting}
-              aria-busy={exporting}
-              title={loans.length ? "ייצוא התמהיל לגיליון אקסל" : "אין שורות לייצוא"}
-              >
-              {exporting ? (
-              <CircleNotch size={14} weight="bold" className="lgr-excel-ico animate-spin" />
-              ) : (
-              <MicrosoftExcelLogo size={14} weight="fill" className="lgr-excel-ico" />
-              )}
-              {v105 ? "ייצוא לאקסל" : "יצוא לאקסל"}
-              </Btn>
     </>
+  );
+  const excelKey = (
+    <Btn
+      className="lgr-btn lgr-btn-sm lgr-btn-excel"
+      data-role="act"
+      onClick={exportExcel}
+      disabled={!loans.length || exporting}
+      aria-busy={exporting}
+      title={loans.length ? "ייצוא התמהיל לגיליון אקסל" : "אין שורות לייצוא"}
+    >
+      {/* (The classic board has no sheet of its own for the mark at work.) */}
+      {exporting && !design ? <CircleNotch size={14} weight="bold" className="animate-spin" /> : <ExcelMark state={exporting ? "busy" : exported ? "done" : "idle"} />}
+      {v105 ? "ייצוא לאקסל" : "יצוא לאקסל"}
+    </Btn>
   );
 
   /** Which instrument is open. */
@@ -1601,7 +1631,7 @@ export default function Simulator({
               : "עמוד אחד להראות ללקוח — מה יש לו, כמה זה עולה בחודש, ומה לשים לב אליו"
           }
         >
-          <UserFocus size={14} weight="bold" style={{ color: "var(--pos)" }} />
+          <UserFocus size={18} weight="duotone" />
           סיכום ללקוח
         </Btn>
         <Btn
@@ -1615,7 +1645,7 @@ export default function Simulator({
               : "ניתוח מלא של חיווי האשראי — פיגורים, הליכים, חשיפות וסיכונים"
           }
         >
-          <Stethoscope size={14} weight="bold" style={{ color: "var(--primary)" }} />
+          <Stethoscope size={18} weight="duotone" />
           {reading === "bank" ? "ניתוח משכנתא" : "ניתוח חיווי"}
         </Btn>
         {v105 && ((reading === "credit" && creditReports.length > 0) || (reading === "bank" && !!statement)) && (
@@ -1626,7 +1656,7 @@ export default function Simulator({
             onClick={() => setShowCost(true)}
             title={reading === "bank" ? "כל מסלולי המשכנתא בתדפיס — כמה כל אחד יעלה עד הסוף, בריבית ובהצמדה" : "כל המשכנתאות וההלוואות בדוח — כמה כל אחת תעלה עד הסוף, בריבית ובהצמדה"}
           >
-            <ChartBar size={14} weight="fill" style={{ color: "#d6336c" }} />
+            <ChartBar size={18} weight="duotone" />
             מפת עלויות
           </Btn>
         )}
@@ -1645,7 +1675,7 @@ export default function Simulator({
               : "המסמך אינו זמין בהפעלה הזו"
           }
         >
-          <FilePdf size={14} weight="fill" style={{ color: "var(--neg)" }} />
+          <FilePdf size={18} weight="duotone" />
           צפייה במסמך
         </Btn>
         </ReadGroup>
@@ -1678,18 +1708,88 @@ export default function Simulator({
             <span className="v5-join" role="group" aria-label="פעולות על התמהיל">
               {mixTools}
             </span>
+            <span className="v5-join v5-excel">{excelKey}</span>
           </div>
         ) : undefined
       }
     />
   );
 
-  /** CREDIS: the original mortgage is always the red one and the mix built from it
-   *  the green, whichever side of the pair each is on. */
+  /** CREDIS: today is always the deep colour and the mix built from it
+   *  the accent, whichever side of the pair each is on. */
   const kinOf = (m: Mix | null | undefined, active: boolean): Kin =>
     m && master && m.id === master.id ? "old" : active || isPrimaryMix ? "new" : "alt";
   /** השוואת תמהילים, the timeline and the card list: read under the table, or as views of their own (CREDIS). */
-  const comparison = (
+  /** The forecast the comparison stands on, and the list its other mix is chosen from. */
+  const compareSource =
+    econMode === "forecast" && activeForecast ? (
+      <button type="button" className="lgr-econ-src" onClick={() => setForecastOpen(true)} title="מקור התחזית">
+        {design ? activeForecast.label.replace(" · ", " ") : activeForecast.label}
+      </button>
+    ) : (
+      <span className="lgr-econ-src" data-state="loading">
+        {design ? "ללא תחזית, אינפלציה " : "ללא תחזית · אינפלציה "}
+        {annualInflation}%
+      </span>
+    );
+  const compareControl =
+    list.length > 1 ? (
+      <div style={{ minWidth: 208 }}>
+        <Select
+          variant="input"
+          value={compareTarget ? compareTarget.id : ""}
+          onChange={(v) => setCompareMixId(v ? String(v) : "")}
+          placeholder="בחרו תמהיל להשוואה…"
+          options={[
+            { value: "", label: "ללא השוואה" },
+            ...list
+              .filter((m) => m.id !== activeMixId)
+              .map((m) => ({ value: m.id, label: nameOf(m) })),
+          ]}
+          ariaLabel="תמהיל להשוואה"
+        />
+      </div>
+    ) : null;
+  /** CREDIS: a list over each column of the comparison. The one pressed changes and the other stays; the original is always the first. */
+  const pairOf = (side: "was" | "now") => {
+    if (!compareTarget || !activeMix) return null;
+    const [first, second] = isPrimaryMix ? [activeMix, compareTarget] : [compareTarget, activeMix];
+    const [mine, other] = side === "was" ? [first, second] : [second, first];
+    const choose = (id: string) => {
+      if (!id) return setCompareMixId("");
+      const [a, b] = side === "was" ? [id, other.id] : [other.id, id];
+      const [was, now] = b === master?.id ? [b, a] : [a, b];
+      // (The original stays the open tab where it is one of the two: opening another tab from under the reader moved the whole board.)
+      const open = isPrimaryMix && was === master?.id ? was : now;
+      if (open !== activeMixId) pairSet.current = true;
+      setActiveMixId(open);
+      setCompareMixId(open === was ? now : was);
+    };
+    return (
+      <Select
+        variant="input"
+        value={mine.id}
+        onChange={(v) => choose(String(v))}
+        options={[...(side === "was" ? [{ value: "", label: "ללא השוואה" }] : []), ...list.filter((m) => m.id !== other.id).map((m) => ({ value: m.id, label: nameOf(m) }))]}
+        ariaLabel={side === "was" ? "התמהיל הראשון בהשוואה" : "התמהיל השני בהשוואה"}
+      />
+    );
+  };
+  const comparison = design ? (
+    <CredisCompare
+      activeMixId={activeMixId}
+      mixes={named}
+      assume={econ}
+      discountRate={annualDiscount}
+      compareMixId={compareTarget ? compareTarget.id : ""}
+      onDuplicate={duplicateMix}
+      onShare={setSharePair}
+      turned={isPrimaryMix}
+      source={compareSource}
+      control={compareControl}
+      heads={{ was: pairOf("was"), now: pairOf("now") }}
+    />
+  ) : (
     <Compare
       activeMixId={activeMixId}
       mixes={named}
@@ -1698,43 +1798,8 @@ export default function Simulator({
       compareMixId={compareTarget ? compareTarget.id : ""}
       onDuplicate={duplicateMix}
       onShare={setSharePair}
-      kin={design ? { a: kinOf(activeMix, true), b: kinOf(compareTarget, false) } : undefined}
-      graph={
-        design
-          ? (g) => <CredisCompareCost {...g} kin={{ now: g.kin.a as Kin, was: g.kin.b as Kin }} />
-          : undefined
-      }
-      source={
-        econMode === "forecast" && activeForecast ? (
-          <button type="button" className="lgr-econ-src" onClick={() => setForecastOpen(true)} title="מקור התחזית">
-            {design ? activeForecast.label.replace(" · ", " ") : activeForecast.label}
-          </button>
-        ) : (
-          <span className="lgr-econ-src" data-state="loading">
-            {design ? "ללא תחזית, אינפלציה " : "ללא תחזית · אינפלציה "}
-            {annualInflation}%
-          </span>
-        )
-      }
-      control={
-        list.length > 1 ? (
-          <div style={{ minWidth: 208 }}>
-            <Select
-              variant="input"
-              value={compareTarget ? compareTarget.id : ""}
-              onChange={(v) => setCompareMixId(v ? String(v) : "")}
-              placeholder="בחרו תמהיל להשוואה…"
-              options={[
-                { value: "", label: "ללא השוואה" },
-                ...list
-                  .filter((m) => m.id !== activeMixId)
-                  .map((m) => ({ value: m.id, label: nameOf(m) })),
-              ]}
-              ariaLabel="תמהיל להשוואה"
-            />
-          </div>
-        ) : null
-      }
+      source={compareSource}
+      control={compareControl}
     />
   );
 
@@ -1742,6 +1807,7 @@ export default function Simulator({
     <CredisYears
       mix={{ name: activeMix ? nameOf(activeMix) : "", kin: kinOf(activeMix, true), loans: owed }}
       other={chartCompare ? { ...chartCompare, kin: kinOf(compareTarget, false) } : null}
+      until={pairEnd(activeMix, compareTarget)}
       assume={econ}
       isBase={isPrimaryMix}
     />
@@ -1756,8 +1822,10 @@ export default function Simulator({
     />
   );
 
+  const Cards = design ? CardsPanel : CardsPanelClassic;
+  const Duplicate = design ? DuplicateMasterModal : DuplicateMasterClassic;
   const cardList = (
-    <CardsPanel
+    <Cards
       items={cards}
       onBoard={cardsOnBoard}
       onToggle={toggleCard}
@@ -1907,6 +1975,7 @@ export default function Simulator({
           reports={reports}
           readings={readings}
           onImport={enqueueImport}
+          importing={queued > 0}
           onReset={() => setAskClear(true)}
           onOpenDoc={(i) => {
             setDocAt(i);
@@ -2521,7 +2590,7 @@ export default function Simulator({
               one decision point. */}
           {!v105 && (
           <div className="lgr-strip-acts">
-              <div className="lgr-act-group">{mixTools}</div>
+              <div className="lgr-act-group">{mixTools}{excelKey}</div>
           </div>
           )}
         </div>
@@ -2623,7 +2692,7 @@ export default function Simulator({
 
       <Leaving on={!!design}>
         {dupAsk && activeMix && (
-          <DuplicateMasterModal
+          <Duplicate
             mixName={design ? clientOnBoard : activeMix.mix_name}
             loans={activeMix.loans}
             onPick={duplicateMaster}
@@ -2697,8 +2766,8 @@ export default function Simulator({
         onClose={closeClear}
       />
       {autoMix && master && (
-        <OptimizerDoor knob={optimizer} reports={reports}>
-          {(close, analysis) => {
+        <OptimizerDoor knob={optimizer} reports={reports} keep={design ? `${master.id}|${reports[0]?.clientName ?? lead?.name ?? ""}` : undefined}>
+          {(close, analysis, open) => {
         const props = {
           master: master.loans,
           forecast: forecastState?.forecast ?? forecastState?.boi ?? null,
@@ -2711,7 +2780,7 @@ export default function Simulator({
           onApply: applyAutoMix,
           onClose: close,
         };
-        return autoMix === "v107" ? <AutoMixV107 {...props} /> : autoMix === "bounds" ? <AutoMixV111 {...props} design={design} /> : <AutoMix {...props} />;
+        return autoMix === "v107" ? <AutoMixV107 {...props} /> : autoMix === "bounds" ? design ? <Optimal key={`${master.id}|${props.clientName}`} {...props} open={open} /> : <AutoMixV111 {...props} /> : <AutoMix {...props} />;
           }}
         </OptimizerDoor>
       )}

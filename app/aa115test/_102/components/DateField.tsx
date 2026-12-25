@@ -28,8 +28,8 @@ import {
   yearRange,
 } from "../lib/dates";
 
-const POP_W = 264;
-const POP_H = 336;
+const POP_W = 304;
+const POP_H = 372;
 
 export default function DateField({
   value,
@@ -208,17 +208,15 @@ export default function DateField({
                       options={HE_MONTHS.map((m, i) => ({ value: i, label: m }))}
                       ariaLabel="חודש"
                       minWidth={120}
-                      style={{ height: 27, fontSize: 12.5 }}
                     />
                   </div>
-                  <div style={{ width: 78 }}>
+                  <div style={{ width: 88 }}>
                     <Select
                       value={view.getFullYear()}
                       onChange={(v) => setView(new Date(Number(v), view.getMonth(), 1))}
                       options={years.map((y) => ({ value: y, label: String(y) }))}
                       ariaLabel="שנה"
                       minWidth={94}
-                      style={{ height: 27, fontSize: 12.5 }}
                     />
                   </div>
                   <button className="lgr-cal-nav" onClick={() => shiftMonth(1)} aria-label="חודש הבא" type="button">

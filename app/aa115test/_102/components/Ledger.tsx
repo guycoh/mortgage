@@ -40,6 +40,8 @@ import type { LoanPath } from "@/app/data/hooks/useLoanPaths";
 import { anchorReading, asEcon, isGrant, priceLoan, todayPayment, type Assume } from "../lib/price";
 import Select from "./Select";
 import DateField from "./DateField";
+import Cut, { type Slice } from "../../ui/Cut";
+import Tip from "../../ui/Tip";
 import { BankIcon } from "./bankIcons";
 import Money, { fmt } from "./Money";
 import RowSettings from "./RowSettings";
@@ -754,6 +756,21 @@ export default function Ledger({
   }, [sections, annualInflation, clear]);
 
   const surety = sections[sections.length - 1];
+  /** CREDIS: each section's money by track, laid one after another where it stands in the whole mix (Cut). */
+  const cuts = useMemo(() => {
+    const all: Slice[] = [];
+    let at = 0;
+    const of = new Map<string, Slice[]>();
+    for (const g of sections) {
+      if (g.key === "surety") continue;
+      const by = new Map<number, number>();
+      for (const l of g.rows) by.set(l.path_id, (by.get(l.path_id) ?? 0) + Math.round(Number(l.amount) || 0));
+      const own = [...by].filter(([, v]) => v > 0).sort((a, b) => a[0] - b[0]).map(([path, amount]) => ({ path, amount, at: (at += amount) - amount }));
+      of.set(g.key, own);
+      all.push(...own);
+    }
+    return { of, all, sum: at };
+  }, [sections]);
 
   /**
    * A section's rows by purpose, said just above that section's subtotal when
@@ -1170,13 +1187,12 @@ export default function Ledger({
             against. On a copy the same act is the whole question: what would this
             tranche cost if it repriced now?
 
-            It sits in the card header rather than in the עוגן column head: the
-            column is 9.5% of the grid, which fits an 11px icon and no word, and
-            an unlabelled glyph over a numeric column reads as a sort control. Up
-            here it can say what it does, and its result can be a sentence beside
-            it instead of a tooltip. */}
-        {!isBase && (
+            CREDIS has it over the עוגן column itself (SheetHead), its name on a
+            tag (owner, 2026-12-25); what stays up here is the way back, once
+            there is one. */}
+        {!isBase && (!credis || (refreshed > 0 && !anchorBusy)) && (
           <div className="lgr-anchor-bar">
+            {!credis && (
             <Btn className="lgr-btn lgr-btn-sm" data-role="act" data-tone="amber" onClick={refreshAnchors} disabled={anchorBusy}>
               {anchorBusy ? (
                 <CircleNotch size={13} weight="bold" className="lgr-spin" />
@@ -1185,9 +1201,10 @@ export default function Ledger({
               )}
               עדכון עוגנים
             </Btn>
+            )}
             {/* Only once there is something to go back TO. An always-present
                 restore implies the board is in a state that needs undoing. */}
-            <AnimatePresence initial={false}>
+            <AnimatePresence initial={credis}>
               {refreshed > 0 && !anchorBusy && (
                 <motion.div
                   initial={{ opacity: 0, x: 6, scale: 0.96 }}
@@ -1195,9 +1212,9 @@ export default function Ledger({
                   exit={{ opacity: 0, x: 6, scale: 0.96, transition: { duration: 0.14 } }}
                   transition={snap}
                 >
-                  <Btn className="lgr-btn lgr-btn-sm" data-role="act" onClick={restoreAnchors}>
-                    <ArrowCounterClockwise size={13} weight="bold" />
-                    שחזור
+                  <Btn className="lgr-btn lgr-btn-sm" data-role="act" title={credis ? "החזרת העוגנים שהיו לפני העדכון" : undefined} aria-label="שחזור עוגנים" onClick={restoreAnchors}>
+                    <ArrowCounterClockwise size={credis ? 18 : 13} weight={credis ? "duotone" : "bold"} />
+                    {credis ? "שחזור עוגנים" : "שחזור"}
                   </Btn>
                 </motion.div>
               )}
@@ -1366,7 +1383,7 @@ export default function Ledger({
             <thead>
               <tr>
                 {credis ? (
-                  <SheetHead today={isBase} />
+                  <SheetHead today={isBase} anchors={isBase ? undefined : { busy: anchorBusy, go: refreshAnchors }} />
                 ) : (
                   <>
                     <th>סוג</th>
@@ -2364,7 +2381,11 @@ export default function Ledger({
                           </span>
                         )}
                       </td>
-                      <td colSpan={7} />
+                      <td colSpan={7}>
+                        {credis && !isSuretySection && (
+                          <Cut slices={cuts.of.get(g.key) ?? []} whole={Math.max(denom, cuts.sum)} say={isBase && sections.filter((x) => x.key !== "surety" && x.rows.length).length > 1} />
+                        )}
+                      </td>
                       <td>
                         <Money
                           value={g.monthly}
@@ -2522,6 +2543,9 @@ export default function Ledger({
                   </td>
                 )}
                 <td colSpan={7}>
+                  {credis ? (
+                    <Cut slices={cuts.all} whole={Math.max(denom, cuts.sum)} say={isBase && sections.filter((x) => x.key !== "surety" && x.rows.length).length > 1} />
+                  ) : (
                   <div className="flex flex-wrap items-center gap-1.5 px-1">
                     {sections
                       .filter(
@@ -2546,6 +2570,7 @@ export default function Ledger({
                         </span>
                       ))}
                   </div>
+                  )}
                 </td>
                 <td>
                   <Money value={grand.monthly} className="lgr-total-fig" hot />
@@ -2635,7 +2660,7 @@ function ReadoutCells({ loan, res, grant, bare }: { loan: ImportedLoan; res: Ret
  * the word, and two names over the two halves of a paired field. data-lead marks
  * the figure each block of columns is read for.
  */
-function SheetHead({ today }: { today: boolean }) {
+function SheetHead({ today, anchors }: { today: boolean; /** עדכון עוגנים stands over the column it fills. */ anchors?: { busy: boolean; go: () => void } }) {
   const unit = (u: string) => <i className="lgr-u">{u}</i>;
   return (
     <>
@@ -2660,10 +2685,19 @@ function SheetHead({ today }: { today: boolean }) {
       )}
       <th>מסלול</th>
       <th>לוח סילוקין</th>
-      <th title="עוגן + תוספת = ריבית, באחוזים">
+      <th>
         <span className="lgr-th-pair lgr-th-pair-rate">
-          <span>עוגן</span>
-          <span className="lgr-th-pair-b">תוספת</span>
+          <span className="lgr-th-anchor">
+            <span title="עוגן + תוספת = ריבית, באחוזים">עוגן</span>
+            {anchors && (
+              <Tip say="עדכון עוגנים">
+                <button type="button" className="lgr-anchor-key" aria-label="עדכון עוגנים" aria-busy={anchors.busy} onClick={() => !anchors.busy && anchors.go()}>
+                  <ArrowsClockwise size={16} weight="bold" />
+                </button>
+              </Tip>
+            )}
+          </span>
+          <span className="lgr-th-pair-b" title="עוגן + תוספת = ריבית, באחוזים">תוספת</span>
         </span>
       </th>
       <th data-lead="" title="ריבית שנתית, באחוזים">ריבית{unit("%")}</th>

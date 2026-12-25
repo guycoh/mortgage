@@ -9,10 +9,10 @@
 // The sheet's grammar (sheet.css): hairlines, type-led heads, figures tabular with the ₪ leading, colour only on
 // what a thing is. Nothing is computed here.
 
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { Bank, Buildings, CaretDown } from "@phosphor-icons/react";
 import { motion } from "motion/react";
-import type { BankFit, LenderLine, LenderRow, SeniorBlock } from "@/app/aa115test/lib/automix/types";
+import type { BankFit, LenderLine, LenderRow, Proposal, SeniorBlock } from "@/app/aa115test/lib/automix/types";
 import { byMatch, OWN_EDGE } from "@/app/aa115test/lib/automix/match";
 import type { Tab } from "@/app/aa115test/lib/automix/tabs";
 import { LenderBoard, StrengthOf, type Asking, type Lien } from "./Match";
@@ -44,7 +44,7 @@ export function WhoLends({ fit, senior, open, onOpen }: { fit: BankFit; senior: 
       {nb ? <Buildings size={16} weight="bold" aria-hidden /> : <Bank size={16} weight="bold" aria-hidden />}
       <b>{fit.title}</b>
       <span className="mx-wl-n">
-        {first} מלווים חוץ בנקאיים בשעבוד ראשון{fit.ask.second ? `, ${second} בשעבוד שני` : ""}
+        {first} מלווים חוץ בנקאיים בדרגה ראשונה{fit.ask.second ? `, ${second} בדרגה שנייה` : ""}
         {cond ? ", בכפוף לשווי ולגיל" : ""}
         {senior?.rows.some((r) => r.ok) ? ", ומשכנתא לגיל השלישי" : ""}
       </span>
@@ -101,7 +101,7 @@ function Out({ rows }: { rows: LenderRow[] }) {
   );
 }
 
-export function LendersPane({ fit, senior, product, lien: wanted, mixLender, mixBank }: { fit: BankFit; senior: SeniorBlock | null | undefined; /** The open product: מחזור asks for the mortgage alone. */ product: Tab | null; /** The lien the open product is about. */ lien?: Lien; /** The lender of the book the open mix is priced at, and the bank. */ mixLender?: string; mixBank?: string }) {
+export function LendersPane({ fit, senior, product, lien: wanted, mixLender, mixBank, onFree, onBack }: { /** Back to the mix it stands in place of. */ onBack?: () => void; fit: BankFit; /** The open mix stands on the client's other property: who lends there. */ onFree?: boolean; senior: SeniorBlock | null | undefined; /** The open product: מחזור asks for the mortgage alone. */ product: Tab | null; /** The lien the open product is about. */ lien?: Lien; /** The lender of the book the open mix is priced at, and the bank. */ mixLender?: string; mixBank?: string }) {
   const [lien, setLien] = useState<Lien>(wanted === "second" && fit.ask.second ? "second" : "first");
   // On a narrow window the pane stands under the goals: the key that opens it leads there.
   const pane = useRef<HTMLElement>(null);
@@ -110,8 +110,9 @@ export function LendersPane({ fit, senior, product, lien: wanted, mixLender, mix
   }, []);
   // What is asked for follows the open product: מחזור is the mortgage alone; with the loans in it, one lender takes
   // everything, or a second one takes the loans behind the mortgage.
-  const whole = product === "refi" ? null : fit.whole;
-  const second = product === "refi" ? null : fit.ask.second;
+  const there = onFree ? fit.free ?? null : null;
+  const whole = there ?? (product === "refi" ? null : fit.whole);
+  const second = there || product === "refi" ? null : fit.ask.second;
   const at: Lien = second ? lien : "first";
   const asking: Asking =
     at === "second" ? { ...second!, pti: fit.whole?.pti ?? fit.client.pti } : whole ? { amount: whole.amount, ltv: whole.ltv, pti: whole.pti } : { ...fit.ask.first, pti: fit.client.pti };
@@ -119,26 +120,32 @@ export function LendersPane({ fit, senior, product, lien: wanted, mixLender, mix
   // (Behind the mortgage, the lender of the loans: in a mix of two, the bank holds the mortgage and not them.)
   const mixKeys = [mixLender, at === "second" && mixLender ? undefined : mixBank].filter((k): k is string => !!k);
   const ok = rows.filter((r) => r.ok);
-  const out = rows.filter((r) => !r.ok);
+  // (Left out for want of knowing is אולי, as the client's panel says it: takers.ts.)
+  const unsure = rows.filter((r) => !r.ok && r.unsure);
+  const out = rows.filter((r) => !r.ok && !r.unsure);
   // (Each with the field at the head of the screen that takes it.)
   const missing = [fit.ask.first.ltv === null ? ["שווי הנכס", "propertyValue"] : null, fit.client.pti === null ? ["הכנסה", "income"] : null, fit.client.age === null ? ["גיל", "age"] : null].filter((x): x is string[] => !!x);
-  const seen = [...fit.reasons, ...fit.signals];
   return (
     <section ref={pane} className="mx-detail mx-ln-pane" aria-label="מי מלווה ללקוח" key="lenders">
       <div className="mx-col mx-ln-col">
         <header className="mx-mt-head">
-          <h2>מי מלווה ללקוח</h2>
+          <h2>{there ? "מי מלווה על הנכס הנוסף" : "מי מלווה ללקוח"}</h2>
+          {onBack && (
+            <button type="button" className="mx-tool" onClick={onBack}>
+              חזרה לתמהיל
+            </button>
+          )}
           {missing.length > 0 && (
             <button type="button" className="mx-mt-miss" onClick={() => document.querySelector<HTMLInputElement>(`[data-field=${missing[0][1]}] input`)?.focus()}>
               להשלים: {missing.map((x) => x[0]).join(", ")}
             </button>
           )}
           {second && (
-            <div className="mx-mt-ask" role="radiogroup" aria-label="שעבוד">
+            <div className="mx-mt-ask" role="radiogroup" aria-label="מה עובר למלווה">
               {(["first", "second"] as const).map((k) => (
                 <button key={k} type="button" role="radio" aria-checked={at === k} onClick={() => setLien(k)} title={k === "first" ? "הכול עובר למלווה אחד" : "ההלוואות בלבד, מאחורי המשכנתא הקיימת"}>
                   {at === k && <motion.span className="mx-mt-ask-on" layoutId="mx-mt-ask" transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }} />}
-                  <b>{k === "first" ? "שעבוד ראשון" : "שעבוד שני"}</b>
+                  <b>{k === "first" ? "הכול, דרגה ראשונה" : "ההלוואות, דרגה שנייה"}</b>
                   <Nis v={k === "second" ? second.amount : (whole ?? fit.ask.first).amount} />
                 </button>
               ))}
@@ -146,18 +153,16 @@ export function LendersPane({ fit, senior, product, lien: wanted, mixLender, mix
           )}
         </header>
 
-        {ok.length ? <LenderBoard rows={ok} fit={fit} asking={asking} lien={at} mixKeys={mixKeys} /> : <p className="mx-mt-none">{at === "second" ? "אין מלווה שמתאים בשעבוד שני." : "אין כרגע מלווה שמתאים."}</p>}
+        {ok.length ? <LenderBoard rows={ok} fit={fit} asking={asking} lien={at} mixKeys={mixKeys} /> : <p className="mx-mt-none">{at === "second" ? "אין מלווה שמתאים להלוואות בלבד." : unsure.length ? "אין מלווה שבטוח מתאים." : "אין כרגע מלווה שמתאים."}</p>}
 
         <div className="mx-ln-folds">
-          <Fold key={at} title="לא מתאימים" n={out.length} first={ok.length < 3}>
+          {unsure.length > 0 && (
+            <Fold key={`${at}-maybe`} title="סיכוי לא ידוע" n={unsure.length} first={ok.length < 3}>
+              <Out rows={unsure} />
+            </Fold>
+          )}
+          <Fold key={at} title="צפויים לסרב" n={out.length} first={ok.length < 3 && !unsure.length}>
             <Out rows={out} />
-          </Fold>
-          <Fold title="מה רואים בתיק" n={seen.length}>
-            <ul className="mx-ln-list" data-tone="signal">
-              {seen.map((x) => (
-                <li key={x}>{x}</li>
-              ))}
-            </ul>
           </Fold>
           <Fold title="גישור" n={fit.bridges.length}>
             <ul className="mx-ln-out">
@@ -230,8 +235,8 @@ export function LendersPane({ fit, senior, product, lien: wanted, mixLender, mix
           <p className="mx-ln-foot">
             ספר גופי המימון: טבלת המשרד ({fit.asOf.office.split("-").reverse().join("/")}), השוואה בין גופים חוץ בנקאיים ({fit.asOf.nonbank.split("-").reverse().join("/")}), משכנתא לגיל השלישי (חברות ביטוח 10/2024, בנקים 03/2023).
             מחירי הבנקים לפי הממוצע של כל בנק בפרסומי בנק ישראל. המחירים הם הערכה: המחיר שהמלווה פרסם, ועוד הפער למחיר מקובל ותוספת דרגת הסיכון. יש לקבל הצעה בפועל לפני ההגשה.
-            במחיר של הבנק של היום נספרים המסלולים הזולים שנשארים אצלו בריבית שלהם. סיכוי האישור קודם למחיר. כשהסיכוי שווה, הבנק של היום מדורג לפני בנק אחר אם ההפרש ביניהם קטן מ-{OWN_EDGE} נקודות אחוז, כי מחיר ממוצע אינו הצעה.
-            ההתאמה מדרגת מלווים לפי הניסיון שלנו עם לקוחות דומים, המחיר והתקרות, ואינה הבטחה לאישור. אולי: אין לנו עדיין מספיק מידע.
+            במחיר של הבנק הנוכחי נספרים המסלולים הזולים שנשארים אצלו בריבית שלהם, והכסף החדש לפי מה שהוא גבה מהלקוח, כשזה נמוך מהממוצע שלו. סיכוי האישור קודם למחיר. כשהסיכוי שווה, הבנק הנוכחי מדורג לפני בנק אחר אם ההפרש ביניהם קטן מ-{OWN_EDGE} נקודות אחוז, כי מחיר ממוצע אינו הצעה.
+            הסיכוי לאישור הוא הערכה לפי הניסיון שלנו עם לקוחות דומים, המחיר והתקרות, ואינו הבטחה. סיכוי לא ידוע: אין לנו עדיין מספיק מידע.
           </p>
         </Fold>
       </div>
@@ -240,6 +245,51 @@ export function LendersPane({ fit, senior, product, lien: wanted, mixLender, mix
 }
 
 /* ------------------------------------------------------------------ on a line */
+
+/**
+ * A bank mix: the bank to go to, and how it takes such clients. The client's own, or the one that suits them best. `loans`: the
+ * bank of the loans on the client's other property, on a line of two bank loans.
+ */
+export function BankCard({ bank, loans, onAll }: { bank: NonNullable<Proposal["bankTo"]>; loans?: Proposal["bankTo"]; onAll?: () => void }) {
+  const two = !!loans && loans.id !== bank.id;
+  return (
+    <section className="mx-sec mx-ln-card">
+      <h3>
+        הבנק
+        {onAll && (
+          <button type="button" className="mx-more" onClick={onAll}>
+            כל המלווים המתאימים
+          </button>
+        )}
+      </h3>
+      <dl className="mx-ln-dl">
+        {(two ? [bank, loans] : [bank]).map((b, i) => (
+          <Fragment key={b.id}>
+            <div>
+              <dt>{!two ? "לפנות אל" : i ? "להלוואות, על הנכס הנוסף" : "למשכנתא"}</dt>
+              <dd>
+                {b.name}
+                {b.own && <span className="mx-ln-k">הבנק הנוכחי</span>}
+              </dd>
+            </div>
+            {b.accept && (
+              <div>
+                <dt>סיכוי לאישור</dt>
+                <dd>
+                  <StrengthOf a={b.accept} />
+                </dd>
+              </div>
+            )}
+          </Fragment>
+        ))}
+        <div>
+          <dt>החזר המשכנתא עד</dt>
+          <dd className="mx-n">50% מההכנסה הפנויה</dd>
+        </div>
+      </dl>
+    </section>
+  );
+}
 
 export function LenderCard({ lender, lien, refused, onAll }: { lender: LenderLine; lien: "firstLien" | "secondLien" | undefined; refused?: string; /** Opens the ranked lenders. */ onAll?: () => void }) {
   const names: Record<string, string> = { prime: "פריים", kz: "ק״צ", klz: "קל״צ" };
@@ -270,7 +320,7 @@ export function LenderCard({ lender, lien, refused, onAll }: { lender: LenderLin
         </div>
         {lender.accept && (
           <div>
-            <dt>התאמה ללקוח</dt>
+            <dt>סיכוי לאישור</dt>
             <dd>
               <StrengthOf a={lender.accept} />
             </dd>
@@ -278,7 +328,7 @@ export function LenderCard({ lender, lien, refused, onAll }: { lender: LenderLin
         )}
         <div>
           <dt>שעבוד</dt>
-          <dd>{lien === "secondLien" ? "שני, מאחורי המשכנתא הקיימת" : "ראשון"}</dd>
+          <dd>{lien === "secondLien" ? "דרגה שנייה, מאחורי המשכנתא הקיימת" : "דרגה ראשונה"}</dd>
         </div>
         {rates.length > 0 && (
           <div>
@@ -307,8 +357,8 @@ export function LenderCard({ lender, lien, refused, onAll }: { lender: LenderLin
           </div>
         )}
         <div>
-          <dt>יחס החזר עד</dt>
-          <dd className="mx-n">{lender.pti ? pc(lender.pti) : "50% (מדיניות התמהיל)"}</dd>
+          <dt>כל ההחזרים עד</dt>
+          <dd className="mx-n">{lender.pti ? `${pc(lender.pti)} מההכנסה` : "50% מההכנסה (הכלל שלנו: המלווה לא פרסם)"}</dd>
         </div>
         {lender.ageEnd ? (
           <div>

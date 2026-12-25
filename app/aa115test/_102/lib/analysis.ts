@@ -23,7 +23,7 @@ import type {
   MonthlyGrid,
   NewCreditInquiry,
   Transaction,
-} from "@/lib/credit-parser/types";
+} from "./reader/types";
 import {
   extractLoans,
   liabilityCategory,
@@ -306,7 +306,10 @@ export interface Inquiries {
 export interface Legal {
   execution: Record<string, string>[];
   insolvency: Record<string, string>[];
-  nonPayment: CreditReport["nonPaymentIndicators"];
+  /** `pulledOn`: the date of the report that prints it. In a couple the two can be months apart. */
+  nonPayment: (CreditReport["nonPaymentIndicators"][number] & { pulledOn?: string })[];
+  /** On the register of debtors of limited means (חייב מוגבל באמצעים), as of these dates. */
+  limitedMeans?: { on: string }[];
   /** Open files only — a closed case with a nil balance is history, not debt. */
   executionOpen: Record<string, string>[];
   executionDebt: number;
@@ -371,6 +374,12 @@ export interface Reconciliation {
 export interface Analysis {
   clients: ClientCard[];
   lines: DebtLine[];
+  /** The client's own closed accounts that were paid late, with the months (closedLateOf). */
+  closedLate?: { category: LiabilityCategory; bank: string; reportedBy: string; grids: MonthlyGrid[]; /** And closed with something left unpaid: writtenOff says it too. */ lost?: true }[];
+  /** The client's own accounts that hold nothing today, on which payments came back, with the months (closedReturnsOf). */
+  closedReturns?: { bank: string; reportedBy: string; grids: MonthlyGrid[] }[];
+  /** The client's own accounts that were closed with something left unpaid: what the lender gave up on, and when (writtenOffOf). */
+  writtenOff?: { category: LiabilityCategory; bank: string; reportedBy: string; amount: number; on: string }[];
   byCategory: CategoryTotals[];
   totals: {
     balance: number;
@@ -842,6 +851,51 @@ function toLine(
     shared: false,
     reportedBy: [reporter],
   };
+}
+
+// (A current account that was closed is printed among the open ones, with nothing owed: buildLines leaves it out, and its
+// months went with it.)
+type Printed = CreditReport["transactions"][number];
+const holdsNothing = (t: Printed) => t.section === "inactive" || (num(t.fields["201-049"]) <= 0 && num(t.fields["201-020"]) <= 0);
+/** Closed with a debt the lender did not get back: written off (201-056), or closed "and not paid in full". */
+const closedUnpaid = (t: Printed) => num(t.fields["201-056"]) > 0 || (t.fields["201-022"] ?? "").includes("אך לא שולמה");
+/** And those on which payments came back. */
+function closedReturnsOf(reports: CreditReport[]): NonNullable<Analysis["closedReturns"]> {
+  const back = (g: MonthlyGrid) => (g.label.includes("שיקים שחזרו") || g.label.includes("הוראות לחיוב חשבון שלא")) && g.rows.some((r) => r.months.some((m) => num(m ?? "") > 0));
+  return reports.flatMap((r) =>
+    r.transactions
+      .filter((t) => holdsNothing(t) && t.role !== "guarantor" && t.grids.some(back))
+      .map((t) => ({ bank: toLine(t, undefined, "").bank, reportedBy: r.client?.name || "דוח", grids: t.grids.filter(back) }))
+  );
+}
+/**
+ * The client's own accounts that are closed and were paid late: what they were, and the months. In no list and no total
+ * (a settled loan is history, not exposure), but the lateness is the client's, and a mortgage that was months late and has
+ * just been refinanced is read by every underwriter.
+ */
+function closedLateOf(reports: CreditReport[]): NonNullable<Analysis["closedLate"]> {
+  const late = (g: MonthlyGrid) => g.label.includes("היסטוריית פיגורים") && g.rows.some((r) => r.months.some((m) => num(m ?? "") > 0));
+  return reports.flatMap((r) =>
+    r.transactions
+      .filter((t) => holdsNothing(t) && t.role !== "guarantor" && t.grids.some(late))
+      .map((t) => ({ category: liabilityCategory(t), bank: toLine(t, undefined, "").bank, reportedBy: r.client?.name || "דוח", grids: t.grids.filter(late), ...(closedUnpaid(t) ? { lost: true as const } : {}) }))
+  );
+}
+
+/**
+ * The client's own accounts closed with a debt the lender did not get back: written off (201-056), or closed "and not paid in
+ * full". A joint account that two people's reports both print is one.
+ */
+function writtenOffOf(reports: CreditReport[]): NonNullable<Analysis["writtenOff"]> {
+  const out = new Map<string, NonNullable<Analysis["writtenOff"]>[number]>();
+  for (const r of reports)
+    for (const t of r.transactions) {
+      const amount = num(t.fields["201-056"]);
+      if (t.role === "guarantor" || !closedUnpaid(t)) continue;
+      const bank = toLine(t, undefined, "").bank;
+      out.set(`${bank}|${t.fields["201-029"] ?? ""}|${t.fields["201-016"] ?? ""}|${amount}`, { category: liabilityCategory(t), bank, reportedBy: r.client?.name || "דוח", amount, on: t.fields["201-023"] ?? t.fields["201-006"] ?? "" });
+    }
+  return Array.from(out.values());
 }
 
 /**
@@ -2289,20 +2343,25 @@ export function analyseReports(rawReports: CreditReport[], rawNames: string[] = 
   // the same person pulled on two different dates is two real snapshots, and
   // the later one is kept.
   const seenReport = new Map<string, number>();
-  const reports: CreditReport[] = [];
-  const fileNames: string[] = [];
+  const kept: { r: CreditReport; name: string }[] = [];
   rawReports.forEach((r, i) => {
     const key = `${r.client?.idNumber ?? ""}|${r.meta?.reportDate ?? ""}|${r.transactions.length}`;
     const at = seenReport.get(key);
     if (at !== undefined) {
-      reports[at] = r;
-      fileNames[at] = rawNames[i] ?? fileNames[at] ?? "";
+      kept[at] = { r, name: rawNames[i] ?? kept[at].name };
       return;
     }
-    seenReport.set(key, reports.length);
-    reports.push(r);
-    fileNames.push(rawNames[i] ?? "");
+    seenReport.set(key, kept.length);
+    kept.push({ r, name: rawNames[i] ?? "" });
   });
+  // The later one is kept (with both, one account's arrears are counted twice). Two reports of one person and one day are two parts of one picture, and both stay. The newest first: a debt
+  // two reports print stands as the newer one has it, whichever file was dropped first.
+  const pulled = (r: CreditReport) => dmy(r.meta?.reportDate)?.getTime() ?? 0;
+  const latest = new Map<string, number>();
+  for (const { r } of kept) if (r.client?.idNumber) latest.set(r.client.idNumber, Math.max(latest.get(r.client.idNumber) ?? 0, pulled(r)));
+  const current = kept.filter(({ r }) => !r.client?.idNumber || pulled(r) === latest.get(r.client.idNumber)).sort((a, b) => pulled(b.r) - pulled(a.r));
+  const reports = current.map((x) => x.r);
+  const fileNames = current.map((x) => x.name);
 
   // Recency is measured from the report, not from today. A דוח ריכוז נתונים is
   // a snapshot: read a year later, "פניות ב-3 החודשים האחרונים" counted against
@@ -2398,6 +2457,9 @@ export function analyseReports(rawReports: CreditReport[], rawNames: string[] = 
       fileName: fileNames[i] ?? "",
     })),
     lines,
+    closedLate: closedLateOf(reports),
+    closedReturns: closedReturnsOf(reports),
+    writtenOff: writtenOffOf(reports),
     byCategory,
     totals: {
       balance: own.reduce((s, l) => s + l.balance, 0),
@@ -2478,12 +2540,13 @@ export function analyseReports(rawReports: CreditReport[], rawNames: string[] = 
         execution,
         executionOpen,
         insolvency: reports.flatMap((r) => (r.insolvency ?? []).map((c) => c.fields)),
-        nonPayment: reports.flatMap((r) => r.nonPaymentIndicators ?? []),
+        nonPayment: reports.flatMap((r) => (r.nonPaymentIndicators ?? []).map((n) => ({ ...n, ...(r.meta?.reportDate ? { pulledOn: r.meta.reportDate } : {}) }))),
         executionDebt: executionOpen.reduce(
           (s, c) => s + num(c["197-009"] || c["197-007"]),
           0
         ),
         adminActions: reports.flatMap((r) => r.adminActions ?? []),
+        limitedMeans: reports.flatMap((r) => (r.limitedMeans ? [r.limitedMeans] : [])),
       };
     })(),
     sources: sourceTotals(reports),

@@ -1,14 +1,16 @@
 "use client";
 
-// The ground under the chosen tab.
+// The ground under the chosen tab, and the accent line under its word.
 //
 // One element per row of tabs, always mounted and first in the row. It is placed
-// by two numbers, --x and --w, and tabs.css moves its three pieces with
+// by two numbers, --x and --w (the line by its own, --lx and --lw), and tabs.css moves its pieces with
 // transforms on a CSS spring: the travel runs on the compositor, so rendering a
 // 27-row table for the next mix cannot stutter it, and the curves never stretch.
 
 import { useLayoutEffect, useRef } from "react";
 
+/** What the line stands under: the tab's word, or the name being typed. */
+const WORD = ".cr-mix-label, .cr-tab-t, .cr-mix-name";
 const CHOSEN = ':scope > [data-on="true"], :scope > [aria-selected="true"]';
 
 export default function Plate({
@@ -38,6 +40,12 @@ export default function Plate({
         w = document.documentElement.clientWidth - row.getBoundingClientRect().left - x + 40;
       plate.style.setProperty("--x", String(x));
       plate.style.setProperty("--w", String(w));
+      const word = tab.querySelector<HTMLElement>(WORD);
+      if (!word) return;
+      let lx = 0;
+      for (let el: HTMLElement | null = word; el && el !== row; el = el.offsetParent as HTMLElement | null) lx += el.offsetLeft;
+      plate.style.setProperty("--lx", String(lx));
+      plate.style.setProperty("--lw", String(word.offsetWidth));
     };
     place();
     // the first placing is where it stands, not a move
@@ -56,6 +64,7 @@ export default function Plate({
       <i />
       <i />
       <i />
+      <b />
     </span>
   );
 }

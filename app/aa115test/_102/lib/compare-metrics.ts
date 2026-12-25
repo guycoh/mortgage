@@ -99,7 +99,10 @@ export function mixFigures(rows: ImportedLoan[], assume: Assume, discountRate: n
   if (!months) return null;
   const totalPaid = payments.reduce((s, p) => s + p, 0);
 
-  let peak = 0;
+  // (From the first payment on: the forecast's own first month can be under the one the client is charged, and a highest payment below
+  // the first one reads as a mistake.)
+  const firstTyped = repaid.reduce((s, l) => s + monthOnePay(l, assume), 0);
+  let peak = firstTyped;
   let peakAt = 1;
   payments.forEach((p, i) => {
     if (p > peak + 0.5) {
@@ -138,8 +141,8 @@ export function mixFigures(rows: ImportedLoan[], assume: Assume, discountRate: n
     totalPaid,
     cost: totalPaid - principal,
     perShekel: principal ? totalPaid / principal : 0,
-    firstTyped: repaid.reduce((s, l) => s + monthOnePay(l, assume), 0),
-    firstShown: repaid.reduce((s, l) => s + monthOnePay(l, assume), 0),
+    firstTyped,
+    firstShown: firstTyped,
     peak,
     peakYear: Math.ceil(peakAt / 12),
     irr: annualIRR(principal, payments),

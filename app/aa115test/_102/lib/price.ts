@@ -459,8 +459,12 @@ export function priceLoan(loan: Loan, assume: Assume): PricedLoan {
   const res = calculateLoan(loan, econ.inflation);
   const linked = res.isIndexed;
   const i = econ.inflation / 12 / 100;
+  // (A full balloon is repaid in its last month: the shared calculator leaves what stood before that payment as the month's balance,
+  // and the debt was counted twice there, once as paid and once as owed.)
+  const end = res.schedule.length - 1;
+  const closed = Number(loan.amortization_schedule_id) === 4 && end >= 0 ? { ...res, schedule: res.schedule.map((r, k) => (k === end ? { ...r, closingBalance: 0 } : r)) } : res;
   return {
-    ...res,
+    ...closed,
     rates: res.schedule.map(() => Number(loan.rate) || 0),
     // The balloon engine (schedule 3) indexes the balance at the END of each
     // month, so its month-one payment carries no CPI yet; the others pay month

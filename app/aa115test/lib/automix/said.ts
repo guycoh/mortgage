@@ -12,7 +12,7 @@
 // NO COUNTS, NAMES OR WORDS OF ANYONE: this goes to a public place.
 
 import { BOOK, type Product, type Quote, type QuoteKind } from "./lender-book";
-import type { Sign } from "./acceptance";
+import type { Depth, Sign } from "./record";
 
 /** rep: the lender's representative; letter: its approval in principle; site: its public site; office: what the office works by with it. */
 export type Who = "rep" | "letter" | "site" | "office";
@@ -219,21 +219,21 @@ export const LENDERS: Product[] = [...BOOK.map(laid), ...NEW];
  * with every kind of mark on a balloon of a year, and none on a mortgage.
  */
 export type SaidMark = "yes" | "case" | "no" | "maybe" | "hardly";
-export type SaidOn = { lien?: "first" | "second"; /** The worst arrears of the last year, in months. */ arrears?: number };
+export type SaidOn = { lien?: "first" | "second"; /** The worst arrears of the last year, in months. */ arrears?: number; /** How much of each mark, and how long ago (tolerance.ts). */ depth?: Depth };
 export const SAID_MARKS: Record<string, Partial<Record<Sign, SaidMark | { as: SaidMark; only: (o: SaidOn) => boolean }>>> = {
-  "ווי צ'ק": { ret: "case", arr: "hardly", morta: "hardly", enf: "hardly", enfc: "hardly", low: "hardly" },
-  אמפא: { ret: "hardly", arr: "maybe", morta: "hardly", enf: "no", enfc: "hardly", ins: "hardly", low: "maybe" },
-  סיקסט: { ret: "hardly", arr: "hardly", morta: "hardly", enf: "hardly", enfc: "maybe", ins: "hardly", low: "maybe" },
-  // A month or two of arrears pass on a first lien; a long one does not.
-  freesbe: { morta: "no", arr: { as: "case", only: (o) => o.lien === "first" && (o.arrears ?? Infinity) <= 2 }, enf: "case" },
+  "ווי צ'ק": { ret: "case", arr: "hardly", arrm: "hardly", morta: "hardly", enf: "hardly", enfc: "hardly", low: "hardly" },
+  אמפא: { ret: "hardly", arr: "maybe", arrm: "maybe", morta: "hardly", enf: "no", enfc: "hardly", ins: "hardly", low: "maybe" },
+  סיקסט: { ret: "hardly", arr: "hardly", arrm: "hardly", morta: "hardly", enf: "hardly", enfc: "maybe", ins: "hardly", low: "maybe" },
+  // A month or two of arrears pass on a first lien; a long one does not. (Arrears, said without the account: of any, arrm too.)
+  freesbe: { morta: "no", arr: { as: "case", only: (o) => o.lien === "first" && (o.arrears ?? Infinity) <= 2 }, arrm: { as: "case", only: (o) => o.lien === "first" && (o.arrears ?? Infinity) <= 2 }, enf: "case" },
   "מימון ישיר": { morta: "no" },
-  פמה: { low: "case", ins: "maybe", morta: "hardly", arr: "hardly" },
-  "קרדיט 360": { low: "case", arr: "maybe" },
+  פמה: { low: "case", ins: "maybe", morta: "hardly", arr: "hardly", arrm: "hardly" },
+  "קרדיט 360": { low: "case", arr: "maybe", arrm: "maybe" },
   // (Heard of its mortgages, at second hand: a client who is not in order pays a little more and gets the same share.)
   "now on": { ret: "maybe", low: "maybe" },
-  "אופל בלאנס": { enfc: "yes", ins: "yes", low: "yes", enf: "maybe", arr: "maybe" },
-  קרדיטו: { enf: "hardly", low: "maybe", ins: "maybe", ret: "hardly", arr: "hardly", enfc: "hardly" },
-  הראל: { ret: "hardly", arr: "hardly", morta: "hardly", enf: "hardly", enfc: "hardly", ins: "hardly", low: "hardly" },
+  "אופל בלאנס": { enfc: "yes", ins: "yes", low: "yes", enf: "maybe", arr: "maybe", arrm: "maybe" },
+  קרדיטו: { enf: "hardly", low: "maybe", ins: "maybe", ret: "hardly", arr: "hardly", arrm: "hardly", enfc: "hardly", morta: "hardly" },
+  הראל: { ret: "hardly", arr: "hardly", arrm: "hardly", morta: "hardly", enf: "hardly", enfc: "hardly", ins: "hardly", low: "hardly" },
   Tarya: { morta: "hardly" },
   BTB: { enf: "hardly" },
   "בנק הפועלים": { enf: "no", enfc: "yes", low: "no", ins: "hardly", morta: "hardly" },
@@ -241,5 +241,5 @@ export const SAID_MARKS: Record<string, Partial<Record<Sign, SaidMark | { as: Sa
   "בנק דיסקונט": { ins: "maybe", enf: "hardly", enfc: "hardly", morta: "hardly" },
   "בנק לאומי": { morta: "hardly" },
   "בנק מרכנתיל": { ret: "maybe", morta: "hardly", ins: "hardly", low: "hardly" },
-  "הבנק הבינלאומי": { enf: "hardly", low: "hardly", enfc: "hardly", ret: "hardly", arr: "hardly", morta: "hardly" },
+  "הבנק הבינלאומי": { enf: "hardly", low: "hardly", enfc: "hardly", ret: "hardly", arr: "hardly", arrm: "hardly", morta: "hardly" },
 };

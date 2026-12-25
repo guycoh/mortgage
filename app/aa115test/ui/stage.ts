@@ -1,13 +1,14 @@
-// What a stage is: something that can draw the document's journey. There are
-// two, one with a graphics card (scene.ts) and one without (flat.ts), and
-// Intake.tsx drives either the same way.
+// What a stage is: something that can draw the sheet on its way to the reader.
+// There are two, one with a graphics card (scene.ts) and one without (flat.ts),
+// and Intake.tsx drives either the same way. What happens to a document once it
+// is let go of is the reader's (reader.ts), the same for both.
 
-import type { Sheet } from "./flight";
-import { PH, PW, type Paper } from "./paper";
+import { PH, PW } from "./paper";
 
-/** Where the paper belongs: on the start page, in the hand, being read, nowhere. */
+/** Where the paper belongs: on the start page, in the hand, given to the reader, nowhere. */
 export type Mode = "rest" | "carry" | "read" | "gone";
-export type Situation = { mode: Mode; docs: number; lift: boolean };
+/** `into`: where the reader takes it, in the window's own pixels. */
+export type Situation = { mode: Mode; docs: number; lift: boolean; into?: { x: number; y: number; s: number } };
 export type Cursor = { x: number; y: number; vx: number; vy: number };
 /** The band the debts land on, in the window's own pixels. */
 export type Band = { left: number; top: number; width: number; height: number; round: number };
@@ -22,12 +23,6 @@ export interface Stage {
   update(s: Situation): void;
   /** `held`: a file is being dragged. Otherwise it is only the mouse going by. */
   cursor(c: Cursor, held: boolean): void;
-  /** What has been read so far, one entry per file. */
-  papers(p: (Paper[] | null)[]): void;
-  land(sheets: Sheet[], band: Band, inks: Record<number, string>, beats: Beats): Promise<void>;
-  /** The band itself is under the debts now: let go of them. */
-  settle(): Promise<void>;
-  skip(): void;
   /** Nothing in it could be read. */
   refuse(): void;
   /** Back to the start, whatever was going on. */
@@ -39,9 +34,6 @@ export interface Stage {
 }
 
 export const DOCS = 4;
-/** Pages drawn of a long document. */
-export const DECK = 7;
-
 export const boxOf = (sel: string) => document.querySelector<HTMLElement>(sel)?.getBoundingClientRect() ?? null;
 
 export const sheetSize = () => {
@@ -51,23 +43,6 @@ export const sheetSize = () => {
 
 /** How large the sheet lies on the empty board. */
 export const restScale = (rest: DOMRect) => rest.height / sheetSize().h;
-
-/** The place a document is read in: over the upload area, else over the board. */
-export function seat(): { x: number; y: number; s: number } {
-  const rest = boxOf(".cr-rest");
-  const { h } = sheetSize();
-  if (rest) {
-    // it comes up off the area to be read, larger, and stays on the screen
-    const s = Math.max(0.92, restScale(rest));
-    const half = (h * s) / 2;
-    // open, it is two pages wide: it moves off the words beside it
-    return { x: rest.left + rest.width / 2 - (h * s * PW) / PH / 2, y: Math.min(rest.top + rest.height / 2, window.innerHeight - 22 - half), s };
-  }
-  const band = boxOf(".cr-flow") ?? boxOf(".cr-figs");
-  const top = Math.max(80, (band?.bottom ?? 380) + 22);
-  const room = window.innerHeight - top - 22;
-  return { x: window.innerWidth / 2, y: top + room / 2, s: Math.min(0.94, Math.max(0.5, room / h)) };
-}
 
 /** The buttons the documents become, beside the client's name. */
 export const chipsOf = (n: number) =>
