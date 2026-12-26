@@ -53,31 +53,56 @@
 .bn-slim-gone b { font-weight: 600; color: var(--ink); }
 
 /* --------------------------------------------------------------- the logo's C */
-.cr-figs > .bn-side { display: grid; justify-items: end; margin-block: -4px 4px; margin-inline-start: auto; }
-.bn-side > .bn-arc { position: static; grid-area: 1 / 1; display: flex; align-items: center; gap: 30px; width: auto; height: auto; }
-.bn-arc-ring { position: relative; flex: none; width: 152px; height: 152px; }
+/* One row of figures from edge to edge: the mix's own, the C, and its tracks, each a name over a number. All of them stand on one line, and
+   under it is what each was today. The columns are shares of the page, so the C stands still from mix to mix. */
+.cr-figs:has(> .bn-side) {
+  --st: 72px;
+  --st-was: 0px;
+  display: grid;
+  grid-template-columns: minmax(max-content, 1.5fr) repeat(2, minmax(max-content, 1fr)) minmax(max-content, 0.7fr) minmax(0, 4.4fr);
+  align-items: center;
+  gap: 0 clamp(20px, 2.2vw, 40px);
+  padding-block: 12px;
+}
+.cr-figs:has(.bn-arc-key[data-linked]) { --st-was: 25px; }
+.cr-figs:has(> .bn-side) :is(.cr-fig, .bn-arc-key > *) { position: relative; box-sizing: border-box; height: calc(var(--st) + var(--st-was)); padding-bottom: var(--st-was); justify-content: flex-end; }
+.cr-figs:has(> .bn-side) .cr-gap { position: absolute; inset-inline-start: 0; bottom: 0; line-height: 20px; }
+.cr-figs > .bn-side { display: grid; min-width: 0; }
+.bn-side > .bn-arc { position: static; grid-area: 1 / 1; display: flex; align-items: center; gap: clamp(20px, 2.2vw, 40px); width: auto; height: auto; min-width: 0; }
+.bn-arc-ring { position: relative; flex: none; width: 122px; height: 122px; }
 .bn-arc-ring svg { display: block; width: 100%; height: 100%; }
 .bn-arc-ring circle { stroke: var(--track); transition: stroke-dasharray 640ms var(--cr-out), stroke-dashoffset 640ms var(--cr-out), opacity 180ms var(--ease); }
 .bn-arc-ring circle[data-pale] { stroke: color-mix(in oklab, var(--track) 38%, #fff); }
 .bn-arc-ring circle[data-dim] { opacity: 0.22; }
 .bn-arc-ring circle[data-pick] { cursor: pointer; }
-.bn-arc-ring > b { pointer-events: none; }
-.bn-arc-ring > b { position: absolute; inset: 0; display: grid; place-items: center; font-size: 21px; font-weight: 600; letter-spacing: -0.02em; }
-/* (Its columns are as wide as the longest thing they may say, so that the C stands still from mix to mix.) */
-.bn-arc-key { --name: minmax(126px, auto); --fig: minmax(74px, auto); display: grid; grid-template-columns: var(--name) var(--fig); column-gap: 14px; font-size: 15.5px; }
-.bn-arc-key[data-linked] { grid-template-columns: var(--name) minmax(50px, auto) var(--fig); }
-.cr .bn-arc-key > :is(p, button) { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; height: 27px; margin: 0; white-space: nowrap; }
-.bn-arc-key > p { height: 22px; font-size: 14px; color: var(--lgr-2); }
-.bn-arc-key > button { border-radius: 6px; transition: opacity 180ms var(--ease); }
-.bn-arc-key > button + button { box-shadow: inset 0 1px 0 var(--n94); }
-.bn-arc-key > button > span, .cr-ghost.bn-arc p > span { display: flex; align-items: center; gap: 9px; }
-.bn-arc-key > :is(p, button) > :not(:first-child) { justify-self: end; }
-.bn-arc-key i { width: 11px; height: 11px; border-radius: 3.5px; background: var(--track); }
-.bn-arc-key em { color: var(--lgr-2); }
-.bn-arc-key b { font-weight: 600; }
+.bn-arc-ring > b { position: absolute; inset: 0; display: grid; place-items: center; font-size: 17px; font-weight: 600; letter-spacing: -0.02em; pointer-events: none; }
+.bn-arc-key { flex: 1; min-width: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+.cr .bn-arc-key > :is(p, button) { display: flex; flex-direction: column; gap: 3px; min-width: 0; margin: 0; padding-inline: 14px 4px; white-space: nowrap; container-type: inline-size; }
+.cr .bn-arc-key > :first-child { padding-inline-start: 0; }
+.bn-arc-key > button { border-radius: 8px; transition: opacity 180ms var(--ease); }
+/* between two tracks, a line as tall as what they say */
+.bn-arc-key > * + *::before { content: ""; position: absolute; inset-block: 21px 3px; inset-inline-start: 0; width: 1px; background: var(--n89); }
+.bn-arc-name { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 500; line-height: 20px; }
+.bn-arc-name > span { overflow: hidden; text-overflow: ellipsis; }
+.bn-arc-name > span:last-child { display: none; }
+.bn-arc-key i { flex: none; width: 11px; height: 11px; border-radius: 3.5px; background: var(--track); }
+.bn-arc-key b { font-size: 26px; font-weight: 600; line-height: 1.2; letter-spacing: -0.015em; }
+.bn-arc-key [data-gone] > b { color: var(--lgr-3); }
+.cr-ghost > .bn-arc-key b { color: var(--n63); }
+.bn-arc-key em { position: absolute; bottom: 0; inset-inline-start: inherit; font-size: 15px; line-height: 20px; color: var(--lgr-2); }
+@container (max-width: 134px) { .bn-arc-name > span:nth-child(2) { display: none; } .bn-arc-name > span:last-child { display: block; } }
+/* (six and seven tracks on a small laptop) */
+@container (max-width: 60px) { .bn-arc-name { gap: 5px; font-size: 13px; letter-spacing: -0.02em; } .cr .bn-arc-name > i { width: 9px; height: 9px; } .cr .bn-arc-key > button > b { font-size: 20px; line-height: 29px; } .cr .bn-arc-key > button > em { font-size: 12px; letter-spacing: -0.04em; } }
 .bn-arc-key > button[data-dim] { opacity: 0.42; }
-.bn-arc-key > button[data-on] { font-weight: 600; }
-.bn-arc-key > button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.bn-arc-key > button[data-on] .bn-arc-name { font-weight: 650; }
+.bn-arc-key > button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (max-width: 1420px) {
+  .cr-figs:has(> .bn-side) { --st: 67px; }
+  .cr-figs:has(.bn-arc-key[data-linked]) { --st-was: 23px; }
+  .bn-arc-ring { width: 112px; height: 112px; }
+  .bn-arc-key b { font-size: 24px; }
+  .cr .bn-arc-key > :is(p, button) { padding-inline: 11px 2px; }
+}
 
 /* ----------------------------------------------------------------- the river */
 .bn-river { position: relative; display: grid; grid-template-columns: 0 minmax(0, 1fr); padding: 0 var(--cr-gutter) 18px; }
@@ -118,7 +143,6 @@
 .cr-ghost.bn-arc > .bn-arc-ring { flex: none; padding: 0; }
 .cr-ghost.bn-arc > .bn-arc-ring::before { content: none; }
 .cr-ghost.bn-arc circle { stroke: color-mix(in oklab, var(--track) calc(20% + var(--swell, 0) * 45%), #fff); transition: stroke 420ms var(--cr-out); }
-.cr-ghost.bn-arc p { font-weight: 500; }
 .cr-ghost.bn-arc i { background: color-mix(in oklab, var(--track) calc(30% + var(--swell, 0) * 45%), #fff); }
 
 /* ------------------------------------------------------- a document lands on it (ui/Intake.tsx) */

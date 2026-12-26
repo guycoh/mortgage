@@ -243,6 +243,12 @@ export type ImportedLoan = Loan & {
    * the document printed.
    */
   kept_from?: string;
+  /**
+   * On a new row of the optimizer's: its money repaid loans. It is lent on the
+   * home, so it stands with the mortgages; this is what still tells it from
+   * the money that refinanced one (lib/refi). Session-only, like kept_from.
+   */
+  repaid_loans?: boolean;
 
   /**
    * The tranche's projected all-in rate as the LENDER printed it (הריבית הכוללת

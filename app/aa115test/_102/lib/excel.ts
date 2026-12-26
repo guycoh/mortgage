@@ -696,7 +696,7 @@ function buildSheet(wb: Workbook, input: ExcelInput): void {
     ];
     // a high rate is the one thing the sheet flags, same rule as the screen
     const rate = Number(l.rate) || 0;
-    const hot = g === "loan" ? rate >= 10 : rate >= 6.5;
+    const hot = g === "loan" || l.repaid_loans ? rate >= 10 : rate >= 6.5;
     const lead: number[] = [CI.amount, CI.monthly];
     values.forEach((v, ci) => {
       const fmt = COLS[ci].fmt;

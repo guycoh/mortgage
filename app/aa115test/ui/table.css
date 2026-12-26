@@ -15,6 +15,8 @@
 
 .cr-view {
   --tb-h: 34px;              /* every control's height */
+  --tb-row: 48px;            /* a row */
+  --tb-ink: var(--n31);         /* a figure that does not lead */
   --tb-gap: 7px;             /* a well to its column line */
   --tb-in: 9px;              /* a figure to its well's edge */
   --tb-lead: var(--n94);        /* the wells that lead */
@@ -69,19 +71,17 @@
 .cr-view .lgr-th-pair-term > * { flex: none; }
 
 /* ================================================================ the rows */
-.cr-view .lgr-table .lgr-row > td { height: 48px; padding: 0 var(--tb-gap); background-color: #fff; border-bottom-color: var(--tb-hair); }
+.cr-view .lgr-table .lgr-row > td { height: var(--tb-row); padding: 0 var(--tb-gap); background-color: #fff; border-bottom-color: var(--tb-hair); }
 .cr-view .lgr-table .lgr-row > td:is(:nth-child(2), :nth-child(6), :nth-child(7)) { padding-inline: 5px; }
 .cr-view .lgr-table .lgr-row > td:first-child { padding-inline: calc(var(--cr-gutter) - 8px) 4px; }
 .cr-view .lgr-table .lgr-row > td:not(:first-child) { box-shadow: inset -1px 0 0 var(--tb-hair); }
 .cr-view .lgr-table .lgr-row > td:is(:nth-child(4), :nth-child(6), :nth-child(11), :nth-child(13), :nth-child(16)) { box-shadow: inset -1px 0 0 var(--tb-rule); }
 .cr-view .lgr-table .lgr-row > td:is(:nth-child(13), :nth-child(14), :nth-child(15)) { background-color: var(--tb-lane); }
-/* what the mix adds is said by its mark and its plate (ui/refi.css), not by a grey row */
-.cr-view .lgr-table .lgr-row[data-prov="new"]:not(:hover):not(:focus-within) > td:not(:is(:nth-child(13), :nth-child(14), :nth-child(15))) { background: #fff; }
 
 /* =============================================================== the wells */
 .cr-view .lgr-table .lgr-row > td { --cs-well: var(--tb-well); --cs-well-shade: none; }
 .cr-view .lgr-table .lgr-row > td:is(:nth-child(4), :nth-child(9), :nth-child(11)) { --cs-well: var(--tb-lead); }
-.cr-view .lgr-table .lgr-row .lgr-cell { height: var(--tb-h); border-radius: 7px; font-size: 13.5px; font-weight: 400; letter-spacing: 0; color: var(--lgr-2); }
+.cr-view .lgr-table .lgr-row .lgr-cell { height: var(--tb-h); border-radius: 7px; font-size: 13.5px; font-weight: 450; letter-spacing: 0; color: var(--tb-ink); }
 .cr-view .lgr-table .lgr-row .lgr-cell.lgr-num-in { padding-inline: calc(var(--tb-in) - 1px); }
 .cr-view .lgr-table .lgr-row .lgr-cell.font-bold,
 .cr-view .lgr-table .lgr-row .lgr-cell[data-rate-for],
@@ -90,7 +90,7 @@
 .cr-view .lgr-table .lgr-row .lgr-cell[data-rate-for][data-heat="hot"] { font-weight: 600; color: #a64511; }
 /* an empty field: the well's ghost and a dash */
 .cr-view .lgr-table .lgr-row:not(:hover):not(:focus-within) .lgr-well:not([data-auto]):not([data-mismatch]):not([data-flash]) .lgr-cell:not(.lgr-sel-btn):not([data-state]):placeholder-shown { background: var(--tb-none); }
-.cr-view .lgr-table .lgr-row .lgr-cell::placeholder { font-size: 13px; font-weight: 400; color: var(--n78); }
+.cr-view .lgr-table .lgr-row .lgr-cell::placeholder { font-size: 13px; font-weight: 400; color: var(--n66); }
 
 /* changed since the document: a dot in the well's corner */
 .cr-view .lgr-table .lgr-well[data-dirty]::after { top: 5px; inset-inline-end: 5px; width: 4px; height: 4px; border: 0; border-radius: 50%; background: var(--focus); }
@@ -111,8 +111,8 @@
   display: flex;
   align-items: center;
   font-size: 11.5px;
-  font-weight: 400;
-  color: var(--lgr-3);
+  font-weight: 450;
+  color: var(--lgr-2);
 }
 .cr-view .lgr-table .lgr-well > .lgr-note.lgr-note-years { justify-content: flex-end; width: 26px; font-size: 12.5px; }
 /* 60 already says five years: the note only stands where it fits */
@@ -156,19 +156,22 @@
 }
 .cr-view .lgr-table .lgr-sel-btn > .truncate { flex: 0 1 auto; }
 .cr-view .lgr-table .lgr-sel-btn .lgr-dot { width: 9px; height: 9px; margin-inline-end: 2px; border-radius: 3px; }
-.cr-view .lgr-table .lgr-sel-btn .lgr-sel-caret { flex: none; width: 10px; height: 10px; margin: 0; color: var(--n75); opacity: 1; }
-.cr-view .lgr-table .lgr-row > td:is(:nth-child(2), :nth-child(7)) .lgr-cell.lgr-sel-btn.lgr-sel-btn { font-weight: 400; }
+.cr-view .lgr-table .lgr-sel-btn .lgr-sel-caret { flex: none; width: 10px; height: 10px; margin: 0; color: var(--n62); opacity: 1; }
+.cr-view .lgr-table .lgr-row > td:is(:nth-child(2), :nth-child(7)) .lgr-cell.lgr-sel-btn.lgr-sel-btn { font-weight: 450; }
 
 /* a long purpose takes a second line in the same well instead of losing its end */
 .cr-view .lgr-table .lgr-row > td:nth-child(2) { padding-inline-end: 3px; }
 .cr-view .lgr-table .lgr-row > td:nth-child(2) .lgr-cell.lgr-sel-btn.lgr-sel-btn { gap: 3px; padding-inline-end: 0; font-size: 13px; }
 .cr-view .lgr-table .lgr-row > td:nth-child(2) .lgr-sel-btn > .truncate { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; text-align: start; line-height: 15px; }
 
-/* what kind of debt: the section already says it, so the row says it quietly */
-.cr-view .lgr-table .lgr-row .lgr-fam-sel.lgr-sel-btn { justify-content: flex-start; width: 100%; height: 20px; padding-inline: 7px 1px; gap: 5px; border-radius: 7px; background: transparent; font-size: 13px; font-weight: 400; color: var(--lgr-3); }
+/* what kind of debt */
+.cr-view .lgr-table .lgr-row .lgr-fam-sel.lgr-sel-btn { justify-content: flex-start; width: 100%; height: 20px; padding-inline: 7px 1px; gap: 5px; border-radius: 7px; background: transparent; font-size: 13px; font-weight: 500; color: var(--cs-ink-2); }
 .cr-view .lgr-table .lgr-row .lgr-fam-sel.lgr-sel-btn .lgr-fam-ico { display: none; }
+/* (The word needs the caret's room: the caret comes over its end when the row is reached for.) */
+.cr-view .lgr-table .lgr-row .lgr-fam-sel.lgr-sel-btn .lgr-sel-caret { position: absolute; inset-inline-end: 0; opacity: 0; }
+.cr-view .lgr-table .lgr-row:is(:hover, :focus-within) .lgr-fam-sel.lgr-sel-btn .lgr-sel-caret { opacity: 1; }
 .cr-view .lgr-table .lgr-share-line { height: auto; margin: 0; padding-inline-start: 8px; }
-.cr-view .lgr-table .lgr-share-pct { min-width: 0; font-size: 11.5px; font-weight: 400; line-height: 14px; color: var(--lgr-3); }
+.cr-view .lgr-table .lgr-share-pct { min-width: 0; font-size: 11.5px; font-weight: 450; line-height: 14px; color: var(--lgr-2); }
 
 /* the lender: its name, and under it what qualifies the row */
 .cr-view .lgr-table .lgr-row > td:nth-child(3) { padding-inline-end: 3px; }
@@ -176,21 +179,21 @@
 .cr-view .lgr-table .lgr-lender-id { gap: 7px; }
 .cr-view .lgr-table .lgr-lender-name { font-size: 13px; font-weight: 500; line-height: 18px; letter-spacing: -0.045em; color: var(--cs-ink-2); }
 .cr-view .lgr-table .lgr-lender-meta { gap: 5px; }
-.cr-view .lgr-table .lgr-lender-kind { font-size: 11.5px; font-weight: 400; letter-spacing: 0; line-height: 14px; color: var(--lgr-3); }
+.cr-view .lgr-table .lgr-lender-kind { font-size: 11.5px; font-weight: 450; letter-spacing: 0; line-height: 14px; color: var(--lgr-2); }
 .cr-view .lgr-prov { letter-spacing: 0; }
 .cr-view .lgr-table .lgr-lender-meta > :is(.lgr-prov, .lgr-tag) { height: 15px; padding: 0 5px; border: 0; border-radius: 4px; font-size: 11px; font-weight: 600; line-height: 15px; }
 /* unchanged is the normal state: words, no box */
-.cr-view .lgr-table .lgr-lender-meta > .lgr-prov[data-k="kept"] { padding: 0; font-size: 11.5px; font-weight: 400; color: var(--lgr-4); }
+.cr-view .lgr-table .lgr-lender-meta > .lgr-prov[data-k="kept"] { padding: 0; font-size: 11.5px; font-weight: 450; color: var(--n43); }
 
 /* =============================================================== the result */
 .cr-view .lgr-row .lgr-pay { padding-inline: 9px; font-size: 16.5px; font-weight: 600; letter-spacing: -0.01em; line-height: 20px; }
 /* the shekel is in the column's name; it comes back on the sums */
 .cr-view .lgr-row .lgr-pay .lgr-cur { display: none; }
 .cr-view .lgr-paycell { height: var(--tb-h); }
-.cr-view .lgr-row .lgr-ro { padding: 0 9px 0 0; font-size: 13.5px; font-weight: 400; letter-spacing: 0; color: var(--lgr-2); }
+.cr-view .lgr-row .lgr-ro { padding: 0 9px 0 0; font-size: 14px; font-weight: 500; letter-spacing: 0; color: var(--cs-ink-2); }
 .cr-view .lgr-paycell:has(> .lgr-note-pay) { flex-direction: column; align-items: stretch; justify-content: center; padding: 0; }
 .cr-view .lgr-paycell:has(> .lgr-note-pay) > .lgr-pay { flex: none; }
-.cr-view .lgr-paycell > .lgr-note-pay.lgr-note-pay { position: static; padding-inline-start: 9px; font-size: 11.5px; font-weight: 400; line-height: 14px; color: var(--lgr-3); }
+.cr-view .lgr-paycell > .lgr-note-pay.lgr-note-pay { position: static; padding-inline-start: 9px; font-size: 11.5px; font-weight: 450; line-height: 14px; color: var(--lgr-2); }
 
 /* ================================================================ the hover */
 /* the whole line lights and its fields come up as white keys */
@@ -217,7 +220,7 @@
 /* the column answers with the row */
 .cr-view .lgr-table thead th { transition: color 160ms var(--ease), background-size 320ms var(--tb-spring); }
 
-.cr-view .lgr-table .lgr-row:is(:hover, :focus-within) :is(.lgr-lender-meta > .lgr-prov[data-k="kept"], .lgr-lender-kind, .lgr-note-pay, .lgr-share-pct, .lgr-ro) { color: var(--lgr-2); }
+.cr-view .lgr-table .lgr-row:is(:hover, :focus-within) :is(.lgr-lender-meta > .lgr-prov[data-k="kept"], .lgr-lender-kind, .lgr-note-pay, .lgr-share-pct, .lgr-ro) { color: var(--ink); }
 
 /* ================================================================= the sums */
 /* A SECTION IS CLOSED BY ITS OWN PLATE, in the page's ground, and the mix by the one aubergine plate on the sheet, as in the strip of the
@@ -280,11 +283,13 @@
 .cr-view .lgr-table .lgr-gone > td { height: 40px; border-bottom-color: var(--tb-hair); background: #fff; font-size: 13.5px; }
 .cr-view .lgr-table .lgr-gone > td:first-child { padding-inline-start: var(--cr-gutter); }
 .cr-view .lgr-table .lgr-gone :is(.lgr-gone-t, .lgr-gone-n, .lgr-gone-fam, .lgr-gone-fig),
-.cr-view .lgr-table .lgr-gone > :is(.lgr-gone-t, .lgr-gone-n) { font-size: 13.5px; font-weight: 400; color: var(--lgr-3); }
+.cr-view .lgr-table .lgr-gone > :is(.lgr-gone-t, .lgr-gone-n) { font-size: 13.5px; font-weight: 450; color: var(--lgr-2); }
 .cr-view .lgr-table .lgr-gone > :is(.lgr-gone-t, .lgr-gone-n) { padding-inline: calc(var(--tb-gap) + 9px) 4px; }
 .cr-view .lgr-table .lgr-gone > td:is(:nth-child(4), :nth-child(12)) { padding-inline: 0; }
 .cr-view .lgr-table .lgr-gone .lgr-gone-fig { justify-content: flex-end; padding: 0 calc(var(--tb-gap) + 9px) 0 0; }
 .cr-view .lgr-table .lgr-gone > td:nth-child(3) { padding-inline: calc(var(--tb-gap) + 9px) 3px; }
+
+.cr-view .lgr-table .lgr-gone > td:nth-child(3) .lgr-gone-t { letter-spacing: -0.045em; }
 
 /* as in the rows above: no unit per figure, no icon per line */
 .cr-view .lgr-table .lgr-gone :is(.lgr-cur, .lgr-fam-ico) { display: none; }
@@ -299,16 +304,15 @@
 /* the office screen: the same sheet, one step up */
 @media (min-width: 1700px) {
   .lgr-root[data-design="credis"][data-sheet="clear"][data-v="v105"] {
-    .cr-view { --tb-h: 36px; --tb-gap: 9px; }
+    .cr-view { --tb-h: 36px; --tb-row: 52px; --tb-gap: 9px; }
     .cr-view .lgr-table { --col-inset: 18px; }
     .cr-view .lgr-table thead th { --th: min(0.82vw, 15.5px); height: 50px; }
-    .cr-view .lgr-table .lgr-row > td { height: 52px; }
     .cr-view .lgr-table .lgr-row > td:is(:nth-child(2), :nth-child(6), :nth-child(7)) { padding-inline: 7px; }
     .cr-view .lgr-table .lgr-row .lgr-cell,
     .cr-view .lgr-table .lgr-row .lgr-cell.lgr-date-in,
     .cr-view .lgr-table .lgr-row > td .lgr-cell.lgr-sel-btn.lgr-sel-btn,
-    .cr-view .lgr-table .lgr-lender-name,
-    .cr-view .lgr-row .lgr-ro { font-size: 14.5px; }
+    .cr-view .lgr-table .lgr-lender-name { font-size: 14.5px; }
+    .cr-view .lgr-row .lgr-ro { font-size: 15.5px; }
     .cr-view .lgr-table .lgr-row > td:nth-child(2) .lgr-cell.lgr-sel-btn.lgr-sel-btn { font-size: 14px; }
     .cr-view .lgr-table .lgr-row > td:nth-child(2) .lgr-sel-btn > .truncate { line-height: 16px; }
     .cr-view .lgr-table .lgr-row .lgr-fam-sel.lgr-sel-btn { font-size: 14px; }
@@ -335,6 +339,20 @@
   }
 }
 
+/* (Beside "unchanged" there is room for one more word. That a card company is one, its name says.) */
+@media (max-width: 1699px) {
+  .lgr-root[data-design="credis"][data-sheet="clear"][data-v="v105"] {
+    .cr-view .lgr-table .lgr-lender-meta > .lgr-prov ~ .lgr-lender-kind[data-kind="card"] { display: none; }
+    .cr-view .lgr-table .lgr-lender-meta > :is(.lgr-prov[data-k="kept"], .lgr-lender-kind) { letter-spacing: -0.045em; }
+  }
+}
+@media (min-width: 1481px) and (max-width: 1530px) {
+  .lgr-root[data-design="credis"][data-sheet="clear"][data-v="v105"] .cr-view .lgr-table {
+    .lgr-lender-name { font-size: 12.5px; }
+    .lgr-row > td .lgr-cell.lgr-sel-btn.lgr-sel-btn { gap: 4px; }
+  }
+}
+
 /* a small laptop: the same grid, drawn tighter */
 @media (max-width: 1480px) {
   .lgr-root[data-design="credis"][data-sheet="clear"][data-v="v105"] {
@@ -352,8 +370,8 @@
     .cr-view .lgr-table .lgr-row .lgr-cell,
     .cr-view .lgr-table .lgr-row .lgr-cell.lgr-date-in,
     .cr-view .lgr-table .lgr-row > td .lgr-cell.lgr-sel-btn.lgr-sel-btn,
-    .cr-view .lgr-table .lgr-lender-name,
-    .cr-view .lgr-row .lgr-ro { font-size: 12px; }
+    .cr-view .lgr-table .lgr-lender-name { font-size: 12px; }
+    .cr-view .lgr-row .lgr-ro { font-size: 13px; }
     .cr-view .lgr-table .lgr-row .lgr-cell.lgr-date-in { padding-inline: 6px 1px; }
     .cr-view .lgr-table .lgr-row .lgr-fam-sel.lgr-sel-btn { gap: 3px; font-size: 12px; }
     .cr-view .lgr-table .lgr-row > td .lgr-cell.lgr-sel-btn.lgr-sel-btn { gap: 3px; padding-inline: 9px 0; }
@@ -364,6 +382,7 @@
     .cr-view .lgr-table .lgr-row .lgr-cell[data-rate-for],
     .cr-view .lgr-table .lgr-row > td:nth-child(11) .lgr-cell { font-size: 13.5px; }
     .cr-view .lgr-table .lgr-well > .lgr-note.lgr-note-years { width: 23px; font-size: 11.5px; }
+    .cr-view .lgr-table .lgr-row > td:nth-child(3) { padding-inline-end: 1px; }
     .cr-view .lgr-table .lgr-lender { padding-inline-start: 5px; }
     .cr-view .lgr-table .lgr-lender-id { gap: 3px; }
     .cr-view .lgr-table .lgr-row .lgr-lender-name { font-size: 11.5px; }

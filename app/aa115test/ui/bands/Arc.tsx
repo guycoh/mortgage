@@ -1,8 +1,8 @@
 "use client";
-// THE LOGO'S C, DRAWN BY THE MIX: the outer line is the mix, the inner one is today. It stands beside the figures, so the row under them
-// goes and the table comes up.
+// THE LOGO'S C, DRAWN BY THE MIX: the outer line is the mix, the inner one is today. It stands in the row of the figures and its tracks are
+// figures of that row too, a name over a number, so the row is read from one edge of the page to the other.
 import type { CSSProperties } from "react";
-import { PATH_LABEL } from "@/app/aa115test/_102/lib/credit";
+import { PATH_LABEL, PATH_SHORT } from "@/app/aa115test/_102/lib/credit";
 import { pct, say, useBand, type BandProps, type Track } from "./model";
 
 /** The C opens to the right, as the logo does. */
@@ -50,32 +50,37 @@ export default function Arc(p: BandProps) {
             {b.linked && <Ring r={41} w={9} tracks={b.tracks} share={(t) => t.shareWas} dim={b.lit} pale on={on} />}
           </g>
         </svg>
-        {one && <b>{pct(one.shareNow)}</b>}
+        {one && <b>{brief(one.shareNow)}</b>}
       </span>
       <div className="bn-arc-key" data-linked={b.linked || undefined}>
-        {b.linked && (
-          <p aria-hidden>
-            <span />
-            <span>היום</span>
-            <span>בתמהיל</span>
-          </p>
-        )}
         {b.tracks.map((t) => (
           <button
             key={t.path} type="button" title={say(t, b.linked)} aria-label={say(t, b.linked)} aria-pressed={p.pinned === t.path} disabled={!t.now}
-            data-dim={(b.lit !== null && b.lit !== t.path) || undefined} data-on={p.pinned === t.path || undefined}
+            data-dim={(b.lit !== null && b.lit !== t.path) || undefined} data-on={p.pinned === t.path || undefined} data-gone={!t.now || undefined}
             style={{ "--track": `var(--t${t.path})` } as CSSProperties}
             onPointerEnter={() => b.setHover(t.path)} onPointerLeave={() => b.setHover(null)} onClick={() => p.onPick?.(t.path)}
           >
-            <span><i data-land={t.now ? t.path : undefined} />{t.name}</span>
-            {b.linked && <em>{t.was ? pct(t.shareWas) : "—"}</em>}
-            <b>{t.now ? pct(t.shareNow) : "—"}</b>
+            <Name path={t.path} land={t.now > 0} />
+            <b>{brief(t.shareNow)}</b>
+            {b.linked && <em>{t.was ? `היום ${brief(t.shareWas)}` : "לא היה"}</em>}
           </button>
         ))}
       </div>
     </div>
   );
 }
+
+/** A share as a figure of the row: under one in a hundred is a sign and not a sentence. */
+const brief = (v: number) => (v > 0 && v < 0.01 ? "\u2066<1%\u2069" : pct(v));
+
+/** A track's name, whole where its column has the room. */
+const Name = ({ path, land }: { path: number; land?: boolean }) => (
+  <span className="bn-arc-name">
+    <i data-land={land ? path : undefined} />
+    <span>{PATH_LABEL[path]}</span>
+    <span>{PATH_SHORT[path]}</span>
+  </span>
+);
 
 /** The C with nothing in it yet: its five tracks, all alike. */
 export function Empty({ tracks }: { tracks: number[] }) {
@@ -94,7 +99,8 @@ export function Empty({ tracks }: { tracks: number[] }) {
       <div className="bn-arc-key">
         {tracks.map((t) => (
           <p key={t} style={{ "--track": `var(--t${t})` } as CSSProperties}>
-            <span><i />{PATH_LABEL[t]}</span>
+            <Name path={t} />
+            <b>0%</b>
           </p>
         ))}
       </div>

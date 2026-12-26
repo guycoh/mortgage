@@ -12,6 +12,7 @@
 // picked, and nothing is restored from a previous visit.
 
 import { owedSum, pairEnd, type MixMarks } from "@/app/aa115test/_102/lib/balloon-mix";
+import { onTheHome } from "@/app/aa115test/_102/lib/refi";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import { AnimatePresence, motion } from "motion/react";
@@ -1041,7 +1042,7 @@ export default function Simulator({
       let label = p.name;
       for (let i = 2; taken.has(label); i++) label = `${p.name} ${i}`;
       taken.add(label);
-      return { id, mix_name: label, is_base: false, target_amount: Math.round(p.target) || null, ...(p.balloon ? { balloon: true } : {}), ...(p.raised ? { raised: { ...p.raised, of: owedSum(p.rows) } } : {}), ...(p.repays ? { repays: p.repays } : {}), loans: p.rows.map((r) => ({ ...r, id: crypto.randomUUID(), mix_id: id })) };
+      return { id, mix_name: label, is_base: false, target_amount: Math.round(p.target) || null, ...(p.balloon ? { balloon: true } : {}), ...(p.raised ? { raised: { ...p.raised, of: owedSum(p.rows) } } : {}), ...(p.repays ? { repays: p.repays } : {}), loans: p.rows.map((r) => ({ ...(design ? onTheHome(r) : r), id: crypto.randomUUID(), mix_id: id })) };
     });
     setMixes((prev) => [...(prev ?? []), ...fresh]);
     setActiveMixId(fresh[0].id);

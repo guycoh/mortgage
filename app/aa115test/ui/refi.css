@@ -1,29 +1,73 @@
 /* ============================================================================
-   A מחזור GROUP IN THE TABLE, AND THE LINES IT TOOK THE PLACE OF (ui/Refi.tsx).
+   NEW MONEY ON THE SHEET, AND THE LINES IT TOOK THE PLACE OF (ui/Refi.tsx).
 
-   One plate down the purpose column for all of its rows, with the group's name
-   on the first of them. The plate's edge is made of what went in: today's money
-   by track, in the tracks' colours, running down the group whole.
-
-   The plate is of the accent's paper, as everything new on the sheet is said in
-   the accent: the mark of a new row is a part of the logo, which is a mix's.
+   Today's debts are written on the paper; what the mix adds stands on it. Every
+   run of new rows is one plate across the whole sheet, in the accent's paper
+   with its line around it, and its fields are white keys on that paper. A plate
+   for each group: its name is said once, on its first row, and its leading edge is
+   made of what went in, today's money by track, running down the group whole.
    ========================================================================== */
 .lgr-root[data-design="credis"][data-sheet="clear"][data-v="v105"] {
 
-.cr-view .lgr-table td.lgr-purpose-cell[data-rf] { --rf-in: 6px; --rf-paper: var(--t96); position: relative; }
-.cr-view .lgr-table td.lgr-purpose-cell[data-rf]::before,
-.cr-view .lgr-table td.lgr-purpose-cell[data-rf]::after { content: ""; position: absolute; inset-block: -1px; pointer-events: none; }
-.cr-view .lgr-table td.lgr-purpose-cell[data-rf]::before { z-index: 0; inset-inline: var(--rf-in) 5px; background: var(--rf-paper); transition: background-color 180ms var(--ease); }
-.cr-view .lgr-table td.lgr-purpose-cell[data-rf]::after { z-index: 1; inset-inline-start: var(--rf-in); width: 5px; background: var(--rf-edge, var(--ax-soft)); transition: width 260ms var(--tb-spring); }
-.cr-view .lgr-table td.lgr-purpose-cell[data-rf-first]:is(td)::before { top: 5px; border-start-start-radius: 9px; border-start-end-radius: 9px; }
-.cr-view .lgr-table td.lgr-purpose-cell[data-rf-first]:is(td)::after { top: 5px; border-start-start-radius: 9px; }
-.cr-view .lgr-table td.lgr-purpose-cell[data-rf-last]:is(td)::before { bottom: 5px; border-end-start-radius: 9px; border-end-end-radius: 9px; }
-.cr-view .lgr-table td.lgr-purpose-cell[data-rf-last]:is(td)::after { bottom: 5px; border-end-start-radius: 9px; }
-/* no line of the sheet runs through a plate */
-.cr-view .lgr-table .lgr-row > td.lgr-purpose-cell[data-rf]:not([data-rf-last]) { border-bottom-color: transparent; }
+.cr-view .lgr-table .lgr-row[data-fresh-row] {
+  --nw-t: 0px;
+  --nw-b: 0px;
+  --nw-paper: var(--t96);
+  --nw-line: var(--t88);
+  --nw-r: 13px;
+  --tb-well: #fff;
+  --tb-lead: #fff;
+  --tb-none: rgb(255 255 255 / 0.5);
+  --tb-hair: var(--t92);
+  --tb-rule: var(--t88);
+  --tb-lane: transparent;
+  --tb-hot: transparent;
+  --tb-hot-lane: transparent;
+  --tb-hot-edge: transparent;
+  position: relative;
+  z-index: 0;
+}
+.cr-view .lgr-table .lgr-row:is([data-fresh-row="first"], [data-fresh-row="only"]) { --nw-t: 6px; }
+.cr-view .lgr-table .lgr-row:is([data-fresh-row="last"], [data-fresh-row="only"]) { --nw-b: 6px; }
+.cr-view .lgr-table .lgr-row.lgr-row[data-fresh-row][data-fresh-row] > td { height: calc(var(--tb-row) + var(--nw-t) + var(--nw-b)); padding-block: var(--nw-t) var(--nw-b); border-bottom-color: transparent; background: none; box-shadow: none; }
+/* the sheet's column lines run through the plate and end with it */
+.cr-view .lgr-table .lgr-row.lgr-row[data-fresh-row][data-fresh-row] > td:not(:first-child) { background: linear-gradient(var(--nw-col, var(--tb-hair)), var(--nw-col, var(--tb-hair))) right 0 top var(--nw-t) / 1px calc(100% - var(--nw-t) - var(--nw-b)) no-repeat; }
+.cr-view .lgr-table .lgr-row[data-fresh-row] > td:is(:nth-child(4), :nth-child(6), :nth-child(11), :nth-child(13), :nth-child(16)) { --nw-col: var(--tb-rule); }
+.cr-view .lgr-table .lgr-row.lgr-row:has(+ .lgr-row:is([data-fresh-row="first"], [data-fresh-row="only"])) > td { border-bottom-color: transparent; }
+/* (One box as wide as the row, held by its last cell, as the sums' plates are by their first.) */
+.cr-view .lgr-table .lgr-row[data-fresh-row] > td:last-child::before,
+.cr-view .lgr-table .lgr-row[data-fresh-row] > td:last-child::after { content: ""; position: absolute; z-index: -1; inset-block: var(--nw-t) var(--nw-b); inset-inline-start: var(--pl-in); pointer-events: none; }
+.cr-view .lgr-table .lgr-row[data-fresh-row] > td:last-child::before { inset-inline-end: 10px; border: 0 solid var(--nw-line); border-inline-width: 1px; background: var(--nw-paper); box-shadow: inset 0 -1px 0 var(--t92); transition: background-color 180ms var(--ease); }
+.cr-view .lgr-table .lgr-row[data-fresh-row] > td:last-child::after { width: 6px; background: var(--nw-edge, var(--ax)); transition: width 260ms var(--tb-spring); }
+.cr-view .lgr-table .lgr-row:is([data-fresh-row="first"], [data-fresh-row="only"]) > td:last-child::before { border-top-width: 1px; border-start-start-radius: var(--nw-r); border-start-end-radius: var(--nw-r); }
+.cr-view .lgr-table .lgr-row:is([data-fresh-row="last"], [data-fresh-row="only"]) > td:last-child::before { border-bottom-width: 1px; border-end-start-radius: var(--nw-r); border-end-end-radius: var(--nw-r); box-shadow: 0 10px 18px -13px rgb(from var(--ax) r g b / 0.5); }
+.cr-view .lgr-table .lgr-row:is([data-fresh-row="first"], [data-fresh-row="only"]) > td:last-child::after { border-start-start-radius: var(--nw-r); }
+.cr-view .lgr-table .lgr-row:is([data-fresh-row="last"], [data-fresh-row="only"]) > td:last-child::after { border-end-start-radius: var(--nw-r); }
+/* a mix that has just been made: its plates are laid from their leading edge (Pass.tsx) */
+.cr-sheet[data-fresh] .cr-view:not(.cr-gone) .lgr-table .lgr-row[data-fresh-row] > td:last-child::before { animation: nw-laid 760ms var(--nw-wait, 0ms) cubic-bezier(0.3, 0.7, 0.2, 1) both; }
+.cr-sheet[data-fresh] .cr-view:not(.cr-gone) .lgr-table .lgr-row[data-fresh-row] > td:last-child::after { animation: nw-poured 420ms var(--nw-wait, 0ms) cubic-bezier(0.3, 0.7, 0.2, 1) both; }
+/* (from the optimizer: once its window has closed) */
+.cr-sheet[data-fresh="covered"] { --nw-wait: 430ms; }
+/* its fields are keys that stand on it */
+.cr-view .lgr-table .lgr-row[data-fresh-row] > td { --cs-well-shade: 0 0 0 1px rgb(from var(--ax) r g b / 0.16); }
+/* reached for, or its lines are up */
+.cr-view .lgr-table .lgr-row[data-fresh-row]:is(:hover, :focus-within, :has(.rk[data-open])) > td:last-child::before { background: var(--t93); }
+.cr-view .lgr-table .lgr-row[data-fresh-row]:has(> td[data-lit]) > td:last-child::before { background: var(--t93); }
+.cr-view .lgr-table .lgr-row[data-fresh-row]:has(> td[data-lit]) > td:last-child::after { width: 10px; }
 
-.cr-view .lgr-table td.lgr-purpose-cell[data-rf] > .lgr-well { position: relative; z-index: 2; }
-.cr-view .lgr-table .lgr-row > td.lgr-purpose-cell[data-rf] .lgr-cell.lgr-sel-btn.lgr-sel-btn { padding-inline: 11px 0; border-color: transparent; background: transparent; box-shadow: none; font-weight: 600; letter-spacing: -0.02em; color: var(--ink); }
+/* a track is pinned: the others' rows step back whole, each with its plate (its cells one by one would each lift the plate over the row; and
+   the row's own opacity is written on it by its entrance) */
+.cr-view[data-pin="1"] .lgr-table .lgr-row[data-fresh-row]:not([data-path="1"]),
+.cr-view[data-pin="2"] .lgr-table .lgr-row[data-fresh-row]:not([data-path="2"]),
+.cr-view[data-pin="3"] .lgr-table .lgr-row[data-fresh-row]:not([data-path="3"]),
+.cr-view[data-pin="4"] .lgr-table .lgr-row[data-fresh-row]:not([data-path="4"]),
+.cr-view[data-pin="5"] .lgr-table .lgr-row[data-fresh-row]:not([data-path="5"]),
+.cr-view[data-pin="6"] .lgr-table .lgr-row[data-fresh-row]:not([data-path="6"]),
+.cr-view[data-pin="7"] .lgr-table .lgr-row[data-fresh-row]:not([data-path="7"]) { opacity: 0.3 !important; }
+.cr-view[data-pin] .lgr-table .lgr-row.lgr-row[data-fresh-row][data-fresh-row][data-path] > td { opacity: 1; }
+
+/* the group's name */
+.cr-view .lgr-table .lgr-row > td.lgr-purpose-cell[data-rf] .lgr-cell.lgr-sel-btn.lgr-sel-btn { padding-inline: 8px 0; border-color: transparent; background: transparent; box-shadow: none; font-weight: 600; letter-spacing: -0.02em; color: var(--ink); }
 .cr-view .lgr-table .lgr-row > td.lgr-purpose-cell[data-rf] .lgr-cell.lgr-sel-btn.lgr-sel-btn:is([data-open="true"], :focus-visible) { box-shadow: 0 0 0 2px var(--focus); background: #fff; }
 .cr-view .lgr-table .lgr-row > td.lgr-purpose-cell[data-rf] .lgr-sel-btn > .truncate { display: block; overflow: visible; white-space: nowrap; }
 .cr-view .lgr-table .lgr-row > td.lgr-purpose-cell[data-rf] .lgr-sel-caret { position: absolute; inset-inline-end: 5px; inset-block-end: 5px; opacity: 0; }
@@ -33,12 +77,7 @@
 
 /* what it stands for, under the name */
 .cr-view .lgr-table td.lgr-purpose-cell[data-rf]:has(.rf-for) .lgr-cell.lgr-sel-btn.lgr-sel-btn { padding-bottom: 15px; }
-.cr-view .lgr-table .rf-for { position: absolute; inset-block-end: 1px; inset-inline: 11px 0; font-size: 12px; font-weight: 400; line-height: 15px; letter-spacing: -0.01em; white-space: nowrap; color: var(--lgr-2); pointer-events: none; }
-
-/* reached for, or its lines are up */
-.cr-view .lgr-table .lgr-row:is(:hover, :focus-within) > td.lgr-purpose-cell[data-rf]::before { background: var(--t93); }
-.cr-view .lgr-table td.lgr-purpose-cell[data-rf][data-lit]:is(td)::before { background: var(--t92); }
-.cr-view .lgr-table td.lgr-purpose-cell[data-rf][data-lit]::after { width: 9px; }
+.cr-view .lgr-table .rf-for { position: absolute; inset-block-end: 1px; inset-inline: 8px 0; font-size: 12px; font-weight: 500; line-height: 15px; letter-spacing: -0.01em; white-space: nowrap; color: var(--lgr-2); pointer-events: none; }
 
 /* a debt the mix neither has nor repaid is not struck: it is still owed */
 .cr-view .lgr-table .lgr-gone[data-out] .lgr-gone-fig, .cr-view .lgr-table .lgr-gone[data-out] .lgr-gone-fig * { text-decoration: none; }
@@ -46,8 +85,9 @@
 /* ------------------------------------------------- the mark of a new row */
 .cr-view .lgr-prov[data-k="new"] { gap: 5px; background: none; color: var(--ax-deep); }
 .cr-view .lgr-table .lgr-lender-meta > .lgr-prov[data-k="new"],
-.cr-view .lgr-table .lgr-lender > .lgr-prov[data-k="new"] { height: 15px; padding: 0; border: 0; font-size: 12.5px; font-weight: 600; line-height: 15px; }
+.cr-view .lgr-table .lgr-lender > .lgr-prov[data-k="new"] { height: 17px; padding: 0 6px 0 7px; gap: 4px; border: 0; border-radius: 9px 9px 9px 3px; background: var(--ax-deep); font-size: 11.5px; font-weight: 600; line-height: 17px; color: #fff; }
 .cr-view .cr-new-i { flex: none; color: var(--ax); }
+.cr-view .lgr-table .lgr-prov[data-k="new"] > .cr-new-i { width: 7px; height: 7px; color: #fff; }
 .cr-view .lgr-prov-key > .lgr-prov[data-k="new"] { gap: 6px; padding: 0; font-weight: 600; color: var(--ax-deep); }
 .cr-view .lgr-prov-key > .lgr-prov[data-k="new"] > b { color: var(--ink); }
 .cr-view .lgr-prov-key .cr-new-i { width: 10px; height: 10px; }
@@ -55,7 +95,6 @@
 
 @media (min-width: 1700px) {
   .lgr-root[data-design="credis"][data-sheet="clear"][data-v="v105"] .cr-view .lgr-table {
-    td.lgr-purpose-cell[data-rf] { --rf-in: 7px; }
     td.lgr-purpose-cell[data-rf]:has(.rf-for) .lgr-cell.lgr-sel-btn.lgr-sel-btn { padding-bottom: 16px; }
     .rf-for { font-size: 13px; line-height: 16px; }
   }
@@ -66,10 +105,8 @@
 }
 @media (max-width: 1480px) {
   .lgr-root[data-design="credis"][data-sheet="clear"][data-v="v105"] .cr-view .lgr-table {
-    td.lgr-purpose-cell[data-rf] { --rf-in: 3px; }
-    td.lgr-purpose-cell[data-rf]::before { inset-inline-end: 3px; }
-    .lgr-row > td.lgr-purpose-cell[data-rf] .lgr-cell.lgr-sel-btn.lgr-sel-btn { padding-inline: 9px 0; letter-spacing: -0.035em; }
-    .rf-for { inset-inline: 9px 0; font-size: 11.5px; letter-spacing: -0.03em; }
+    .lgr-row > td.lgr-purpose-cell[data-rf] .lgr-cell.lgr-sel-btn.lgr-sel-btn { padding-inline: 6px 0; letter-spacing: -0.035em; }
+    .rf-for { inset-inline: 6px 0; font-size: 11.5px; letter-spacing: -0.03em; }
   }
 }
 @media (max-width: 1360px) {
@@ -78,6 +115,9 @@
     .rf-for { font-size: 11px; }
   }
 }
+
+@keyframes nw-laid { from { clip-path: inset(0 0 -24px 100%); } to { clip-path: inset(0 0 -24px 0); } }
+@keyframes nw-poured { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0); } }
 
 /* =============================================================== the lines */
 .rf-card {
@@ -139,6 +179,6 @@
 [data-now] .rf-band > i:first-child { box-shadow: none; }
 
 @media (prefers-reduced-motion: reduce) {
-  .lgr-root[data-design="credis"] .cr-view td.lgr-purpose-cell[data-rf]:is(td)::before,
-  .lgr-root[data-design="credis"] .cr-view td.lgr-purpose-cell[data-rf]:is(td)::after { transition: none !important; }
+  .lgr-root[data-design="credis"] .cr-view .lgr-row[data-fresh-row] > td:last-child:is(td)::before,
+  .lgr-root[data-design="credis"] .cr-view .lgr-row[data-fresh-row] > td:last-child:is(td)::after { transition: none !important; animation: none !important; }
 }

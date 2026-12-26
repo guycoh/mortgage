@@ -3,7 +3,7 @@
 // FROM ONE MIX TO THE NEXT. The table is a different one, with other columns, and the band over it opens or closes, so the page used to
 // change in a single frame. Here what was there is held over what comes and lets go of it, and everything under the band goes to its new
 // height instead of standing there. A mix that has just been made says so as well: its tab, the ground under it and the figures it opens
-// are lit for a moment (keys.css). That is written on the page itself, because a state of the board would draw its thirty rows again.
+// are lit for a moment (keys.css), and the plates of its new rows are laid (refi.css). That is written on the page itself, because a state of the board would draw its thirty rows again.
 //
 // A class, for the one thing a hook cannot do: look at the page as it was, just before it changes.
 
@@ -19,9 +19,13 @@ export default class Pass extends Component<Props> {
   light() {
     this.dim();
     const lit = [".cr-mix-tab[data-on]", ".cr-mix-tabs > .cr-plate", ".cr-figs"].flatMap((q) => document.querySelector<HTMLElement>(q) ?? []);
+    const sheet = document.querySelector<HTMLElement>(".cr-sheet");
+    const covered = document.documentElement.dataset.optimizer !== undefined;
+    // (The sheet is told at once, so that a plate is never seen whole before it is laid.)
+    if (sheet) sheet.dataset.fresh = covered ? "covered" : "";
     const on = () => lit.forEach((x) => (x.dataset.fresh = ""));
     // the optimizer closes itself into the tab first
-    if (document.documentElement.dataset.optimizer === undefined) on();
+    if (!covered) on();
     else this.timers.push(window.setTimeout(on, 430));
     this.timers.push(window.setTimeout(() => this.dim(), 3000));
   }

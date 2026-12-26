@@ -243,7 +243,7 @@ export default function Ledger({
    */
   const firstLienBank = useMemo(() => {
     if (!liens) return null;
-    const bank = loans.find((l) => l.group === "mortgage" && !l.is_guarantor && (Number(l.amount) || 0) > 0 && l.source_bank && lenderOf(l.source_bank).kind === "bank" && !isNonbankLender(l.source_bank));
+    const bank = loans.find((l) => l.group === "mortgage" && !l.repaid_loans && !l.is_guarantor && (Number(l.amount) || 0) > 0 && l.source_bank && lenderOf(l.source_bank).kind === "bank" && !isNonbankLender(l.source_bank));
     return bank ? lenderOf(bank.source_bank).name : null;
   }, [liens, loans]);
   /** The clear sheet adds three read-outs after החזר חודשי; every full-width row spans them. */
@@ -859,6 +859,14 @@ export default function Ledger({
     while (same(rows[from - 1])) from--;
     while (same(rows[to + 1])) to++;
     return { pool, k: i - from, n: to - from + 1, run: `${pool.id}:${rows[from].id}` };
+  };
+  /** CREDIS: new rows that follow one another stand on one plate across the sheet, a plate for each מחזור. Where a row lies on it. */
+  const freshOf = (rows: ImportedLoan[], i: number): "only" | "first" | "mid" | "last" | undefined => {
+    const fresh = (l: ImportedLoan | undefined) => !!l && !l.is_guarantor && prov?.of.get(l.id)?.kind === "new";
+    if (!credis || !fresh(rows[i])) return undefined;
+    const same = (l: ImportedLoan | undefined) => fresh(l) && pools.get(l!.id) === pools.get(rows[i].id);
+    const [up, down] = [same(rows[i - 1]), same(rows[i + 1])];
+    return up && down ? "mid" : up ? "last" : down ? "first" : "only";
   };
   /** The closed debts' figures, read as the master reads them; and today's debts
    *  that the mix neither has nor repaid (lib/refi leftOf). */
@@ -1566,7 +1574,8 @@ export default function Ledger({
                       // the mix — the column says so rather than quoting a
                       // percentage of a total this row is not part of.
                       const share = isSuretySection || !denom ? 0 : (amount / denom) * 100;
-                      const heat = rateHeat(loan.rate, key);
+                      // (New money that repaid loans is judged as the loans were: no mark where the optimizer brought a rate down.)
+                      const heat = rateHeat(loan.rate, loan.repaid_loans ? "loan" : key);
                       // Who the debt is with. Null on a hand-added row, which is
                       // exactly the distinction the column is there to draw:
                       // a named lender means the row is imported fact.
@@ -1631,7 +1640,8 @@ export default function Ledger({
                           className="lgr-row"
                           data-row={loan.id}
                           data-path={loan.path_id}
-                          style={famVars}
+                          style={edge ? ({ ...famVars, "--nw-edge": edge } as React.CSSProperties) : famVars}
+                          data-fresh-row={freshOf(g.rows, ri)}
                           data-flag={flag}
                           data-surety={isSuretySection || undefined}
                           data-prov={p?.kind}
@@ -1701,8 +1711,6 @@ export default function Ledger({
                             data-rf={plate?.run}
                             data-rf-pool={plate?.pool.id}
                             data-rf-first={(plate && plate.k === 0) || undefined}
-                            data-rf-last={(plate && plate.k === plate.n - 1) || undefined}
-                            style={edge ? ({ "--rf-edge": edge } as React.CSSProperties) : undefined}
                           >
                             <div
                               className="lgr-well"
@@ -1802,7 +1810,7 @@ export default function Ledger({
                                       </span>
                                     )}
                                     {lender.kindLabel && (
-                                      <span className="lgr-lender-kind">{lender.kindLabel}</span>
+                                      <span className="lgr-lender-kind" data-kind={lender.kind}>{lender.kindLabel}</span>
                                     )}
                                     {feeTag}
                                     {loan.is_guarantor && (
@@ -2080,8 +2088,9 @@ export default function Ledger({
                                    SmartNPV (which prints the full margin) looked
                                    wrong on every such row. The refreshed-anchor
                                    note above takes the same corner and wins; the
-                                   tooltip still says it there. */
-                                builtInOf(loan) !== null && (
+                                   tooltip still says it there. (CREDIS: in the
+                                   tooltip only, owner 2026-12-26.) */
+                                !credis && builtInOf(loan) !== null && (
                                   <span className="lgr-note lgr-note-builtin">
                                     בפועל <b className="lgr-note-num">{builtInOf(loan)!.margin.toFixed(2)}</b>
                                   </span>
@@ -2250,10 +2259,11 @@ export default function Ledger({
                                   }
                                 />
                               )}
-                              {(res.isIndexed || stale) && (
+                              {/* CREDIS: the track already says which rows follow the index; only what needs a hand is written here. */}
+                              {((res.isIndexed && !credis) || stale) && (
                                 <span className="lgr-note lgr-note-pay">
                                   {stale && <span className="lgr-note-stale">תאריך עבר</span>}
-                                  {res.isIndexed && <span>צמוד מדד</span>}
+                                  {res.isIndexed && !credis && <span>צמוד מדד</span>}
                                 </span>
                               )}
                             </div>

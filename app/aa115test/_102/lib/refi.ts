@@ -7,7 +7,7 @@
 
 import { isNonbankLender } from "@/app/aa115test/lib/nonbank";
 import type { ImportedLoan } from "./credit";
-import { provenanceOf, type Provenance, type Repays } from "./provenance";
+import { AUTOMIX_SOURCE, provenanceOf, type Provenance, type Repays } from "./provenance";
 
 export type RefiPurpose = "refi_housing" | "refi_renovation" | "refi_any";
 export type RefiPool = {
@@ -26,6 +26,13 @@ export type RefiPool = {
 
 const amt = (l: ImportedLoan) => Math.max(0, Number(l.amount) || 0);
 const total = (ls: ImportedLoan[]) => ls.reduce((s, l) => s + amt(l), 0);
+
+/**
+ * A new row as the board files it: money lent on the home is a משכנתא, whatever it repaid (owner, 2026-12-26: מחזור כל מטרה stands with
+ * the mortgages). The engine names such a row after the debts it repays, and goes by that name in its own rules, so it is said here,
+ * where a mix comes to the board.
+ */
+export const onTheHome = (l: ImportedLoan): ImportedLoan => (l.source_type === AUTOMIX_SOURCE && l.group === "loan" ? { ...l, group: "mortgage", repaid_loans: true } : l);
 
 /** The record of a mix as it is made. `moved` is the engine's list; what is in it and on no row of the board is in `more`. */
 export function repaysOf(rows: ImportedLoan[], master: ImportedLoan[], moved: { id: string; to: "housing" | "allPurpose" }[], more: { cash: number; closes: number }): Repays {
@@ -125,12 +132,13 @@ export function refiPools(rows: ImportedLoan[], prov: Provenance | null, repays?
 
 /**
  * Money for any purpose may be two deals: the bank's, for the mortgages of any purpose, and another lender's beside it, for the loans.
- * They are told apart where the new mortgages cover the old mortgages and the new loans the old loans; where one of them could not
+ * They are told apart where the new money for each covers the old mortgages and the old loans; where one of them could not
  * have repaid its own kind, where a loan is small enough for the bank to have taken it with the mortgage and the other lender's costs
  * to hide it, or where there is money of the client's in one of the two, they are said together.
  */
 function partsOf(pool: RefiPool): RefiPool[] {
-  const cut = (ls: ImportedLoan[]) => [ls.filter((l) => l.group !== "loan"), ls.filter((l) => l.group === "loan")] as const;
+  const loans = (l: ImportedLoan) => l.group === "loan" || !!l.repaid_loans;
+  const cut = (ls: ImportedLoan[]) => [ls.filter((l) => !loans(l)), ls.filter(loans)] as const;
   const [rm, rl] = cut(pool.rows);
   const [lm, ll] = cut(pool.lines);
   if (pool.cash + pool.closes >= 1 || !rm.length || !rl.length || !lm.length || !ll.length || total(rm) < total(lm) - 1 || total(rl) < total(ll) - 1 || Math.min(...ll.map(amt)) <= 0.1 * total(rl)) return [pool];

@@ -425,9 +425,10 @@ function useFollow(sheet: React.RefObject<HTMLElement | null>) {
     const tell = () => {
       const { phase, first } = journey.get();
       const el = sheet.current;
-      if (!el || !first) return;
+      if (!el) return;
       clearTimeout(id);
-      if (phase === "air" || phase === "fly") el.dataset.rows = "wait";
+      // (A second document dropped while the first is still landing is no first one: the rows that waited come in, and stay.)
+      if (first && (phase === "air" || phase === "fly")) el.dataset.rows = "wait";
       else if (el.dataset.rows) {
         el.dataset.rows = "in";
         id = window.setTimeout(() => delete el.dataset.rows, 1100);
