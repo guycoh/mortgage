@@ -1,4 +1,4 @@
-// WHO FLIES WHERE. Each new debt's own share of the band, and the line of the
+// WHO FLIES WHERE. Each new debt's own share of its track, and the line of the
 // client's document it is printed on. Arithmetic only: the two stages that draw
 // it (scene.ts in 3D, flat.ts without a graphics card) read the same plan.
 
@@ -9,30 +9,27 @@ import { BLANK, printedAt, type Line, type Paper } from "./paper";
 /** Debts drawn in flight. The rest are slivers the band shows when it opens. */
 const MOST = 40;
 
-/** `a` and `b`: where the debt starts and ends on the band, 0..1 from its start edge. */
+/** `a` and `b`: where the debt starts and ends in its own track, 0..1 from the track's start edge. */
 export type Debt = { path: number; amount: number; a: number; b: number; line: Line };
 /** One document: the page its debts are on, and those debts from the top down. */
 export type Sheet = { pages: Paper[]; page: Paper; debts: Debt[] };
 
 export function planFlight(rows: ImportedLoan[], known: Set<string>, papers: (Paper[] | null)[]): Sheet[] | null {
   const segs = bandOf(rows);
-  const total = segs.reduce((s, x) => s + x.amount, 0);
-  if (!total) return null;
+  if (!segs.length) return null;
 
   const fresh: Omit<Debt, "line">[] = [];
-  let start = 0;
   for (const seg of segs) {
-    let at = start;
+    let at = 0;
     rows
       .filter((r) => r.path_id === seg.path && Number(r.amount) > 0)
       // what was on the board keeps its place, the new debts come after it
       .sort((a, b) => Number(known.has(b.id)) - Number(known.has(a.id)) || Number(b.amount) - Number(a.amount))
       .forEach((r) => {
         const amount = Number(r.amount);
-        if (!known.has(r.id)) fresh.push({ path: seg.path, amount, a: at / total, b: Math.min(1, (at + amount) / total) });
+        if (!known.has(r.id)) fresh.push({ path: seg.path, amount, a: Math.min(1, at / seg.amount), b: Math.min(1, (at + amount) / seg.amount) });
         at += amount;
       });
-    start += seg.amount;
   }
   const fly = fresh.sort((x, y) => y.amount - x.amount).slice(0, MOST);
   if (!fly.length) return null;

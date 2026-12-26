@@ -1,0 +1,134 @@
+/* The mix's band, four ways to draw it (ui/bands/index.tsx). */
+.cr :is(.bn-lanes, .bn-slim, .bn-river, .bn-arc) button { padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: start; cursor: pointer; }
+.cr :is(.bn-lanes, .bn-slim, .bn-river, .bn-arc) button:disabled { cursor: default; }
+:is(.bn-lanes, .bn-slim, .bn-river, .bn-arc) { font-variant-numeric: tabular-nums lining-nums; color: var(--ink); }
+:is(.bn-lanes, .bn-slim, .bn-river, .bn-arc) :is(b, em) { font-style: normal; }
+
+/* ------------------------------------------------------------ track by track */
+.bn-lanes { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0 34px; padding: 8px var(--cr-gutter) 24px; }
+.bn-lanes > button { position: relative; display: grid; gap: 1px; border-radius: 10px; transition: opacity 180ms var(--ease); }
+.bn-lanes > button:not(:first-child)::before { content: ""; position: absolute; inset-block: 3px; inset-inline-start: -17px; width: 1px; background: var(--n90); }
+.bn-lanes > button[data-dim] { opacity: 0.38; }
+.bn-lanes > button:focus-visible { outline: 2px solid var(--focus); outline-offset: 6px; }
+.bn-lane-name { font-size: 15px; font-weight: 500; line-height: 20px; color: var(--lgr-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+[data-on] > .bn-lane-name { font-weight: 600; color: var(--ink); }
+.bn-lane-fig { display: flex; align-items: baseline; gap: 10px; white-space: nowrap; }
+.bn-lane-fig > b { font-size: 29px; font-weight: 600; line-height: 34px; letter-spacing: -0.025em; }
+.bn-lane-fig > em { font-size: 15px; color: var(--lgr-2); }
+.bn-lane-fig > b[data-long] { font-size: 19px; letter-spacing: -0.01em; }
+.bn-lanes > button { container-type: inline-size; }
+@container (max-width: 205px) { .bn-lane-fig { gap: 7px; } .bn-lane-fig > b { font-size: 24px; } .bn-lane-fig > b[data-long] { font-size: 15px; } .bn-lane-fig > em { font-size: 13.5px; letter-spacing: -0.02em; } }
+
+[data-gone] .bn-lane-fig > b { color: var(--lgr-3); }
+.bn-lane-bar { position: relative; display: block; height: 14px; margin-top: 7px; border-radius: 5px; background: var(--n96); overflow: hidden; }
+.bn-lane-bar > i { position: absolute; inset-block: 0; inset-inline-start: 0; border-radius: 5px; transition: width 560ms var(--cr-out); }
+.bn-lane-bar > [data-was] { width: calc(var(--was) * 100%); background: color-mix(in oklab, var(--track) 27%, #fff); }
+.bn-lane-bar > [data-now] { width: calc(var(--now) * 100%); background: var(--track); }
+/* where today ends, on a bar that has passed it */
+.bn-lane-bar > u { position: absolute; inset-block: 0; inset-inline-start: calc(var(--was) * 100% - 2px); width: 2px; background: #fff; transition: inset-inline-start 560ms var(--cr-out); }
+
+/* ------------------------------------------------------------------ one band */
+.bn-slim { padding: 6px var(--cr-gutter) 22px; }
+.bn-slim-was { display: flex; gap: 3px; height: 8px; margin-bottom: 5px; }
+.bn-slim-was > i { flex: 0 1 0; border-radius: 3px; background: color-mix(in oklab, var(--track) 42%, #fff); transition: flex-grow 560ms var(--cr-out), opacity 180ms var(--ease); }
+.bn-slim-now { display: flex; gap: 5px; }
+.bn-slim-now > button { flex: 0 1 0; min-width: 0; transition: flex-grow 560ms var(--cr-out), opacity 180ms var(--ease); }
+.bn-slim-in { display: flex; align-items: center; gap: 9px; height: 46px; padding-inline: 16px; border-radius: 12px; overflow: hidden; background: oklch(from var(--track) calc(l - 0.035) c h); color: #fff; font-size: 15.5px; font-weight: 500; white-space: nowrap; }
+.bn-slim-now > button { container-type: inline-size; }
+.bn-slim-in > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.bn-slim-in > b { flex: none; }
+/* words go before a figure is ever cut */
+@container (max-width: 104px) { .bn-slim-in { justify-content: center; padding: 0; } .bn-slim-in > span { display: none; } .bn-slim-now em[data-new] { visibility: hidden; } }
+@container (max-width: 72px) { .bn-slim-now em { visibility: hidden; } }
+@container (max-width: 40px) { .bn-slim-in > b { display: none; } }
+@container (max-width: 128px) { .bn-slim-now em[data-tiny] { visibility: hidden; } }
+.bn-slim-in > b { font-weight: 600; }
+.bn-slim-now em { display: block; margin-top: 6px; padding-inline-start: 4px; overflow: hidden; font-size: 14.5px; line-height: 18px; color: var(--lgr-2); white-space: nowrap; }
+.bn-slim [data-dim] { opacity: 0.35; }
+.bn-slim button[data-on] .bn-slim-in { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--track); }
+.bn-slim button:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: 12px; }
+.bn-slim-gone { display: flex; gap: 6px 18px; margin: 8px 0 0; font-size: 14.5px; color: var(--lgr-2); }
+.bn-slim-gone > span { display: inline-flex; align-items: center; gap: 7px; }
+.bn-slim-gone i { width: 9px; height: 9px; border-radius: 3px; background: color-mix(in oklab, var(--track) 42%, #fff); }
+.bn-slim-gone b { font-weight: 600; color: var(--ink); }
+
+/* --------------------------------------------------------------- the logo's C */
+.cr-figs > .bn-side { display: grid; justify-items: end; margin-block: -4px 4px; margin-inline-start: auto; }
+.bn-side > .bn-arc { position: static; grid-area: 1 / 1; display: flex; align-items: center; gap: 30px; width: auto; height: auto; }
+.bn-arc-ring { position: relative; flex: none; width: 152px; height: 152px; }
+.bn-arc-ring svg { display: block; width: 100%; height: 100%; }
+.bn-arc-ring circle { stroke: var(--track); transition: stroke-dasharray 640ms var(--cr-out), stroke-dashoffset 640ms var(--cr-out), opacity 180ms var(--ease); }
+.bn-arc-ring circle[data-pale] { stroke: color-mix(in oklab, var(--track) 38%, #fff); }
+.bn-arc-ring circle[data-dim] { opacity: 0.22; }
+.bn-arc-ring circle[data-pick] { cursor: pointer; }
+.bn-arc-ring > b { pointer-events: none; }
+.bn-arc-ring > b { position: absolute; inset: 0; display: grid; place-items: center; font-size: 21px; font-weight: 600; letter-spacing: -0.02em; }
+/* (Its columns are as wide as the longest thing they may say, so that the C stands still from mix to mix.) */
+.bn-arc-key { --name: minmax(126px, auto); --fig: minmax(74px, auto); display: grid; grid-template-columns: var(--name) var(--fig); column-gap: 14px; font-size: 15.5px; }
+.bn-arc-key[data-linked] { grid-template-columns: var(--name) minmax(50px, auto) var(--fig); }
+.cr .bn-arc-key > :is(p, button) { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; height: 27px; margin: 0; white-space: nowrap; }
+.bn-arc-key > p { height: 22px; font-size: 14px; color: var(--lgr-2); }
+.bn-arc-key > button { border-radius: 6px; transition: opacity 180ms var(--ease); }
+.bn-arc-key > button + button { box-shadow: inset 0 1px 0 var(--n94); }
+.bn-arc-key > button > span, .cr-ghost.bn-arc p > span { display: flex; align-items: center; gap: 9px; }
+.bn-arc-key > :is(p, button) > :not(:first-child) { justify-self: end; }
+.bn-arc-key i { width: 11px; height: 11px; border-radius: 3.5px; background: var(--track); }
+.bn-arc-key em { color: var(--lgr-2); }
+.bn-arc-key b { font-weight: 600; }
+.bn-arc-key > button[data-dim] { opacity: 0.42; }
+.bn-arc-key > button[data-on] { font-weight: 600; }
+.bn-arc-key > button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+
+/* ----------------------------------------------------------------- the river */
+.bn-river { position: relative; display: grid; grid-template-columns: 0 minmax(0, 1fr); padding: 0 var(--cr-gutter) 18px; }
+.bn-river[data-linked] { grid-template-columns: 74px minmax(0, 1fr); }
+.bn-river-tag { position: absolute; inset-inline-start: var(--cr-gutter); bottom: 21px; font-size: 14.5px; font-weight: 600; line-height: 24px; }
+.bn-river:not([data-linked]) > .bn-river-tag { display: none; }
+.bn-river-tag[data-was] { top: 0; bottom: auto; font-weight: 500; color: var(--lgr-2); }
+.bn-river-box { position: relative; grid-column: 2; min-width: 0; }
+.bn-river-box svg { display: block; overflow: visible; }
+.bn-river-box svg :is(path, rect, g) { transition: opacity 180ms var(--ease); }
+.bn-river-box svg [data-dim] { opacity: 0.25; }
+.bn-river-names { position: relative; height: 26px; }
+.bn-river-names > * { position: absolute; top: 0; display: flex; align-items: center; gap: 7px; height: 22px; overflow: hidden; font-size: 14px; color: var(--lgr-2); white-space: nowrap; transition: opacity 180ms var(--ease); }
+.bn-river-names > [data-dim] { opacity: 0.4; }
+.bn-river-names b { font-weight: 600; }
+.bn-river-names[data-now] { height: 28px; }
+.cr .bn-river-names[data-now] > button { top: calc(-1 * var(--foot)); height: calc(var(--foot) + 27px); align-items: flex-end; font-size: 15.5px; font-weight: 500; color: var(--ink); }
+.bn-river-names > button[data-on] { text-decoration: underline 2px var(--ax); text-underline-offset: 5px; }
+.bn-river-names > button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; border-radius: 4px; }
+.bn-river-knot { position: absolute; display: flex; align-items: center; justify-content: center; gap: 8px; border-radius: 11px; background: var(--plum); font-size: 15px; color: #fff; white-space: nowrap; pointer-events: none; }
+.bn-river-knot > b { font-weight: 600; }
+
+/* --------------------------------------------------------- not yet filled */
+/* (Its place is as tall as the band that will stand in it, so that nothing under it moves when the debts land. The nearest track lights
+   as a document is carried over it: --swell, ui/stage.ts.) */
+.cr-seat[data-way="river"][data-empty] { height: 64px; }
+.cr-seat[data-way="lanes"][data-empty] { height: 109px; }
+.cr-seat[data-way="slim"][data-empty] { height: 74px; }
+.cr-ghost:is([data-way="river"], [data-way="lanes"]) > span { padding: 0; }
+.cr-ghost[data-way="river"] { gap: 4px; height: 44px; }
+.cr-ghost[data-way="river"] > span { align-items: flex-end; }
+.cr-ghost[data-way="river"] > span::before { inset: calc(var(--swell, 0) * -4px) 0 calc(26px - var(--swell, 0) * 4px); border-radius: 5px; }
+.cr-ghost[data-way="lanes"] { top: 8px; gap: 34px; height: 77px; }
+.cr-ghost[data-way="lanes"] > span { align-items: flex-end; padding-bottom: 23px; }
+.cr-ghost[data-way="lanes"] > span::before { inset: calc(63px - var(--swell, 0) * 4px) 0 calc(var(--swell, 0) * -4px); border-radius: 5px; }
+.cr-ghost[data-way="slim"] { top: 6px; gap: 5px; height: 46px; }
+.cr-ghost[data-way="slim"] > span::before { border-radius: 12px; }
+.cr-ghost.bn-arc > .bn-arc-ring { flex: none; padding: 0; }
+.cr-ghost.bn-arc > .bn-arc-ring::before { content: none; }
+.cr-ghost.bn-arc circle { stroke: color-mix(in oklab, var(--track) calc(20% + var(--swell, 0) * 45%), #fff); transition: stroke 420ms var(--cr-out); }
+.cr-ghost.bn-arc p { font-weight: 500; }
+.cr-ghost.bn-arc i { background: color-mix(in oklab, var(--track) calc(30% + var(--swell, 0) * 45%), #fff); }
+
+/* ------------------------------------------------------- a document lands on it (ui/Intake.tsx) */
+/* As they take off the empty tracks give way to the band's own, with their names and nothing in them yet; what is in them shows once the
+   debts have covered it. */
+.cr-stage [data-band], .cr-ghost, .cr-ghost > .bn-arc-key { transition: opacity 220ms var(--ease); }
+.cr-stage[data-hold="air"] [data-band] { opacity: 0; }
+.cr-stage[data-hold]:not([data-hold="air"]) :is(.cr-ghost:not(.bn-arc), .cr-ghost > .bn-arc-key) { opacity: 0; }
+.cr-stage[data-hold] [data-land] { visibility: hidden; }
+/* the debts go to their tracks, and the C is drawn out of them */
+.cr-stage[data-hold] .bn-arc-ring circle[data-pick] { stroke-dasharray: 0 360 !important; stroke-dashoffset: 0 !important; }
+/* over a working board: the page steps back, the band stays */
+.cr-main[data-veil] .cr-stage [data-band] { position: relative; z-index: 71; }

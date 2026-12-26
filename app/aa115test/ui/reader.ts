@@ -16,7 +16,7 @@
 import { BOX, PARTS } from "@/app/aa115test/brand/Credis";
 import type { Sheet } from "./flight";
 import { BLANK, PH, PW, sample, type Paper } from "./paper";
-import { boxOf, chipsOf, greet, type Band, type Beats } from "./stage";
+import { boxOf, chipsOf, greet, placesOf, type Beats } from "./stage";
 import "./reader.css";
 
 const NS = "http://www.w3.org/2000/svg";
@@ -85,7 +85,7 @@ export class Reader {
       // (On a short window the area runs under its edge: what is read stays in sight.)
       s = { left: zone.left, top: zone.top, w: zone.width, h: Math.max(200, Math.min(zone.height, window.innerHeight - zone.top - 14)), round: 20 };
     } else {
-      const band = boxOf(".cr-flow") ?? boxOf(".cr-figs");
+      const band = boxOf(".cr-stage [data-band]") ?? boxOf(".cr-figs");
       const w = Math.min(940, window.innerWidth - 80);
       const top = clamp((band?.bottom ?? 340) + 24, 80, window.innerHeight - 260);
       s = { left: (document.documentElement.clientWidth - w) / 2, top, w, h: Math.min(360, window.innerHeight - top - 24), round: 28 };
@@ -197,7 +197,7 @@ export class Reader {
     this.fill(sample(all, PAGES));
   }
 
-  async land(all: Sheet[], band: Band, inks: Record<number, string>, count: number, beats: Beats) {
+  async land(all: Sheet[], ink: (path: number) => string, count: number, beats: Beats) {
     // (One file of the drop may have brought nothing of its own.)
     const sheets = all.filter((x) => x.debts.length);
     const seen = performance.now() - this.since;
@@ -220,7 +220,9 @@ export class Reader {
     const off = LIT + DOWN + 430;
     const moves: Animation[] = [];
     const room = Math.min(s.w * 0.52, s.cx * 2 - 40) / sheets.length;
+    // (Taken together: the page may have been on its way up until now, and what is in the air goes with it from here.)
     const sky = this.air();
+    const places = placesOf();
     let k = 0;
     sheets.forEach((sheet, i) => {
       // the part of the page the debts are on, as large as the place allows
@@ -241,14 +243,18 @@ export class Reader {
       page.animate([{ opacity: 0, transform: `translateY(${s.h * 0.45}px)` }, { opacity: 1, transform: "none" }], { duration: 460, delay: 40, easing: OUT, fill: "backwards" });
 
       sheet.debts.forEach((f) => {
+        const band = places.get(f.path);
+        if (!band) return;
+        // (A place too small to be shared, the C's own key: each debt covers it whole.)
+        const [a, b] = band.width < 24 ? [0, 1] : [f.a, f.b];
         const lx = s.left + left + f.line.x * sc - 4;
         const lw = f.line.w * sc + 8;
         const lh = clamp(13 * sc, 5, 14);
         const ly = s.top + top + (f.line.y - 3 - y0) * sc - band.height / 2;
-        const dw = Math.max(1.5, (f.b - f.a) * band.width);
+        const dw = Math.max(1.5, (b - a) * band.width);
         // (Drawn at its larger size and made smaller: a sliver of two pixels, stretched to a line, came out wider than its page.)
         const own = Math.ceil(Math.max(lw, dw));
-        const dx = band.left + band.width - f.a * band.width - dw;
+        const dx = Math.max(band.left, band.left + band.width - a * band.width - dw);
         const lit = LIT + ((f.line.y - y0) / tall) * DOWN;
         const go = off + (k++ / Math.max(1, n - 1)) * SPREAD;
         const time = { duration: go + FLY - lit, delay: lit, fill: "both" as const };
@@ -258,7 +264,7 @@ export class Reader {
         const body = make("", inner);
         outer.style.width = `${own}px`;
         inner.style.height = `${band.height}px`;
-        body.style.background = inks[f.path];
+        body.style.background = ink(f.path);
         // it is lit on the page, and has its track's own colour by the time it lands
         const light = make("rd-lit", body);
         // across and down run on their own curves, which is what bends the path

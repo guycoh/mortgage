@@ -12,7 +12,8 @@ import { useId, useMemo, useState, type ReactNode } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { X } from "@phosphor-icons/react";
 import { PATH_LABEL, PATH_SHORT, type ImportedLoan } from "@/app/aa115test/_102/lib/credit";
-import { bandOf, linksOf, ribbonsOf, type Seg } from "./mixflow";
+import type { Repays } from "@/app/aa115test/_102/lib/provenance";
+import { bandOf, linksOf, moneyOf, ribbonsOf, type Seg } from "./mixflow";
 
 const ils = (v: number) => `₪${Math.round(v).toLocaleString("he-IL")}`;
 const pct = (v: number) => (v >= 0.995 ? "100%" : v < 0.01 ? "פחות מ־1%" : `${Math.round(v * 100)}%`);
@@ -128,6 +129,7 @@ function Bar({
 export default function Flow({
   rows,
   today = null,
+  repays,
   pinned = null,
   onPick,
   nowLabel = "בתמהיל",
@@ -137,6 +139,8 @@ export default function Flow({
   rows: ImportedLoan[];
   /** Today's debts, when `rows` is a proposal measured against them. */
   today?: ImportedLoan[] | null;
+  /** What the proposal's new money repaid, where it says so. */
+  repays?: Repays | null;
   pinned?: number | null;
   onPick?: (path: number) => void;
   nowLabel?: string;
@@ -167,8 +171,8 @@ export default function Flow({
   const scaleWas = flush ? totalWas : scale;
   const scaleNow = flush ? total : scale;
   const ribbons = useMemo(
-    () => (linked ? ribbonsOf(linksOf(rows, today!), was, now, scaleNow, scaleWas) : []),
-    [linked, rows, today, was, now, scaleNow, scaleWas]
+    () => (linked ? ribbonsOf(linksOf(moneyOf(rows, today!, repays)), was, now, scaleNow, scaleWas) : []),
+    [linked, rows, today, repays, was, now, scaleNow, scaleWas]
   );
 
   if (!total) return null;

@@ -6,7 +6,7 @@
 // goes to the file and is carried by it. Let go of, it goes into THE READER: the
 // credis mark, with the client's own pages running through it. When the debts
 // are found they light up on the page they are printed on, and each one lands as
-// its share of the mix band, while the mark goes to its place in the key that
+// its share of its track in the mix band, while the mark goes to its place in the key that
 // builds a better mix.
 //
 // This file decides when. stage.ts says what can carry the sheet, and scene.ts
@@ -18,11 +18,12 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { RawPage } from "@/lib/credit-parser/types";
 import type { ImportedLoan } from "@/app/aa115test/_102/lib/credit";
+import { useWay, type Way } from "./bands";
 import { planFlight } from "./flight";
 import { JourneyContext, useJourney } from "./journey";
 import { paperOf, type Paper } from "./paper";
 import { Reader } from "./reader";
-import { boxOf, DOCS, type Mode, type Stage } from "./stage";
+import { DOCS, placesOf, type Mode, type Stage } from "./stage";
 import "./intake.css";
 
 /** What the reader tells while it reads: one drop, its files, their pages. */
@@ -43,12 +44,14 @@ export function useReading(): [Reading | null, (e: { files: File[]; at?: number;
 }
 
 const TRACKS = [1, 2, 3, 4, 5];
-/** The tracks as the band paints them. Read once, as the page opens: asked for
- *  at the flight it makes the browser measure the whole new board. */
+/** The tracks' colours as the drawing in use paints them: the one with white
+ *  words in its band has them a step deeper. */
+const inkOf = (way: Way | null) => (path: number) => (way === "slim" ? `oklch(from var(--t${path}) calc(l - 0.035) c h)` : `var(--t${path})`);
+/** The same for the sheet in 3D, which needs them as plain colours. */
 const inksOf = (root: HTMLElement): Record<number, string> => {
   const els = TRACKS.map((path) => {
     const el = document.createElement("i");
-    el.style.color = `oklch(from var(--t${path}) calc(l - 0.035) c h)`;
+    el.style.color = inkOf("slim")(path);
     return el;
   });
   root.append(...els);
@@ -92,19 +95,18 @@ export default function Intake({
   const hand = useRef<{ x: number; y: number } | null>(null);
   const [ready, setReady] = useState(0);
   const [carried, setCarried] = useState(1);
-  const now = useRef({ start, rows, found, documents, rejects, reading });
-  now.current = { start, rows, found, documents, rejects, reading };
+  const way = useWay();
+  const now = useRef({ start, rows, found, documents, rejects, reading, way });
+  now.current = { start, rows, found, documents, rejects, reading, way };
   /** Taken at the drop: what was on the board before this document. */
   const before = useRef({ documents: 0, found: 0, ids: new Set<string>(), rejects: 0 });
   const landing = useRef(0);
-  const inks = useRef<Record<number, string>>({});
 
   /* ------------------------------------------------------------ the stage */
   useEffect(() => {
     const el = layer.current;
     if (!el || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     let gone = false;
-    inks.current = inksOf(el);
     reader.current = new Reader(el);
     const use = (s: Stage | null) => {
       stage.current?.dispose();
@@ -126,7 +128,8 @@ export default function Intake({
         const { Stage3D } = await import("./scene");
         if (gone) return;
         el.append(canvas);
-        const made = new Stage3D(canvas, TRACKS.map((t) => inks.current[t]));
+        const inks = inksOf(el);
+        const made = new Stage3D(canvas, TRACKS.map((t) => inks[t]));
         canvas.addEventListener("webglcontextlost", () => {
           if (gone) return;
           canvas.remove();
@@ -197,6 +200,17 @@ export default function Intake({
   const docs = Math.min(DOCS, Math.max(1, phase ? (reading?.files ?? 1) : armed ? carried : 1));
   useLayoutEffect(() => stage.current?.update({ mode, docs, lift, into: mode === "read" ? reader.current?.mouth() : undefined }), [ready, mode, docs, lift]);
   useLayoutEffect(() => reader.current?.papers(reading?.papers ?? []), [reading]);
+  // another drawing of the band: the upload area goes to its new height, and the paper on it goes along (ui/ToneKey.tsx)
+  useEffect(() => {
+    const t0 = performance.now();
+    let id = 0;
+    const go = () => {
+      stage.current?.moved();
+      if (performance.now() - t0 < 480) id = requestAnimationFrame(go);
+    };
+    go();
+    return () => cancelAnimationFrame(id);
+  }, [way]);
 
   /* ------------------------------------------------------------- the drop */
   const dropped = reading?.n ?? 0;
@@ -240,19 +254,14 @@ export default function Intake({
     // the band is measured where it will stand, once the board has drawn it
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     if (gone()) return heard();
-    const bar = document.querySelector<HTMLElement>('.cr-stage .cr-flow .cr-bar[data-size="now"]');
-    const b = bar?.getBoundingClientRect();
+    const places = placesOf();
     const papers = Array.from({ length: Math.min(DOCS, now.current.reading?.files ?? 1) }, (_, i) => now.current.reading?.papers[i] ?? null);
-    const sheets = b && planFlight(now.current.rows, was.ids, papers);
-    if (!on || !bar || !b || !sheets || !layer.current) {
+    const sheets = planFlight(now.current.rows, was.ids, papers)?.map((s) => ({ ...s, debts: s.debts.filter((d) => places.has(d.path)) }));
+    if (!on || !sheets?.some((s) => s.debts.length) || !layer.current) {
       heard();
       return stop(false);
     }
-    const band = { left: b.left, top: b.top, width: b.width, height: b.height, round: 0 };
-    const end = bar.querySelector(".cr-seg-in");
-    if (end) band.round = parseFloat(getComputedStyle(end).borderStartStartRadius) || 0;
-
-    await on.land(sheets, band, inks.current, Math.max(1, now.current.found - was.found), {
+    await on.land(sheets, inkOf(now.current.way), Math.max(1, now.current.found - was.found), {
       fly: () => {
         if (gone()) return;
         journey.go("fly");

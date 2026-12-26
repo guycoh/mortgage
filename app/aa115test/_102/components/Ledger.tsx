@@ -42,10 +42,12 @@ import Select from "./Select";
 import DateField from "./DateField";
 import Cut, { type Slice } from "../../ui/Cut";
 import Tip from "../../ui/Tip";
+import RefiCards, { edgeOf, NewMark } from "../../ui/Refi";
 import { BankIcon } from "./bankIcons";
 import Money, { fmt } from "./Money";
 import RowSettings from "./RowSettings";
 import RowRadial from "./RowRadial";
+import RowKey from "../../ui/RowKey";
 import { annualIRR, rowYield } from "../lib/yield";
 import RateAutoToggle from "./RateAutoToggle";
 import { useFitInputs } from "../lib/fit-text";
@@ -75,7 +77,8 @@ import { MORTGAGE_BANKS, OTHER_LENDERS, lenderOf } from "../lib/lenders";
 import { isNonbankLender } from "@/app/aa115test/lib/nonbank";
 import { freqLabel } from "@/lib/rate-frequency";
 import type { AnchorResponse } from "@/lib/anchors/types";
-import { provenanceOf, type Prov } from "../lib/provenance";
+import { provenanceOf, type Prov, type Repays } from "../lib/provenance";
+import { fromOf, leftOf, refiPools } from "../lib/refi";
 
 const ORDER: DebtGroup[] = ["mortgage", "loan"];
 
@@ -171,6 +174,7 @@ export default function Ledger({
   onSchedule,
   tools,
   master,
+  repays,
   clear = false,
   liens = false,
   slot,
@@ -204,6 +208,8 @@ export default function Ledger({
    * new money (lib/provenance). Any other mix ignores it.
    */
   master?: ImportedLoan[] | null;
+  /** What the mix's new money repaid, as the optimizer said when it made it (lib/provenance Repays). */
+  repays?: Repays | null;
   /**
    * The clear sheet (/aa107test): an empty field shows a dash instead of the
    * shape of a zero, so a fixed-rate row's unused עוגן reads as "none", not as 0.00.
@@ -785,7 +791,7 @@ export default function Ledger({
    * 2026-12-07: "the colour to the cell itself, not the entire row").
    */
   const newPurpose = (l: ImportedLoan | undefined): string | null =>
-    clear && l && prov?.of.get(l.id)?.kind === "new" ? (typeof l.purpose === "string" && l.purpose ? l.purpose : "unknown") : null;
+    clear && !credis && l && prov?.of.get(l.id)?.kind === "new" ? (typeof l.purpose === "string" && l.purpose ? l.purpose : "unknown") : null;
   const purposeRun = (rows: ImportedLoan[], i: number): { pp: PurposeFamily; run: "only" | "start" | "mid" | "end" } | null => {
     const me = newPurpose(rows[i]);
     if (!me) return null;
@@ -838,16 +844,29 @@ export default function Ledger({
   // On a תמהיל אופטימלי tab every row says where it stands against the
   // mortgage the client has today, and the debts it pays off are listed under
   // the mix so the eye can see what left. Null everywhere else.
-  const prov = useMemo(() => (isBase ? null : provenanceOf(loans, master)), [isBase, loans, master]);
-  /** The closed debts' figures, read as the master reads them. */
-  const closed = useMemo(
-    () =>
-      (prov?.closed ?? []).map((l) => ({
-        loan: l,
-        monthly: Math.round(boardMonthly(l, todayPayment(priceLoan(l, annualInflation)))),
-      })),
-    [prov, annualInflation]
-  );
+  const prov = useMemo(() => (isBase ? null : provenanceOf(loans, master, repays)), [isBase, loans, master, repays]);
+  /** CREDIS: which of the closed debts each מחזור row stands for (lib/refi). */
+  const pools = useMemo(() => refiPools(credis ? loans : [], credis ? prov : null, repays), [credis, loans, prov, repays]);
+  /** A row's payment as the sheet prints it. */
+  const payOf = useCallback((l: ImportedLoan) => Math.round(boardMonthly(l, todayPayment(priceLoan(l, annualInflation)))), [annualInflation]);
+  /** The מחזור rows that follow one another for one purpose are one plate down the column: where this row lies in it. */
+  const plateOf = (rows: ImportedLoan[], i: number) => {
+    const pool = pools.get(rows[i].id);
+    if (!pool) return null;
+    const same = (l: ImportedLoan | undefined) => !!l && pools.get(l.id) === pool;
+    let from = i;
+    let to = i;
+    while (same(rows[from - 1])) from--;
+    while (same(rows[to + 1])) to++;
+    return { pool, k: i - from, n: to - from + 1, run: `${pool.id}:${rows[from].id}` };
+  };
+  /** The closed debts' figures, read as the master reads them; and today's debts
+   *  that the mix neither has nor repaid (lib/refi leftOf). */
+  const { closed, out } = useMemo(() => {
+    const lines = (ls: ImportedLoan[]) => ls.map((l) => ({ loan: l, monthly: payOf(l) }));
+    const left = leftOf(loans, prov, credis ? repays : null, pools);
+    return { closed: lines(left.closed), out: lines(left.out) };
+  }, [prov, pools, loans, repays, credis, payOf]);
 
   /* ------------------------------------------------------------------ אחוז */
   // THE PERCENT HAS TO BE A PERCENT OF SOMETHING THAT HOLDS STILL.
@@ -1252,7 +1271,7 @@ export default function Ledger({
       {prov && (
         <div className="lgr-prov-key" role="note" aria-label="מה השתנה מהמשכנתא הנוכחית">
           {prov.counts.new > 0 && (
-            <span className="lgr-prov" data-k="new">חדש <b>{prov.counts.new}</b></span>
+            <span className="lgr-prov" data-k="new">{credis && <NewMark />}חדש <b>{prov.counts.new}</b></span>
           )}
           {prov.counts.kept > 0 && (
             <span className="lgr-prov" data-k="kept">ללא שינוי <b>{prov.counts.kept}</b></span>
@@ -1260,8 +1279,8 @@ export default function Ledger({
           {prov.counts.changed > 0 && (
             <span className="lgr-prov" data-k="changed">שונה <b>{prov.counts.changed}</b></span>
           )}
-          {prov.counts.closed > 0 && (
-            <span className="lgr-prov" data-k="closed">ממוחזר <b>{prov.counts.closed}</b></span>
+          {closed.length > 0 && (
+            <span className="lgr-prov" data-k="closed">ממוחזר <b>{closed.length}</b></span>
           )}
         </div>
       )}
@@ -1581,6 +1600,7 @@ export default function Ledger({
                       const moved = p?.kind === "changed" ? p.fields : NO_FIELDS;
                       const provTag = !p ? null : p.kind === "new" ? (
                         <span className="lgr-prov" data-k="new" title="כסף חדש בתמהיל, לא חלק מהמשכנתא הנוכחית">
+                          {credis && <NewMark />}
                           חדש
                         </span>
                       ) : p.kind === "kept" ? (
@@ -1601,6 +1621,8 @@ export default function Ledger({
                       );
 
                       const ppRun = purposeRun(g.rows, ri);
+                      const plate = plateOf(g.rows, ri);
+                      const edge = plate && edgeOf(plate.pool.lines, plate.k, plate.n);
 
                       return (
                         <motion.tr
@@ -1672,7 +1694,16 @@ export default function Ledger({
                               the import classified from, and it stays on the
                               cell's tooltip as "מהמסמך: …" so a reader can
                               check the classification against the letter. */}
-                          <td className="lgr-purpose-cell" data-pp={ppRun?.pp} data-pp-run={ppRun?.run}>
+                          <td
+                            className="lgr-purpose-cell"
+                            data-pp={ppRun?.pp}
+                            data-pp-run={ppRun?.run}
+                            data-rf={plate?.run}
+                            data-rf-pool={plate?.pool.id}
+                            data-rf-first={(plate && plate.k === 0) || undefined}
+                            data-rf-last={(plate && plate.k === plate.n - 1) || undefined}
+                            style={edge ? ({ "--rf-edge": edge } as React.CSSProperties) : undefined}
+                          >
                             <div
                               className="lgr-well"
                               data-dirty={dirty.has("purpose") || undefined} data-moved={moved.has("purpose") || undefined}
@@ -1681,7 +1712,7 @@ export default function Ledger({
                               // can spare ("שעבוד קיים לטובת נרכש" wants 140px)
                               // and ride as an ellipsis. The hover is then the
                               // only place the whole value exists.
-                              title={[
+                              title={plate?.pool.lines.length ? undefined : [
                                 "מטרת ההלוואה",
                                 (loan.purpose && PURPOSE_LABEL_OF[loan.purpose as PurposeId]) || "לא סווגה",
                                 loan.source_purpose ? `מהמסמך: ${loan.source_purpose}` : "",
@@ -1697,6 +1728,7 @@ export default function Ledger({
                                 placeholder="—"
                                 minWidth={200}
                               />
+                              {plate && plate.k === 0 && plate.pool.lines.length > 0 && <span className="rf-for">{fromOf(plate.pool.lines)}</span>}
                               {loan.source_eligibility && (
                                 <span className="lgr-note" title="הלוואת זכאות — כספי המדינה">
                                   זכאות
@@ -2233,11 +2265,20 @@ export default function Ledger({
                           <td>
                             {clear ? (
                               <div className="flex items-center justify-center">
-                                <RowRadial
-                                  onSettings={(rect) => setSheet({ id: loan.id, rect })}
-                                  onSchedule={() => onSchedule(loan)}
-                                  onDelete={() => remove(loan.id)}
-                                />
+                                {credis ? (
+                                  <RowKey
+                                    what={key === "loan" ? "loan" : "track"}
+                                    onSettings={(rect) => setSheet({ id: loan.id, rect })}
+                                    onSchedule={() => onSchedule(loan)}
+                                    onDelete={() => remove(loan.id)}
+                                  />
+                                ) : (
+                                  <RowRadial
+                                    onSettings={(rect) => setSheet({ id: loan.id, rect })}
+                                    onSchedule={() => onSchedule(loan)}
+                                    onDelete={() => remove(loan.id)}
+                                  />
+                                )}
                               </div>
                             ) : (
                             <div className="flex items-center justify-end gap-0.5 pe-0.5">
@@ -2417,43 +2458,43 @@ export default function Ledger({
                   its totals like the guarantees, read-only (they are the
                   master's rows, edited there), their money struck: the amount
                   and the payment that leave when this mix is taken. */}
-              {closed.length > 0 && (
-                <>
+              {[{ name: "ממוחזר בתמהיל הזה", list: closed, paid: true }, { name: "לא בתמהיל הזה", list: out, paid: false }].map(({ name, list, paid }) => list.length > 0 && (
+                <Fragment key={name}>
                   <tr className="lgr-sec-gap" aria-hidden>
                     <td colSpan={COLS} />
                   </tr>
                   <tr className="lgr-gone-head">
                     <td colSpan={3}>
                       <div className="lgr-surety-head-in">
-                        <Swap size={14} weight="bold" />
-                        <span className="lgr-surety-head-t">ממוחזר בתמהיל הזה</span>
-                        <span className="lgr-count">{closed.length}</span>
+                        {paid && <Swap size={14} weight="bold" />}
+                        <span className="lgr-surety-head-t">{name}</span>
+                        <span className="lgr-count">{list.length}</span>
                       </div>
                     </td>
                     <td>
                       <Money
-                        value={closed.reduce((s, c) => s + Math.round(Number(c.loan.amount) || 0), 0)}
+                        value={list.reduce((s, c) => s + Math.round(Number(c.loan.amount) || 0), 0)}
                         className="lgr-gone-sum"
-                        title="היתרה שנפרעת מהכסף החדש"
+                        title={paid ? "היתרה שנפרעת מהכסף החדש" : undefined}
                       />
                     </td>
                     <td colSpan={8} />
                     <td>
                       <Money
-                        value={closed.reduce((s, c) => s + c.monthly, 0)}
+                        value={list.reduce((s, c) => s + c.monthly, 0)}
                         className="lgr-gone-sum"
-                        title="ההחזר החודשי שיורד מהמשכנתא הנוכחית"
+                        title={paid ? "ההחזר החודשי שיורד מהמשכנתא הנוכחית" : undefined}
                       />
                     </td>
                     {clear && <td colSpan={2} />}
                     <td />
                   </tr>
-                  {closed.map(({ loan: l, monthly }) => {
+                  {list.map(({ loan: l, monthly }) => {
                     const k = famOf(l);
                     const lender = l.source_bank ? lenderOf(l.source_bank) : null;
                     const end = parseDate(l.loan_end_date ?? l.end_date);
                     return (
-                      <tr key={l.id} className="lgr-gone" style={famVarsOf(k)}>
+                      <tr key={l.id} className="lgr-gone" data-out={!paid || undefined} style={famVarsOf(k)}>
                         <td>
                           <span className="lgr-gone-fam">
                             {FAM_ICON[k]}
@@ -2496,8 +2537,8 @@ export default function Ledger({
                       </tr>
                     );
                   })}
-                </>
-              )}
+                </Fragment>
+              ))}
             </tbody>
             </AnimatePresence>
 
@@ -2580,6 +2621,7 @@ export default function Ledger({
               </tr>
             </tfoot>
           </table>
+          {pools.size > 0 && <RefiCards grid={gridRef} pools={pools} payOf={payOf} />}
         </div>
       )}
 

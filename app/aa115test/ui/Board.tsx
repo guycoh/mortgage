@@ -24,7 +24,8 @@ import Btn from "@/app/aa115test/_102/components/Btn";
 import { PATH_LABEL, type ImportSummary, type ImportedLoan } from "@/app/aa115test/_102/lib/credit";
 import { docEntries, householdNames } from "@/app/aa115test/_102/lib/docs";
 import Assume from "./Assume";
-import Flow from "./Flow";
+import type { Repays } from "@/app/aa115test/_102/lib/provenance";
+import { Band } from "./bands";
 import Intake, { useReading, type Reading } from "./Intake";
 import Notice, { split, type Told } from "./Notice";
 import OptimizeKey from "./OptimizeKey";
@@ -88,6 +89,8 @@ export type BoardProps = {
   /** The active mix's owed rows, and today's when the mix is a proposal. */
   rows: ImportedLoan[];
   today: ImportedLoan[] | null;
+  /** What this mix repaid of it (lib/provenance Repays). */
+  repays?: Repays | null;
   todayMonthly: number;
   totals: { amount: number; monthly: number; interest: number; perShekel: number | null };
 
@@ -132,25 +135,6 @@ function household(reports: ImportSummary[], fallback: string): string {
   if (names.length === 1) return names[0];
   if (names.length === 2) return `${names[0]} ו${names[1]}`;
   return `${names[0]}, ${names[1]} ועוד ${names.length - 2}`;
-}
-
-const TRACKS = [1, 2, 3, 4, 5];
-
-/* ------------------------------------------------------------ the empty band */
-/** The five tracks a mortgage can be cut into, not yet filled. It stands where
- *  the band will, until the first debts are on it. */
-function Ghost({ empty }: { empty: boolean }) {
-  const waits = useJourney((m) => m.first && m.phase !== null);
-  if (!empty && !waits) return null;
-  return (
-    <div className="cr-ghost" aria-hidden>
-      {TRACKS.map((t) => (
-        <span key={t} style={{ "--track": `var(--t${t})` } as React.CSSProperties}>
-          {PATH_LABEL[t]}
-        </span>
-      ))}
-    </div>
-  );
 }
 
 /* --------------------------------------------------------------- documents */
@@ -424,9 +408,9 @@ function ViewTabs({ views, at, onShow }: { views: { id: View; label: string; n?:
  *  movement (Intake): the band waits for the debts, and the figures count up as
  *  they arrive. Its children are not drawn again for it. */
 function Stage({ children }: { children: ReactNode }) {
-  const hold = useJourney((m) => m.first && m.phase !== null);
+  const hold = useJourney((m) => (m.first ? m.phase : null));
   return (
-    <div className="cr-stage" data-hold={hold || undefined}>
+    <div className="cr-stage" data-hold={hold ?? undefined}>
       {children}
     </div>
   );
@@ -587,6 +571,7 @@ function Desk({ bay, open, onManual, onLift, ...p }: BoardProps & { bay: BayStat
   };
 
   const gap = p.today ? Math.round(p.totals.monthly) - Math.round(p.todayMonthly) : 0;
+  const band = { rows: p.rows, today: p.today, repays: p.repays, pinned: pin, onPick: pick, empty: !p.totals.amount };
 
   return (
     <>
@@ -645,12 +630,10 @@ function Desk({ bay, open, onManual, onLift, ...p }: BoardProps & { bay: BayStat
             <span>החזר לשקל</span>
             <Figure value={p.totals.perShekel} digits={2} empty={empty} />
           </div>
+          <Band beside {...band} />
         </section>
 
-        <div className="cr-seat" data-empty={!p.totals.amount || undefined}>
-          <Flow rows={p.rows} today={p.today} pinned={pin} onPick={pick} id={p.activeId ?? ""} />
-          <Ghost empty={!p.totals.amount} />
-        </div>
+        <Band {...band} />
       </Stage>
 
       <div ref={edge} className="cr-edge" />
@@ -814,7 +797,7 @@ export default function Board(given: BoardProps) {
     <div className="cr">
       <header className="cr-top">
         <div className="cr-brand">
-          <ToneKey>{p.brand}</ToneKey>
+          <ToneKey band={!p.other}>{p.brand}</ToneKey>
         </div>
         {p.tools}
         <div className="cr-top-end">

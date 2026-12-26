@@ -75,7 +75,7 @@
 .cr-view .lgr-table .lgr-row > td:not(:first-child) { box-shadow: inset -1px 0 0 var(--tb-hair); }
 .cr-view .lgr-table .lgr-row > td:is(:nth-child(4), :nth-child(6), :nth-child(11), :nth-child(13), :nth-child(16)) { box-shadow: inset -1px 0 0 var(--tb-rule); }
 .cr-view .lgr-table .lgr-row > td:is(:nth-child(13), :nth-child(14), :nth-child(15)) { background-color: var(--tb-lane); }
-/* what the mix adds is said by its chip and its bracket, not by a grey row */
+/* what the mix adds is said by its mark and its plate (ui/refi.css), not by a grey row */
 .cr-view .lgr-table .lgr-row[data-prov="new"]:not(:hover):not(:focus-within) > td:not(:is(:nth-child(13), :nth-child(14), :nth-child(15))) { background: #fff; }
 
 /* =============================================================== the wells */
@@ -182,21 +182,6 @@
 /* unchanged is the normal state: words, no box */
 .cr-view .lgr-table .lgr-lender-meta > .lgr-prov[data-k="kept"] { padding: 0; font-size: 11.5px; font-weight: 400; color: var(--lgr-4); }
 
-/* the purpose bracket, on the wells' own grid: one wash and one line per run */
-.cr-view .lgr-table td.lgr-purpose-cell[data-pp]::before { inset: 7px; border-radius: 7px; background: color-mix(in oklab, var(--pp) 7%, #fff); }
-.cr-view .lgr-table td.lgr-purpose-cell[data-pp]::after { inset-block: 7px; inset-inline-start: 7px; width: 7px; border-width: 1.5px; border-start-start-radius: 7px; border-end-start-radius: 7px; }
-.cr-view .lgr-table td.lgr-purpose-cell[data-pp-run="start"]::before { inset-block: 7px -1px; border-end-start-radius: 0; border-end-end-radius: 0; }
-.cr-view .lgr-table td.lgr-purpose-cell[data-pp-run="mid"]::before { inset-block: -1px; border-radius: 0; }
-.cr-view .lgr-table td.lgr-purpose-cell[data-pp-run="end"]::before { inset-block: -1px 7px; border-start-start-radius: 0; border-start-end-radius: 0; }
-.cr-view .lgr-table td.lgr-purpose-cell[data-pp-run="start"]::after { inset-block: 7px -1px; border-bottom: 0; border-end-start-radius: 0; }
-.cr-view .lgr-table td.lgr-purpose-cell[data-pp-run="mid"]::after { inset-block: -1px; border-block: 0; border-radius: 0; }
-.cr-view .lgr-table td.lgr-purpose-cell[data-pp-run="end"]::after { inset-block: -1px 7px; border-top: 0; border-start-start-radius: 0; }
-.cr-view .lgr-table .lgr-row > td.lgr-purpose-cell[data-pp] .lgr-cell.lgr-sel-btn.lgr-sel-btn { padding-inline: 12px 4px; font-size: 13px; font-weight: 500; color: color-mix(in oklab, var(--pp) 84%, var(--ink-0)); }
-.cr-view .lgr-table .lgr-row > td.lgr-purpose-cell[data-pp] .lgr-sel-caret { position: absolute; inset-inline-end: 5px; }
-.cr-view .lgr-table .lgr-row:not(:hover):not(:focus-within) > td.lgr-purpose-cell[data-pp] .lgr-sel-caret { opacity: 0; }
-
-.cr-view .lgr-table .lgr-row:is(:hover, :focus-within) > td.lgr-purpose-cell[data-pp]::before { background: color-mix(in oklab, var(--pp) 15%, #fff); }
-
 /* =============================================================== the result */
 .cr-view .lgr-row .lgr-pay { padding-inline: 9px; font-size: 16.5px; font-weight: 600; letter-spacing: -0.01em; line-height: 20px; }
 /* the shekel is in the column's name; it comes back on the sums */
@@ -206,9 +191,6 @@
 .cr-view .lgr-paycell:has(> .lgr-note-pay) { flex-direction: column; align-items: stretch; justify-content: center; padding: 0; }
 .cr-view .lgr-paycell:has(> .lgr-note-pay) > .lgr-pay { flex: none; }
 .cr-view .lgr-paycell > .lgr-note-pay.lgr-note-pay { position: static; padding-inline-start: 9px; font-size: 11.5px; font-weight: 400; line-height: 14px; color: var(--lgr-3); }
-
-/* the row's key, lighter until the row is reached */
-.cr-view .lgr-row:not(:hover):not(:focus-within) .lgr-rr-key { box-shadow: 0 0 0 1px var(--n93); }
 
 /* ================================================================ the hover */
 /* the whole line lights and its fields come up as white keys */
@@ -311,8 +293,6 @@
 .cr-view .lgr-prov-key { gap: 18px; padding: 10px var(--cr-gutter); border-bottom-color: var(--tb-hair); }
 .cr-view .lgr-prov-key > .lgr-prov { height: 22px; padding: 0; gap: 6px; border: 0; border-radius: 6px; font-size: 13px; font-weight: 400; color: var(--lgr-2); }
 .cr-view .lgr-prov-key > .lgr-prov > b { font-weight: 600; color: var(--ink); }
-.cr-view .lgr-prov-key > .lgr-prov[data-k="new"] { padding-inline: 8px; font-weight: 600; color: #fff; }
-.cr-view .lgr-prov-key > .lgr-prov[data-k="new"] > b { color: #fff; }
 
 }
 
@@ -327,7 +307,6 @@
     .cr-view .lgr-table .lgr-row .lgr-cell,
     .cr-view .lgr-table .lgr-row .lgr-cell.lgr-date-in,
     .cr-view .lgr-table .lgr-row > td .lgr-cell.lgr-sel-btn.lgr-sel-btn,
-    .cr-view .lgr-table .lgr-row > td.lgr-purpose-cell[data-pp] .lgr-cell.lgr-sel-btn.lgr-sel-btn,
     .cr-view .lgr-table .lgr-lender-name,
     .cr-view .lgr-row .lgr-ro { font-size: 14.5px; }
     .cr-view .lgr-table .lgr-row > td:nth-child(2) .lgr-cell.lgr-sel-btn.lgr-sel-btn { font-size: 14px; }
@@ -373,7 +352,6 @@
     .cr-view .lgr-table .lgr-row .lgr-cell,
     .cr-view .lgr-table .lgr-row .lgr-cell.lgr-date-in,
     .cr-view .lgr-table .lgr-row > td .lgr-cell.lgr-sel-btn.lgr-sel-btn,
-    .cr-view .lgr-table .lgr-row > td.lgr-purpose-cell[data-pp] .lgr-cell.lgr-sel-btn.lgr-sel-btn,
     .cr-view .lgr-table .lgr-lender-name,
     .cr-view .lgr-row .lgr-ro { font-size: 12px; }
     .cr-view .lgr-table .lgr-row .lgr-cell.lgr-date-in { padding-inline: 6px 1px; }

@@ -9,10 +9,10 @@
 
 import type { ImportedLoan } from "./credit";
 import { isGrant } from "./price";
-import { AUTOMIX_SOURCE } from "./provenance";
+import { AUTOMIX_SOURCE, type Repays } from "./provenance";
 
 export type Raised = { cash: number; closes: number };
-export type MixMarks = { balloon?: boolean; raised?: Raised & { /** What the mix owed when it was made. */ of?: number } };
+export type MixMarks = { balloon?: boolean; raised?: Raised & { /** What the mix owed when it was made. */ of?: number }; repays?: Repays };
 /** What a mix owes as the comparison counts it: rows with a sum and a term, a grant left out. */
 export const owedSum = (loans: ImportedLoan[] | undefined) => (loans ?? []).filter((l) => !l.is_guarantor && !isGrant(l) && Number(l.amount) > 0 && Number(l.months) > 0).reduce((a, l) => a + Number(l.amount), 0);
 

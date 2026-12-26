@@ -1,0 +1,144 @@
+/* ============================================================================
+   A מחזור GROUP IN THE TABLE, AND THE LINES IT TOOK THE PLACE OF (ui/Refi.tsx).
+
+   One plate down the purpose column for all of its rows, with the group's name
+   on the first of them. The plate's edge is made of what went in: today's money
+   by track, in the tracks' colours, running down the group whole.
+
+   The plate is of the accent's paper, as everything new on the sheet is said in
+   the accent: the mark of a new row is a part of the logo, which is a mix's.
+   ========================================================================== */
+.lgr-root[data-design="credis"][data-sheet="clear"][data-v="v105"] {
+
+.cr-view .lgr-table td.lgr-purpose-cell[data-rf] { --rf-in: 6px; --rf-paper: var(--t96); position: relative; }
+.cr-view .lgr-table td.lgr-purpose-cell[data-rf]::before,
+.cr-view .lgr-table td.lgr-purpose-cell[data-rf]::after { content: ""; position: absolute; inset-block: -1px; pointer-events: none; }
+.cr-view .lgr-table td.lgr-purpose-cell[data-rf]::before { z-index: 0; inset-inline: var(--rf-in) 5px; background: var(--rf-paper); transition: background-color 180ms var(--ease); }
+.cr-view .lgr-table td.lgr-purpose-cell[data-rf]::after { z-index: 1; inset-inline-start: var(--rf-in); width: 5px; background: var(--rf-edge, var(--ax-soft)); transition: width 260ms var(--tb-spring); }
+.cr-view .lgr-table td.lgr-purpose-cell[data-rf-first]:is(td)::before { top: 5px; border-start-start-radius: 9px; border-start-end-radius: 9px; }
+.cr-view .lgr-table td.lgr-purpose-cell[data-rf-first]:is(td)::after { top: 5px; border-start-start-radius: 9px; }
+.cr-view .lgr-table td.lgr-purpose-cell[data-rf-last]:is(td)::before { bottom: 5px; border-end-start-radius: 9px; border-end-end-radius: 9px; }
+.cr-view .lgr-table td.lgr-purpose-cell[data-rf-last]:is(td)::after { bottom: 5px; border-end-start-radius: 9px; }
+/* no line of the sheet runs through a plate */
+.cr-view .lgr-table .lgr-row > td.lgr-purpose-cell[data-rf]:not([data-rf-last]) { border-bottom-color: transparent; }
+
+.cr-view .lgr-table td.lgr-purpose-cell[data-rf] > .lgr-well { position: relative; z-index: 2; }
+.cr-view .lgr-table .lgr-row > td.lgr-purpose-cell[data-rf] .lgr-cell.lgr-sel-btn.lgr-sel-btn { padding-inline: 11px 0; border-color: transparent; background: transparent; box-shadow: none; font-weight: 600; letter-spacing: -0.02em; color: var(--ink); }
+.cr-view .lgr-table .lgr-row > td.lgr-purpose-cell[data-rf] .lgr-cell.lgr-sel-btn.lgr-sel-btn:is([data-open="true"], :focus-visible) { box-shadow: 0 0 0 2px var(--focus); background: #fff; }
+.cr-view .lgr-table .lgr-row > td.lgr-purpose-cell[data-rf] .lgr-sel-btn > .truncate { display: block; overflow: visible; white-space: nowrap; }
+.cr-view .lgr-table .lgr-row > td.lgr-purpose-cell[data-rf] .lgr-sel-caret { position: absolute; inset-inline-end: 5px; inset-block-end: 5px; opacity: 0; }
+.cr-view .lgr-table .lgr-row:is(:hover, :focus-within) > td.lgr-purpose-cell[data-rf] .lgr-sel-caret { opacity: 1; }
+/* the name is said once; every row has its own when it is reached for, and when a track is pinned and only some of the rows are looked at */
+.cr-view:not([data-pin]) .lgr-table .lgr-row:not(:hover):not(:focus-within) > td.lgr-purpose-cell[data-rf]:not([data-rf-first]) .lgr-sel-btn:not([data-open="true"]) { color: transparent; }
+
+/* what it stands for, under the name */
+.cr-view .lgr-table td.lgr-purpose-cell[data-rf]:has(.rf-for) .lgr-cell.lgr-sel-btn.lgr-sel-btn { padding-bottom: 15px; }
+.cr-view .lgr-table .rf-for { position: absolute; inset-block-end: 1px; inset-inline: 11px 0; font-size: 12px; font-weight: 400; line-height: 15px; letter-spacing: -0.01em; white-space: nowrap; color: var(--lgr-2); pointer-events: none; }
+
+/* reached for, or its lines are up */
+.cr-view .lgr-table .lgr-row:is(:hover, :focus-within) > td.lgr-purpose-cell[data-rf]::before { background: var(--t93); }
+.cr-view .lgr-table td.lgr-purpose-cell[data-rf][data-lit]:is(td)::before { background: var(--t92); }
+.cr-view .lgr-table td.lgr-purpose-cell[data-rf][data-lit]::after { width: 9px; }
+
+/* a debt the mix neither has nor repaid is not struck: it is still owed */
+.cr-view .lgr-table .lgr-gone[data-out] .lgr-gone-fig, .cr-view .lgr-table .lgr-gone[data-out] .lgr-gone-fig * { text-decoration: none; }
+
+/* ------------------------------------------------- the mark of a new row */
+.cr-view .lgr-prov[data-k="new"] { gap: 5px; background: none; color: var(--ax-deep); }
+.cr-view .lgr-table .lgr-lender-meta > .lgr-prov[data-k="new"],
+.cr-view .lgr-table .lgr-lender > .lgr-prov[data-k="new"] { height: 15px; padding: 0; border: 0; font-size: 12.5px; font-weight: 600; line-height: 15px; }
+.cr-view .cr-new-i { flex: none; color: var(--ax); }
+.cr-view .lgr-prov-key > .lgr-prov[data-k="new"] { gap: 6px; padding: 0; font-weight: 600; color: var(--ax-deep); }
+.cr-view .lgr-prov-key > .lgr-prov[data-k="new"] > b { color: var(--ink); }
+.cr-view .lgr-prov-key .cr-new-i { width: 10px; height: 10px; }
+}
+
+@media (min-width: 1700px) {
+  .lgr-root[data-design="credis"][data-sheet="clear"][data-v="v105"] .cr-view .lgr-table {
+    td.lgr-purpose-cell[data-rf] { --rf-in: 7px; }
+    td.lgr-purpose-cell[data-rf]:has(.rf-for) .lgr-cell.lgr-sel-btn.lgr-sel-btn { padding-bottom: 16px; }
+    .rf-for { font-size: 13px; line-height: 16px; }
+  }
+}
+/* (The longest of the names, מחזור כל מטרה, sets these: it has to end inside its plate.) */
+@media (min-width: 1481px) and (max-width: 1580px) {
+  .lgr-root[data-design="credis"][data-sheet="clear"][data-v="v105"] .cr-view .lgr-table .lgr-row > td.lgr-purpose-cell[data-rf] .lgr-cell.lgr-sel-btn.lgr-sel-btn { font-size: 12.5px; }
+}
+@media (max-width: 1480px) {
+  .lgr-root[data-design="credis"][data-sheet="clear"][data-v="v105"] .cr-view .lgr-table {
+    td.lgr-purpose-cell[data-rf] { --rf-in: 3px; }
+    td.lgr-purpose-cell[data-rf]::before { inset-inline-end: 3px; }
+    .lgr-row > td.lgr-purpose-cell[data-rf] .lgr-cell.lgr-sel-btn.lgr-sel-btn { padding-inline: 9px 0; letter-spacing: -0.035em; }
+    .rf-for { inset-inline: 9px 0; font-size: 11.5px; letter-spacing: -0.03em; }
+  }
+}
+@media (max-width: 1360px) {
+  .lgr-root[data-design="credis"][data-sheet="clear"][data-v="v105"] .cr-view .lgr-table {
+    .lgr-row > td.lgr-purpose-cell[data-rf] .lgr-cell.lgr-sel-btn.lgr-sel-btn { font-size: 11.5px; letter-spacing: -0.045em; }
+    .rf-for { font-size: 11px; }
+  }
+}
+
+/* =============================================================== the lines */
+.rf-card {
+  --point: 50%;
+  position: fixed;
+  z-index: 150;
+  width: min(652px, calc(100vw - 24px));
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--n89), 0 2px 5px rgb(from var(--plum) r g b / 0.07), 0 26px 60px -18px rgb(from var(--plum) r g b / 0.38);
+  font-family: "Google Sans Variable", "Assistant", system-ui, sans-serif;
+  color: var(--ink);
+  transform-origin: right var(--point);
+  pointer-events: none;
+}
+.rf-card[data-long] { pointer-events: auto; }
+/* its point, on the plate */
+.rf-card::after { content: ""; position: absolute; top: var(--point); right: -6px; width: 13px; height: 13px; margin-top: -7px; border-radius: 0 3px 0 0; background: #fff; box-shadow: 1px -1px 0 0 var(--n89); rotate: 45deg; }
+.rf-in { display: flex; flex-direction: column; max-height: calc(100vh - 24px); padding: 0 8px 8px; }
+.rf-say { flex: none; margin: 0; padding: 17px 16px 7px; font-size: 18px; font-weight: 600; line-height: 24px; letter-spacing: -0.012em; }
+.rf-scroll { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--n81) transparent; }
+
+.rf-table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 14.5px; font-variant-numeric: tabular-nums lining-nums; }
+.rf-table :is(th, td) { padding: 0 0 0 8px; vertical-align: middle; text-align: start; white-space: nowrap; }
+.rf-table :is(th, td):first-child { padding-inline-start: 16px; }
+.rf-table thead th:nth-child(1) { width: 27%; }
+.rf-table thead th:nth-child(2) { width: 14%; }
+.rf-table thead th:nth-child(3) { width: 17%; }
+.rf-table thead th:nth-child(4) { width: 12%; }
+.rf-table thead th:nth-child(5) { width: 13%; }
+.rf-table thead th { position: sticky; top: 0; z-index: 1; height: 32px; background: #fff; box-shadow: inset 0 -1px 0 var(--n88); font-size: 13px; font-weight: 500; color: var(--lgr-2); }
+.rf-table tbody td { height: 28px; color: var(--lgr-2); }
+.rf-table tbody td:is(:nth-child(3), :nth-child(6)) { font-weight: 500; color: var(--ink); }
+.rf-table tbody tr:first-child td { height: 33px; padding-top: 5px; }
+.rf-table tbody tr:last-child td { height: 34px; padding-bottom: 6px; }
+.rf-table tbody tr:first-child:last-child td { height: 40px; }
+/* one lender ends, the next begins */
+.rf-table tbody tr[data-first]:not(:first-child) td { border-top: 1px solid var(--n94); }
+.rf-table tbody tr[data-first]:not(:first-child) td:first-child { border-top-color: transparent; }
+.rf-who { display: flex; align-items: center; gap: 8px; max-width: 100%; font-weight: 500; color: var(--ink); }
+.rf-who > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.rf-dot { display: inline-block; width: 9px; height: 9px; margin-inline-end: 7px; border-radius: 3px; }
+
+/* what it came to stays in sight however long the list is */
+.rf-table tfoot { position: sticky; bottom: 0; z-index: 1; background: #fff; }
+.rf-table tfoot :is(th, td) { font-weight: 600; }
+.rf-table tfoot th { font-size: 14.5px; }
+.rf-table tfoot tr:first-child :is(th, td) { height: 42px; border-top: 1px solid var(--n85); }
+/* what stands in their place: the sheet's own total, in small (one box, held by its first cell, as the sheet's plates are) */
+.rf-table tfoot tr[data-now] { position: relative; z-index: 0; }
+.rf-table tfoot tr[data-now] > th::before { content: ""; position: absolute; z-index: -1; inset: 0; border-radius: 12px; background: var(--plum); }
+.rf-table tfoot tr[data-now] :is(th, td) { height: 58px; color: #fff; font-size: 15.5px; }
+.rf-table tfoot .cr-new-i { display: inline-block; width: 11px; height: 11px; margin-inline-end: 8px; color: var(--md-main); }
+.rf-table tfoot small { display: block; margin-top: 1px; padding-inline-start: 19px; white-space: normal; text-wrap: balance; font-size: 12px; font-weight: 400; line-height: 15px; color: var(--n87); }
+.rf-band { display: flex; height: 10px; margin-inline-end: 20px; border-radius: 5px; overflow: hidden; }
+.rf-band > i { flex: none; background: var(--track); box-shadow: inset 2px 0 0 #fff; }
+.rf-band > i:first-child { box-shadow: none; }
+[data-now] .rf-band > i { background: color-mix(in oklab, var(--track) 66%, #fff); box-shadow: inset 2px 0 0 var(--plum); }
+[data-now] .rf-band > i:first-child { box-shadow: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .lgr-root[data-design="credis"] .cr-view td.lgr-purpose-cell[data-rf]:is(td)::before,
+  .lgr-root[data-design="credis"] .cr-view td.lgr-purpose-cell[data-rf]:is(td)::after { transition: none !important; }
+}

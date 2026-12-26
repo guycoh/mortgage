@@ -28,6 +28,7 @@ import Select from "@/app/aa115test/_102/components/Select";
 import { owedOnly, type ImportedLoan } from "@/app/aa115test/_102/lib/credit";
 import type { MixMarks } from "@/app/aa115test/_102/lib/balloon-mix";
 import { AUTOMIX_SOURCE } from "@/app/aa115test/_102/lib/provenance";
+import { repaysOf, tied } from "@/app/aa115test/_102/lib/refi";
 import { lenderOf } from "@/app/aa115test/_102/lib/lenders";
 import { atPayment, mixFigures } from "@/app/aa115test/_102/lib/compare-metrics";
 import { BANKS, TRACK_PATH, TRACKS, type BankId, type TrackKey } from "@/app/aa107test/lib/market";
@@ -386,11 +387,27 @@ function Screen(props: Props) {
     const cash = of(true);
     return cash + closes >= 1 ? { cash, closes } : undefined;
   };
-  const create = (ps: Proposal[]) => file(ps.map((p) => ({ rows: p.rows.map(stamp), name: labelOf(p), target: p.target, raised: raisedBy(p) })));
+  /** Which of today's debts the mix repays, as the engine says it: the board tells them under its new rows. */
+  const repaidBy = (p: Proposal) => {
+    const moved = p.moves.filter((m) => m.action !== "keep").map((m) => ({ id: String(m.id), to: m.segment, balance: m.balance }));
+    const board = new Set(master.map((l) => String(l.id)));
+    const cash = new Set((due?.items ?? []).filter((x) => x.kind === "cash").map((x) => String(x.id)));
+    const over = (own: boolean) => total(moved.filter((m) => !board.has(m.id) && cash.has(m.id) === own).map((m) => m.balance));
+    return repaysOf(p.rows, master, moved, { cash: over(true), closes: over(false) + total(p.moves.filter((m) => m.action === "keep").map((m) => m.cure ?? 0)) });
+  };
+  const create = (ps: Proposal[]) =>
+    file(
+      ps.map((p) => {
+        const repays = repaidBy(p);
+        return { rows: tied(p.rows, master, repays).map(stamp), name: labelOf(p), target: p.target, raised: raisedBy(p), repays };
+      })
+    );
   const createBalloon = (d: BalloonDeal) => {
     if (!facts) return;
     const rows = balloonRows(master, d, facts, keptRow);
-    file([{ rows: rows.map(stamp), name: balloonName(d), target: Math.round(total(owedOnly(rows).map((r) => Number(r.amount) || 0))), balloon: true, raised: { cash: facts.cash, closes: balloonExtra(facts, d, master) - facts.cash } }]);
+    const ids = [...(d.lien === "first" ? facts.mortgage.ids : []), ...facts.loans.ids];
+    const repays = repaysOf(rows, master, ids.map((id) => ({ id: String(id), to: "allPurpose" as const })), { cash: facts.cash, closes: total(facts.due.map((x) => x.balance)) + (d.lien === "second" ? facts.arrears : 0) });
+    file([{ rows: tied(rows, master, repays).map(stamp), name: balloonName(d), target: Math.round(total(owedOnly(rows).map((r) => Number(r.amount) || 0))), balloon: true, raised: { cash: facts.cash, closes: balloonExtra(facts, d, master) - facts.cash }, repays }]);
   };
 
   /* ---------------------------------------------------------------- panes */

@@ -10,8 +10,8 @@ export type Mode = "rest" | "carry" | "read" | "gone";
 /** `into`: where the reader takes it, in the window's own pixels. */
 export type Situation = { mode: Mode; docs: number; lift: boolean; into?: { x: number; y: number; s: number } };
 export type Cursor = { x: number; y: number; vx: number; vy: number };
-/** The band the debts land on, in the window's own pixels. */
-export type Band = { left: number; top: number; width: number; height: number; round: number };
+/** Where one track of the band lies, in the window's own pixels. */
+export type Place = { left: number; top: number; width: number; height: number };
 export type Beats = {
   /** The page is taken apart: the board may show under it. */
   fly(): void;
@@ -43,6 +43,25 @@ export const sheetSize = () => {
 
 /** How large the sheet lies on the empty board. */
 export const restScale = (rest: DOMRect) => rest.height / sheetSize().h;
+
+/** The band's tracks, by their number, as they lie once the band is still: a drawing on its way to another mix is asked where it is going. */
+export function placesOf(): Map<number, Place> {
+  const band = document.querySelector<HTMLElement>(".cr-stage [data-band]");
+  if (!band) return new Map();
+  const moves = band.getAnimations({ subtree: true }).flatMap((a) => {
+    const end = Number(a.effect?.getComputedTiming().endTime);
+    return Number.isFinite(end) ? [{ a, at: a.currentTime, end }] : [];
+  });
+  moves.forEach((m) => (m.a.currentTime = m.end));
+  const places = new Map(
+    Array.from(band.querySelectorAll<HTMLElement>("[data-land]")).map((el) => {
+      const { left, top, width, height } = el.getBoundingClientRect();
+      return [Number(el.dataset.land), { left, top, width, height }] as const;
+    })
+  );
+  moves.forEach((m) => (m.a.currentTime = m.at));
+  return places;
+}
 
 /** The buttons the documents become, beside the client's name. */
 export const chipsOf = (n: number) =>

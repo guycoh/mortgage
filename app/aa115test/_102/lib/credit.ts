@@ -237,6 +237,12 @@ export type ImportedLoan = Loan & {
    * saved, and the amount is right.
    */
   fee_folded?: number;
+  /**
+   * On a mix the optimizer made: the master row this one is, carried over (its
+   * id). Session-only, like fee_folded; without it lib/provenance goes by what
+   * the document printed.
+   */
+  kept_from?: string;
 
   /**
    * The tranche's projected all-in rate as the LENDER printed it (הריבית הכוללת

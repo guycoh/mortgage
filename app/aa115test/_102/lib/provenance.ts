@@ -30,10 +30,28 @@ export type Prov =
   | { kind: "kept"; from: ImportedLoan }
   | { kind: "changed"; from: ImportedLoan; changes: Change[]; fields: Set<string> };
 
+/**
+ * What a mix's new money repaid, said by the optimizer when the mix is made and
+ * kept on the mix (lib/balloon-mix MixMarks). A debt that has no row here was
+ * not always repaid: the advisor may have taken its row off since, or put the
+ * debt on the master after.
+ */
+export type Repays = {
+  /** Each repaid debt of the master, what it owed, and the purpose its money was lent for. */
+  debts: { id: string; to: "housing" | "allPurpose"; balance: number }[];
+  /** New money for any purpose that repaid no row of the board whole: what the client gets, and what is due today (arrears, debts the board does not list). */
+  cash: number;
+  closes: number;
+  /** The new rows' sum by purpose, as made. */
+  lent: Record<string, number>;
+};
+
 export type Provenance = {
   of: Map<string, Prov>;
   /** Master debts this mix pays off, in the master's order. */
   closed: ImportedLoan[];
+  /** Master debts that are neither in this mix nor repaid by it (known only with Repays). */
+  out: ImportedLoan[];
   counts: { new: number; kept: number; changed: number; closed: number };
 };
 
@@ -114,6 +132,10 @@ function changesOf(row: ImportedLoan, from: ImportedLoan): { changes: Change[]; 
     fields.add(t.field);
     changes.push({ label: t.label, was: t.show(a), now: t.show(b) });
   }
+  if ((row.group === "loan") !== (from.group === "loan")) {
+    fields.add("group");
+    changes.push({ label: "סוג", was: from.group === "loan" ? "הלוואה" : "משכנתא", now: row.group === "loan" ? "הלוואה" : "משכנתא" });
+  }
   if (purposeOf(row) !== purposeOf(from)) {
     fields.add("purpose");
     const name = (p: string) => PURPOSE_LABEL_OF[p as PurposeId] ?? "—";
@@ -128,9 +150,9 @@ function changesOf(row: ImportedLoan, from: ImportedLoan): { changes: Change[]; 
  * tranches of one loan can share all of them, so matching is one-to-one and
  * an exact copy is preferred before an edited one (see provenanceOf).
  */
-const identity = (l: ImportedLoan) =>
+const identity = (l: ImportedLoan, group = true) =>
   [
-    l.group ?? "mortgage",
+    group ? l.group ?? "mortgage" : "",
     l.is_guarantor ? "g" : "",
     l.source_bank ?? "",
     l.source_type ?? "",
@@ -144,34 +166,55 @@ const identity = (l: ImportedLoan) =>
  * optimizer's: a mix the advisor built by hand has no "what the optimizer
  * changed" to show, and marking every row of it חדש would be noise.
  */
-export function provenanceOf(rows: ImportedLoan[], master: ImportedLoan[] | null | undefined): Provenance | null {
+export function provenanceOf(rows: ImportedLoan[], master: ImportedLoan[] | null | undefined, repays?: Repays | null): Provenance | null {
   if (!master || !rows.some((r) => r.source_type === AUTOMIX_SOURCE)) return null;
 
   const of = new Map<string, Prov>();
   const pool = master.filter((l) => (Number(l.amount) || 0) > 0 || l.is_guarantor);
   const used = new Set<string>();
-  const carried = rows.filter((r) => r.source_type !== AUTOMIX_SOURCE);
+  const paid = repays ? new Set(repays.debts.map((d) => d.id)) : null;
+  const keep = (row: ImportedLoan, from: ImportedLoan) => {
+    used.add(from.id);
+    const diff = changesOf(row, from);
+    of.set(row.id, diff.changes.length ? { kind: "changed", from, ...diff } : { kind: "kept", from });
+  };
+  // The rows that say which debt they are.
+  const byId = new Map(pool.map((m) => [m.id, m]));
+  for (const row of rows) {
+    const from = row.kept_from ? byId.get(row.kept_from) : undefined;
+    // (A guarantee that has since turned out to be owed is not in the mix as what it is.)
+    if (from && !used.has(from.id) && !!from.is_guarantor === !!row.is_guarantor) keep(row, from);
+  }
+  // The rest are read by what the document printed. A row typed onto the board
+  // is no debt of the master: it prints nothing, and once the mix's own rows
+  // say which they are, a row that does not is one the advisor added.
+  const said = !!repays || rows.some((r) => r.kept_from);
+  const carried = rows.filter((r) => r.source_type !== AUTOMIX_SOURCE && !of.has(r.id) && !(said && !r.kept_from) && !(!r.source_type && !(Number(r.amount) > 0)));
+  const far = (a: ImportedLoan, b: ImportedLoan) => [Math.abs((Number(a.amount) || 0) - (Number(b.amount) || 0)), Math.abs((Number(a.rate) || 0) - (Number(b.rate) || 0)), Math.abs((Number(a.months) || 0) - (Number(b.months) || 0))];
 
   // An exact copy first, then the same debt edited: with two look-alike
   // tranches, the one still matching its twin to the shekel must claim it.
-  for (const exact of [true, false]) {
+  // Last, a debt whose סוג was changed here: it is still that debt, and was
+  // read as new money beside a debt paid off.
+  for (const pass of ["exact", "edited", "refiled"] as const) {
     for (const row of carried) {
-      if (of.has(row.id)) continue;
-      const key = identity(row);
-      const from = pool.find((m) => !used.has(m.id) && identity(m) === key && (!exact || !changesOf(row, m).changes.length));
-      if (!from) continue;
-      used.add(from.id);
-      const diff = changesOf(row, from);
-      of.set(row.id, diff.changes.length ? { kind: "changed", from, ...diff } : { kind: "kept", from });
+      if (of.has(row.id) || (pass === "refiled" && !row.source_type)) continue;
+      const key = identity(row, pass !== "refiled");
+      const alike = pool.filter((m) => !used.has(m.id) && !paid?.has(m.id) && identity(m, pass !== "refiled") === key && (pass !== "exact" || !changesOf(row, m).changes.length));
+      // (Of two tranches that print the same, the one nearer to the row.)
+      const from = alike.map((m) => ({ m, d: far(row, m) })).sort((x, y) => x.d[0] - y.d[0] || x.d[1] - y.d[1] || x.d[2] - y.d[2])[0]?.m;
+      if (from) keep(row, from);
     }
   }
   for (const row of rows) if (!of.has(row.id)) of.set(row.id, { kind: "new" });
 
-  const closed = owedOnly(pool).filter((m) => !used.has(m.id) && (Number(m.amount) || 0) > 0);
+  const gone = owedOnly(pool).filter((m) => !used.has(m.id) && (Number(m.amount) || 0) > 0);
+  const closed = paid ? gone.filter((m) => paid.has(m.id)) : gone;
+  const out = paid ? gone.filter((m) => !paid.has(m.id)) : [];
   const counts = { new: 0, kept: 0, changed: 0, closed: closed.length };
   for (const row of rows) {
     if (row.is_guarantor) continue; // guarantees travel with every mix; not a decision
     counts[of.get(row.id)!.kind]++;
   }
-  return { of, closed, counts };
+  return { of, closed, out, counts };
 }

@@ -4,7 +4,8 @@
 // thing, so the arithmetic lives here once, in shekels, with no drawing in it.
 
 import { ALL_PATH_IDS, owedOnly, type ImportedLoan } from "@/app/aa115test/_102/lib/credit";
-import { provenanceOf } from "@/app/aa115test/_102/lib/provenance";
+import { provenanceOf, type Repays } from "@/app/aa115test/_102/lib/provenance";
+import { leftOf } from "@/app/aa115test/_102/lib/refi";
 
 export type Seg = { path: number; amount: number };
 /** Money that was in track `from` today and sits in track `to` in the mix.
@@ -44,16 +45,23 @@ function pour(out: Map<number, number>, into: Map<number, number>): Link[] {
  * paid off (lib/provenance). A mix the advisor cut by hand does not, so there
  * the money that is in the same track in both is read as having stayed.
  */
-export function linksOf(rows: ImportedLoan[], today: ImportedLoan[]): Link[] {
+export type Money = {
+  kept: Link[];
+  /** What left each track of today to be refinanced, and what each track of the mix took of new money. */
+  out: Map<number, number>;
+  into: Map<number, number>;
+};
+export function moneyOf(rows: ImportedLoan[], today: ImportedLoan[], repays?: Repays | null): Money {
   const now = owedOnly(rows);
   const was = owedOnly(today);
-  const prov = provenanceOf(now, was);
+  // (A debt that is neither in the mix nor repaid by it has no strip: its money went nowhere.)
+  const prov = provenanceOf(now, was, repays);
   const kept = new Map<string, Link>();
   const out = new Map<number, number>();
   const into = new Map<number, number>();
 
   if (prov) {
-    for (const l of prov.closed) add(out, l.path_id, amt(l));
+    for (const l of leftOf(now, prov, repays).closed) add(out, l.path_id, amt(l));
     for (const l of now) {
       const p = prov.of.get(l.id);
       if (!p || p.kind === "new") {
@@ -80,8 +88,9 @@ export function linksOf(rows: ImportedLoan[], today: ImportedLoan[]): Link[] {
       if (y > same) add(into, p, y - same);
     }
   }
-  return [...Array.from(kept.values()).filter((l) => l.amount >= 1), ...pour(out, into)];
+  return { kept: Array.from(kept.values()).filter((l) => l.amount >= 1), out, into };
 }
+export const linksOf = ({ kept, out, into }: Money): Link[] => [...kept, ...pour(out, into)];
 
 export type Ribbon = Link & { a0: number; a1: number; b0: number; b1: number };
 

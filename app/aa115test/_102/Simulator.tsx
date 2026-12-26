@@ -811,10 +811,14 @@ export default function Simulator({
     () => new Set((master?.loans ?? []).flatMap((l) => l.source_refs ?? [])),
     [master]
   );
+  /** A card taken off the board and put back is the same debt: the mixes that repaid it know it by its id. */
+  const cardIds = useRef(new Map<string, string>());
   const toggleCard = useCallback(
     (item: CardItem, on: boolean) => {
       if (!master) return;
-      const row = on ? { ...toLoanRow(item.loan, master.id, "loan", item.ref), source_refs: item.refs } : null;
+      const fresh = on ? { ...toLoanRow(item.loan, master.id, "loan", item.ref), source_refs: item.refs } : null;
+      const row = fresh && { ...fresh, id: cardIds.current.get(item.ref) ?? fresh.id };
+      if (!on) for (const l of master.loans) if ((l.source_refs ?? []).some((r) => item.refs.includes(r))) cardIds.current.set(item.ref, l.id);
       setMixes((prev) =>
         (prev ?? []).map((m) => {
           if (m.id !== master.id) return m;
@@ -1037,7 +1041,7 @@ export default function Simulator({
       let label = p.name;
       for (let i = 2; taken.has(label); i++) label = `${p.name} ${i}`;
       taken.add(label);
-      return { id, mix_name: label, is_base: false, target_amount: Math.round(p.target) || null, ...(p.balloon ? { balloon: true } : {}), ...(p.raised ? { raised: { ...p.raised, of: owedSum(p.rows) } } : {}), loans: p.rows.map((r) => ({ ...r, id: crypto.randomUUID(), mix_id: id })) };
+      return { id, mix_name: label, is_base: false, target_amount: Math.round(p.target) || null, ...(p.balloon ? { balloon: true } : {}), ...(p.raised ? { raised: { ...p.raised, of: owedSum(p.rows) } } : {}), ...(p.repays ? { repays: p.repays } : {}), loans: p.rows.map((r) => ({ ...r, id: crypto.randomUUID(), mix_id: id })) };
     });
     setMixes((prev) => [...(prev ?? []), ...fresh]);
     setActiveMixId(fresh[0].id);
@@ -1695,6 +1699,7 @@ export default function Simulator({
       // do to a proposal, so both gates read off the one flag.
       isBase={isPrimaryMix}
       master={master?.loans ?? null}
+      repays={activeMix?.repays}
       clear={!!autoMix}
       liens={autoMix === "bounds"}
       target={activeMix?.target_amount ?? null}
@@ -1993,6 +1998,7 @@ export default function Simulator({
           canOptimize={canAutoMix}
           rows={owed}
           today={isPrimaryMix ? null : masterOwed}
+          repays={activeMix?.repays}
           todayMonthly={masterMonthly}
           totals={totals}
           inflation={annualInflation}

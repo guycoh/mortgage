@@ -42,10 +42,7 @@
 .cr-page-figures { fill: var(--n77); }
 .cr-page rect { opacity: 0.32; }
 
-/* ------------------------------------------------------------ the first landing */
-.cr-stage .cr-flow { transition: grid-template-columns 420ms var(--cr-out), opacity 90ms linear; }
-.cr-stage[data-hold] .cr-flow { opacity: 0; }
-
+/* ------------------------------------------------------------ the first landing (the band itself: bands/bands.css) */
 /* the rows follow the debts in, from the top */
 .cr-sheet[data-rows="wait"] .lgr-table tbody { opacity: 0; }
 .cr-sheet[data-rows="in"] .lgr-table tbody tr { animation: cr-row 460ms var(--cr-out) both; animation-delay: 300ms; }
@@ -62,7 +59,6 @@
 /* a document over a working board: the board steps back, the band stays */
 .cr-main > .cr-drop { background: rgb(from var(--n95) r g b / 0.9); animation: cr-veil 200ms var(--ease) both; }
 @keyframes cr-veil { from { opacity: 0; } }
-.cr-main[data-veil] .cr-stage .cr-flow { position: relative; z-index: 71; }
 
 @media (prefers-reduced-motion: reduce) {
   .cr-paper { transition: none; }

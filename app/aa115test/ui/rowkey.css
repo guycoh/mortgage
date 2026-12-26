@@ -1,0 +1,82 @@
+/* ============================================================================
+   THE ROW'S KEY AND ITS ACTIONS (ui/RowKey.tsx): the logo, and the plate that
+   comes out of its mouth.
+   ========================================================================== */
+.rk { position: relative; flex: none; display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 10px; background: none; cursor: pointer; transition: background-color 160ms var(--ease), box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1); }
+/* the whole height of the row is the key (and no more to the sides: past the page's edge it would give the page a scrollbar) */
+.rk::after { content: ""; position: absolute; inset: -8px -2px; }
+.rk-mark { display: block; width: 18px; height: 18.4px; overflow: visible; }
+.rk-mark > path { transition: fill 200ms var(--ease), translate 320ms cubic-bezier(0.22, 1, 0.36, 1); }
+.rk-mark > [data-part="main"] { fill: var(--n66); }
+.rk-mark > [data-part="light"] { fill: var(--n83); }
+.rk-mark > [data-part="second"] { fill: var(--n77); }
+.rk-mark > [data-part="foot"] { fill: var(--n56); }
+/* reached for: its own colours */
+.lgr-row:is(:hover, :focus-within, :has(.rk[data-open])) .rk-mark > [data-part="main"] { fill: var(--m-main); }
+.lgr-row:is(:hover, :focus-within, :has(.rk[data-open])) .rk-mark > [data-part="light"] { fill: var(--m-light); }
+.lgr-row:is(:hover, :focus-within, :has(.rk[data-open])) .rk-mark > [data-part="second"] { fill: var(--m-second); }
+.lgr-row:is(:hover, :focus-within, :has(.rk[data-open])) .rk-mark > [data-part="foot"] { fill: var(--m-foot); }
+.rk:hover { background: #fff; box-shadow: 0 0 0 1px rgb(from var(--plum) r g b / 0.12), 0 4px 10px -4px rgb(from var(--plum) r g b / 0.35); }
+/* the mouth opens a little under the hand */
+.rk:hover .rk-mark > [data-part="light"] { translate: 14px -12px; }
+.rk:hover .rk-mark > [data-part="second"] { translate: 14px 12px; }
+.cr .rk.rk:focus-visible { outline: none; background: #fff; box-shadow: 0 0 0 2px var(--focus); }
+
+/* the row stays lit while its plate is out */
+.lgr-root[data-design="credis"][data-sheet="clear"][data-v="v105"] .cr-view .lgr-table .lgr-row:has(.rk[data-open]) > td { background-color: var(--tb-hot); border-bottom-color: var(--tb-hot-edge); }
+
+.rk-plate {
+  position: fixed;
+  z-index: 120;
+  --in: 6px;
+  height: calc(var(--rk) + 12px);
+  margin: calc(-0.5 * (var(--rk) + 12px)) 0 0 calc(-1 * var(--in));
+  box-sizing: content-box;
+  padding-inline: var(--in) 6px;
+  border-radius: 15px;
+  overflow: clip;
+  direction: ltr;
+  background: var(--plum);
+  box-shadow: 0 1px 2px rgb(from var(--plum) r g b / 0.4), 0 18px 34px -14px rgb(from var(--plum) r g b / 0.75);
+  font-family: "Google Sans Variable", "Assistant", system-ui, sans-serif;
+  white-space: nowrap;
+}
+.rk-plate button { font: inherit; border: 0; background: none; cursor: pointer; }
+.rk-back { position: absolute; inset-block: 0; left: var(--in); display: grid; place-items: center; width: var(--rk); padding: 0; }
+.rk-plate .rk-mark > [data-part="main"] { fill: var(--md-main); }
+.rk-plate .rk-mark > [data-part="light"] { fill: var(--md-light); translate: 14px -12px; }
+.rk-plate .rk-mark > [data-part="second"] { fill: var(--md-second); translate: 14px 12px; }
+.rk-plate .rk-mark > [data-part="foot"] { fill: #fff; }
+
+.rk-pane { position: absolute; inset-block: 6px; left: calc(var(--in) + var(--rk)); display: flex; align-items: stretch; gap: 2px; padding-left: 8px; }
+.rk-pane > button { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 9px; padding: 0 14px; border-radius: 10px; direction: rtl; font-size: 15px; font-weight: 500; color: #fff; transition: color 160ms var(--ease); }
+.rk-pane > button > svg { flex: none; color: var(--md-main); transition: color 160ms var(--ease); }
+.rk-pane > button:focus-visible { outline: 2px solid var(--md-main); outline-offset: -2px; }
+/* the light under the one in reach: a white plate, as under a chosen tab, and it slides as that one does */
+.rk-glow { position: absolute; z-index: 0; inset-block: 0; left: 0; border-radius: 10px; background: #fff; opacity: 0; transition: translate 280ms cubic-bezier(0.22, 1, 0.36, 1), width 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 140ms var(--ease), background-color 180ms var(--ease); }
+.rk-glow[data-on] { opacity: 1; }
+.rk-pane > button[data-hot] { color: var(--ink-0); }
+.rk-pane > button[data-hot] > svg { color: var(--ax-deep); }
+/* what takes the row away stands apart, and turns red only when it is meant */
+.rk-pane > [data-act="delete"] { margin-left: 15px; }
+.rk-pane > [data-act="delete"]::before { content: ""; position: absolute; left: -9px; inset-block: 9px; width: 1px; background: rgb(255 255 255 / 0.22); }
+.rk-pane > [data-act="delete"][data-hot], .rk-pane > [data-act="delete"][data-hot] > svg { color: var(--neg, #b42318); }
+/* the question: its answers are keys of their own, and the light stays out of it */
+.rk-pane > [data-keep]:is(:hover, :focus-visible) { background: rgb(255 255 255 / 0.16); }
+.rk-pane > [data-remove] { background: #d92d20; transition: background-color 160ms var(--ease); }
+.rk-pane > [data-remove] > svg { color: #fff; }
+.rk-pane > [data-remove]:hover { background: #b42318; }
+.rk-pane > :is([data-keep], [data-remove]):focus-visible { outline: 2px solid #fff; }
+.rk-say { align-self: center; padding: 0 10px 1px 16px; direction: rtl; font-size: 15.5px; font-weight: 600; color: #fff; }
+
+@media (max-width: 1480px) {
+  .rk { width: 30px; height: 30px; }
+  .rk-mark { width: 16px; height: 16.3px; }
+  /* (There the key is almost at the page's edge.) */
+  .rk-plate { --in: 3px; }
+  .rk-pane > button { padding: 0 11px; gap: 7px; font-size: 14px; }
+  .rk-say { font-size: 14.5px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rk, .rk-mark > path, .rk-glow, .rk-pane > button { transition: none; }
+}
