@@ -1,0 +1,150 @@
+/* ============================================================================
+   WHAT THE CLIENT NEEDS (ui/optimal/Summary.tsx), over the screen.
+
+   One sheet of four columns read across: aubergine is today, as on the screen
+   under it, and unrolls first; the mixes come out from behind it. The chosen
+   one is white and runs without a seam into the white bar it is acted on from.
+   Green and red are the money under and over today's, as everywhere.
+   ========================================================================== */
+@property --lo { syntax: "<percentage>"; inherits: false; initial-value: 0%; }
+@property --hi { syntax: "<percentage>"; inherits: false; initial-value: 0%; }
+
+.mx-sheet.op[data-design="credis"] {
+  .op-veil.sm-veil { align-items: center; justify-content: center; background: rgb(from var(--plum-0) r g b / 0.4); }
+  .sm.sm {
+    --day: 214px;
+    --in: 18px;
+    --bars: 66px;
+    --less: #9bd8b9;
+    --over: #f0a79c;
+    display: flex; flex-direction: column; width: min(1130px, 100vw - 32px); max-height: calc(100dvh - 24px); overflow: hidden; border-radius: 26px;
+    background: linear-gradient(to left, var(--cd-plum) var(--day), var(--op-ground) var(--day)); color: var(--op-ink);
+    box-shadow: 0 36px 90px -24px rgb(from var(--plum-0) r g b / 0.6); animation: sm-out 480ms 40ms cubic-bezier(0.3, 0.9, 0.25, 1) backwards;
+  }
+  .sm.sm[data-n="2"] { width: min(840px, 100vw - 32px); }
+  .sm.sm[data-n="1"] { width: min(580px, 100vw - 32px); }
+  .sm.sm:is(:focus, :focus-visible) { outline: none; }
+
+  /* ------------------------------------------------ the client, in two rows */
+  .sm-head { display: grid; flex: none; grid-template-columns: var(--day) minmax(0, 1fr) 40px; align-items: center; padding: 18px 0 14px 14px; }
+  .sm-sign { padding-inline-start: 24px; }
+  .sm-head > div { padding-inline: 28px 12px; }
+  .sm-head h2 { font-size: 22px; font-weight: 700; line-height: 28px; letter-spacing: -0.02em; }
+  .sm-head p { display: flex; align-items: baseline; gap: 10px; margin-top: 1px; font-size: 16px; line-height: 23px; text-wrap: pretty; }
+  .sm-head p > [data-mood] { --ink: var(--n31); --dot: var(--n58); display: inline-flex; flex: none; align-items: center; gap: 7px; font-weight: 650; color: var(--ink); }
+  .sm-head p > [data-mood="good"] { --ink: #086340; --dot: #12a869; }
+  .sm-head p > [data-mood="care"] { --ink: #8a3f10; --dot: #dd6f2c; }
+  .sm-head p > [data-mood="bad"] { --ink: #8f1d13; --dot: #c0301f; }
+  .sm-head [data-mood] > i { width: 9px; height: 9px; border-radius: 50%; background: var(--dot); }
+  .sm-head > .op-x { align-self: start; }
+
+  /* -------------------------------------------- four columns, seven rows */
+  .sm-body { display: grid; flex: 0 1 auto; grid-template-columns: var(--day) minmax(0, 1fr); grid-template-rows: repeat(6, auto) 1fr; min-height: 0; overflow: hidden auto; scrollbar-width: thin; }
+  .sm-day, .sm-ways, .sm-way { display: grid; grid-row: 1 / -1; grid-template-rows: subgrid; min-width: 0; }
+  .sm-ways { grid-template-columns: repeat(3, minmax(0, 1fr)); padding-inline-start: 10px; }
+  .sm[data-n="2"] .sm-ways { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sm[data-n="1"] .sm-ways { grid-template-columns: minmax(0, 1fr); }
+  .sm-day { grid-template-columns: minmax(0, 1fr); padding: 14px 24px 16px 14px; color: #fff; }
+  .sm-way { position: relative; z-index: 0; grid-template-columns: minmax(0, 1fr); padding: 14px var(--in) 16px; border-radius: 20px 20px 0 0; cursor: pointer; }
+  .sm-way > * { position: relative; }
+  .sm-way:focus-visible { outline-offset: -4px; }
+  .sm-way + .sm-way::before { content: ""; position: absolute; inset-block: 20px 16px; inset-inline-start: 0; border-inline-start: 1px solid var(--op-line); transition: opacity 180ms; }
+  :is(.sm-way[aria-checked="true"], .sm-way[aria-checked="true"] + .sm-way)::before { opacity: 0; }
+  /* the chosen one, down to its bar, with the bar's own curve on both sides */
+  .sm-way > .sm-plate { position: absolute; z-index: -1; inset: 0; border-radius: 20px 20px 0 0; background: #fff; }
+  .sm-plate::before, .sm-plate::after { content: ""; position: absolute; bottom: 0; width: 14px; height: 14px; }
+  .sm-plate::before { left: -14px; background: radial-gradient(circle at 0 0, transparent 13.5px, #fff 14px); }
+  .sm-plate::after { right: -14px; background: radial-gradient(circle at 100% 0, transparent 13.5px, #fff 14px); }
+  .sm-way:first-child > .sm-plate::after { right: -10px; width: 10px; height: 10px; background: radial-gradient(circle at 100% 0, transparent 9.5px, #fff 10px); }
+  .sm-way:last-child > .sm-plate { border-radius: 0 20px 0 0; }
+  .sm-way:last-child > .sm-plate::before { content: none; }
+  .sm-way:not([aria-checked="true"]):hover { background: rgb(255 255 255 / 0.5); }
+
+  .sm-body h3 { display: flex; align-items: center; gap: 8px; font-size: 18px; font-weight: 700; line-height: 26px; letter-spacing: -0.016em; }
+  .sm-way h3 { flex-wrap: wrap; align-content: flex-start; }
+  .sm-body h3 > em { flex: none; padding: 0 8px; border-radius: 7px; background: var(--t93); font-size: 13.5px; font-style: normal; font-weight: 650; line-height: 22px; letter-spacing: 0; }
+  .sm-day > h3 { font-size: 21px; }
+  .sm-who { display: flex; flex-wrap: wrap; align-content: flex-start; align-items: center; gap: 2px 10px; min-height: 26px; font-size: 15px; font-weight: 500; line-height: 22px; white-space: nowrap; }
+  .sm-day > .sm-who { display: block; white-space: normal; color: var(--n87); }
+  .sm-lien { display: inline-flex; flex: none; align-items: center; gap: 6px; }
+  .sm-lien rect { fill: none; stroke: currentColor; stroke-width: 1.4; }
+  /* (Two loans on the home, one over the other: the one that is lent is filled.) */
+  .sm-lien:not([data-behind]) rect:first-child, .sm-lien[data-behind] rect:last-child { fill: currentColor; }
+  .sm-who > .op-by { gap: 6px; min-width: 0; font-size: 15px; font-weight: 500; letter-spacing: -0.015em; }
+
+  .sm-pay { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 0 11px; margin-top: 10px; white-space: nowrap; }
+  .sm-pay > span:first-child { grid-column: 1 / -1; font-size: 15px; font-weight: 500; line-height: 20px; }
+  .sm-pay > b { font-size: 32px; font-weight: 700; line-height: 40px; letter-spacing: -0.034em; }
+  .sm-day .sm-pay > b { font-size: 29px; }
+  .sm-pay > b[data-over] { font-size: 22px; font-weight: 600; letter-spacing: -0.015em; opacity: 0.7; }
+  .sm-pay > .op-diff { font-size: 15.5px; font-weight: 550; }
+
+  /* ------------------------------------------------- a payment a year */
+  .sm-years { margin-top: 6px; }
+  .sm-bars { display: flex; direction: ltr; gap: 1px; height: var(--bars); cursor: crosshair; }
+  .sm-bars > i { --base: color-mix(in oklab, var(--cd-plum) 82%, #fff); --tint: var(--less); flex: 1; min-width: 0; border-radius: 1px; background: linear-gradient(to top, var(--base) var(--lo), var(--tint) 0 var(--hi), transparent 0); transition: --lo 600ms var(--op-ease), --hi 600ms var(--op-ease), opacity 120ms; transition-delay: calc(var(--k, 0) * 100ms + var(--y) * 8ms), calc(var(--k, 0) * 100ms + var(--y) * 8ms), 0s; }
+  .sm-bars > i[data-more] { --tint: var(--over); }
+  .sm-way:not([aria-checked="true"]) .sm-bars > i { --base: color-mix(in oklab, var(--cd-plum) 58%, var(--op-ground)); }
+  .sm-day .sm-bars > i { --base: #fff; }
+  .sm-bars > i[data-lump] { background: linear-gradient(to top, var(--base) var(--lo), transparent 0), repeating-linear-gradient(0deg, var(--cd-ember) 0 3px, transparent 3px 6px); }
+  .sm-bars[data-hot] > i:not([data-on]) { opacity: 0.34; }
+  .sm-axis { position: relative; display: flex; direction: ltr; justify-content: space-between; height: 20px; margin-top: 3px; font-size: 14px; line-height: 20px; color: var(--op-ink2); }
+  .sm-axis > b { position: absolute; top: 0; translate: -50% 0; font-weight: 650; color: var(--op-ink); }
+  .sm-day .sm-axis { color: var(--n87); }
+  .sm-day .sm-axis > b { color: #fff; }
+
+  .sm-body dl { display: flex; gap: 0 16px; margin-top: 8px; }
+  .sm-body dl > div + div { padding-inline-start: 16px; border-inline-start: 1px solid var(--op-line); }
+  .sm-body dt { font-size: 14.5px; line-height: 19px; white-space: nowrap; color: var(--op-ink2); }
+  .sm-body dd { font-size: 16px; font-weight: 600; line-height: 22px; white-space: nowrap; }
+  .sm-body dd .op-diff { font-weight: 600; }
+  .sm-day dl { gap: 0 11px; }
+  .sm-day dl > div + div { padding-inline-start: 11px; border-color: rgb(255 255 255 / 0.2); }
+  .sm-day dt { color: var(--n87); }
+  .sm-day dd { font-size: 15px; letter-spacing: -0.02em; }
+
+  .sm-parts { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 0 9px; margin-top: 12px; font-size: 14.5px; line-height: 22px; letter-spacing: -0.02em; }
+  .sm-parts > span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+  .sm-parts i { width: 9px; height: 9px; border-radius: 2.5px; }
+  .sm-say { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--op-line); font-size: 15.5px; line-height: 22px; }
+  .sm-say h4 { font-size: 15.5px; font-weight: 700; }
+  .sm-say li { text-wrap: pretty; }
+  .sm-legend { display: grid; grid-row: 6 / 8; align-content: start; gap: 2px; margin-top: 14px; font-size: 14.5px; line-height: 20px; color: var(--n87); }
+  .sm-legend > span { display: flex; align-items: center; gap: 8px; }
+  .sm-legend > span::before { content: ""; width: 10px; height: 10px; border-radius: 2.5px; background: var(--less); }
+  .sm-legend > [data-k="more"]::before { background: var(--over); }
+
+  /* ---------------------------------------------------------- what to do */
+  .sm-foot { display: flex; flex: none; align-items: center; gap: 12px; height: 66px; margin-inline-start: var(--day); padding: 0 28px 0 24px; background: #fff; }
+  .sm-foot > .op-key { height: 42px; padding: 0 20px; font-size: 16px; }
+  .sm-foot > .op-link { margin-inline-start: auto; }
+  .sm-key > svg { flex: none; }
+}
+/* It unrolls to the side from behind today's plate; then the mixes take their own shapes. */
+@keyframes sm-out { from { clip-path: inset(0 0 0 calc(100% - 214px) round 26px); transform: translateY(12px); } to { clip-path: inset(0 0 0 0 round 26px); transform: none; } }
+
+@media (max-width: 1479px) {
+  .mx-sheet.op[data-design="credis"] {
+    .sm.sm { --day: 204px; --in: 15px; --bars: 58px; width: min(1010px, 100vw - 32px); }
+    .sm.sm[data-n="2"] { width: min(760px, 100vw - 32px); }
+    .sm.sm[data-n="1"] { width: min(520px, 100vw - 32px); }
+    .sm-head { padding: 15px 0 11px 14px; }
+    .sm-head > div { padding-inline: 25px 12px; }
+    .sm-foot { height: 62px; padding: 0 25px 0 22px; }
+    .sm-body h3 { gap: 6px; font-size: 17px; }
+    .sm-body h3 > em { padding: 0 7px; }
+    .sm-who { gap: 2px 8px; letter-spacing: -0.02em; }
+    .sm-who > .op-by { gap: 5px; letter-spacing: -0.03em; }
+    .sm-pay > b { font-size: 30px; line-height: 38px; }
+    .sm-day .sm-pay > b { font-size: 27px; }
+    .sm-parts { gap: 0 8px; letter-spacing: -0.035em; }
+    .sm-parts > span { gap: 4px; }
+    .sm-day { padding-inline: 22px 12px; }
+    .sm-day dl { gap: 0 9px; }
+    .sm-day dl > div + div { padding-inline-start: 9px; }
+  }
+}
+/* (The client's health beside it needs the room at the top of a small screen.) */
+@media (max-width: 1390px) {
+  .mx-sheet.op[data-design="credis"] .sm-key > svg { display: none; }
+}

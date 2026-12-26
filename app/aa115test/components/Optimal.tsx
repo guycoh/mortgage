@@ -12,6 +12,7 @@
 //   optimal/Options    the תמהילים of the open kind of deal
 //   optimal/Panel      the open one: its figures, its lines, its lenders; a balloon's lenders
 //   optimal/More       the file behind it
+//   optimal/Summary    where the client stands and the three ways out, once the mixes are built
 //
 // CLOSED IS NOT GONE. The screen stays as it was left and opens again as it was: nothing is asked or built twice, unless the debts
 // on the board changed meanwhile.
@@ -38,7 +39,8 @@ import { balloonExtra, balloonRows, balloonsFor, type BalloonDeal, type BalloonF
 import { keptRow } from "@/app/aa115test/lib/automix/kept";
 import { lienOf } from "@/app/aa115test/lib/automix/deal";
 import { healthOf } from "@/app/aa115test/lib/automix/health";
-import { bankOnFree, toneOfAccept } from "@/app/aa115test/lib/automix/match";
+import { bankOnFree } from "@/app/aa115test/lib/automix/match";
+import { clientOf, standing, waysOf, type Way as WayOut } from "@/app/aa115test/lib/automix/paths";
 import { TABS, tabOf, type Tab } from "@/app/aa115test/lib/automix/tabs";
 import type { ClientProfile, DebtMove, GoalId, MixMetrics, PricingTier, Proposal } from "@/app/aa115test/lib/automix/types";
 import { HealthKey } from "../ui/Health";
@@ -50,6 +52,7 @@ import { Today, type Fate, type Owed, type TodayRow } from "../ui/optimal/Today"
 import { Options, Waiting, type Option } from "../ui/optimal/Options";
 import { BalloonTable, balloonName, Givers, Head, kindName, lienName, Mix, setKey, type Fact, type Stays } from "../ui/optimal/Panel";
 import { More, type DebtLine } from "../ui/optimal/More";
+import { Summary, type SumDay, type SumWay } from "../ui/optimal/Summary";
 import { LendersPane } from "./Lenders";
 import type { PctBounds } from "./MixBounds";
 import { useSolve, type Lien, type SolveInput } from "./useSolve";
@@ -378,7 +381,8 @@ function Screen(props: Props) {
     flushSync(() => onApply(mixes));
     requestAnimationFrame(() => requestAnimationFrame(() => leave(onClose, "tab")));
   };
-  const labelOf = (p: Proposal) => (inBounds && !bounded.find((b) => b.p === p)?.same ? `${called(p.label)} בגבולות` : called(p.label));
+  /** (Said of a mix that was built inside the bounds, wherever it is filed from.) */
+  const labelOf = (p: Proposal) => (bounded.some((b) => b.p === p && !b.same) ? `${called(p.label)} בגבולות` : called(p.label));
   /** Money the mix lends over the debts the board prices: what was asked for, and what is due and stands in no priced row. (One that is
    *  called in full is priced already, and a row's arrears are lent only where the row itself stays.) */
   const raisedBy = (p: Proposal) => {
@@ -395,20 +399,19 @@ function Screen(props: Props) {
     const over = (own: boolean) => total(moved.filter((m) => !board.has(m.id) && cash.has(m.id) === own).map((m) => m.balance));
     return repaysOf(p.rows, master, moved, { cash: over(true), closes: over(false) + total(p.moves.filter((m) => m.action === "keep").map((m) => m.cure ?? 0)) });
   };
-  const create = (ps: Proposal[]) =>
-    file(
-      ps.map((p) => {
-        const repays = repaidBy(p);
-        return { rows: tied(p.rows, master, repays).map(stamp), name: labelOf(p), target: p.target, raised: raisedBy(p), repays };
-      })
-    );
-  const createBalloon = (d: BalloonDeal) => {
-    if (!facts) return;
+  const madeOf = (p: Proposal): Made => {
+    const repays = repaidBy(p);
+    return { rows: tied(p.rows, master, repays).map(stamp), name: labelOf(p), target: p.target, raised: raisedBy(p), repays };
+  };
+  const create = (ps: Proposal[]) => file(ps.map(madeOf));
+  const madeOfBalloon = (d: BalloonDeal): Made[] => {
+    if (!facts) return [];
     const rows = balloonRows(master, d, facts, keptRow);
     const ids = [...(d.lien === "first" ? facts.mortgage.ids : []), ...facts.loans.ids];
     const repays = repaysOf(rows, master, ids.map((id) => ({ id: String(id), to: "allPurpose" as const })), { cash: facts.cash, closes: total(facts.due.map((x) => x.balance)) + (d.lien === "second" ? facts.arrears : 0) });
-    file([{ rows: tied(rows, master, repays).map(stamp), name: balloonName(d), target: Math.round(total(owedOnly(rows).map((r) => Number(r.amount) || 0))), balloon: true, raised: { cash: facts.cash, closes: balloonExtra(facts, d, master) - facts.cash }, repays }]);
+    return [{ rows: tied(rows, master, repays).map(stamp), name: balloonName(d), target: Math.round(total(owedOnly(rows).map((r) => Number(r.amount) || 0))), balloon: true, raised: { cash: facts.cash, closes: balloonExtra(facts, d, master) - facts.cash }, repays }];
   };
+  const createBalloon = (d: BalloonDeal) => file(madeOfBalloon(d));
 
   /* ---------------------------------------------------------------- panes */
   const [more, setMore] = useState(false);
@@ -416,6 +419,7 @@ function Screen(props: Props) {
   useEffect(() => {
     if (shown) return;
     setMore(false);
+    setSum(false);
     setTurn(null);
   }, [shown]);
   // (Once the screen was there its client is not asked again in a window: after a failed build, the next figure typed brought it up.)
@@ -435,7 +439,9 @@ function Screen(props: Props) {
     sheet.current?.querySelector<HTMLElement>(".op-prices .mx-tool")?.focus({ preventScroll: true });
     return () => (camefrom.current?.isConnected && camefrom.current !== document.body ? camefrom.current : sheet.current)?.focus({ preventScroll: true });
   }, [prices]);
+  const [sum, setSum] = useState(false);
   back.current = () => {
+    if (sum) return setSum(false), true;
     if (more) return setMore(false), true;
     if (prices) return setPrices(false), true;
     return false;
@@ -449,11 +455,7 @@ function Screen(props: Props) {
 
   /* ------------------------------------------------------------- the words */
   const optionOf = (p: Proposal): Option => {
-    const taker = p.who?.list.find((t) => t.mine) ?? null;
-    const name = taker?.name ?? p.lender?.name ?? p.bankTo?.name ?? null;
-    const first = p.twoLenders && p.bankTo && p.bankTo.name !== name ? p.bankTo.name : null;
-    const order: Tone[] = ["high", "mid", "maybe", "low"];
-    const tones = [taker?.tone, first && p.bankTo?.accept ? toneOfAccept(p.bankTo.accept) : null].filter((x): x is Exclude<Tone, "no"> => !!x && x !== "no");
+    const { lenders, tone } = standing(p);
     const whole = wholeOf(p);
     const b = inBounds ? bounded.find((x) => x.p === p) : null;
     const also = all.filter((q) => q.sameAs === p.goal).map((q) => nameOf(q.label));
@@ -465,9 +467,9 @@ function Screen(props: Props) {
       id: p.goal,
       name: nameOf(p.label),
       tag: !inBounds && result?.recommended === p.goal ? "מומלץ" : null,
-      lenders: [first, name].filter((x): x is string => !!x),
+      lenders,
       lien: lienOf(p).short,
-      tone: tones.sort((x, y) => order.indexOf(y) - order.indexOf(x))[0] ?? null,
+      tone,
       also: also.length ? `זהה ל${also.join(" ול")}` : null,
       monthly: p.metrics.monthly,
       second: span(p.metrics.months),
@@ -633,6 +635,104 @@ function Screen(props: Props) {
     return { title, body, keys: <>{liens ? <Way k="liens" /> : <Way k="other" />}{!usable.length && <Way k="balloon" />}</> };
   })();
 
+  /* ----------------------------------------------- the client and the ways */
+  // THE SUMMARY comes by itself once, when the whole answer to what was just typed is there and nobody has gone to work on the screen
+  // meanwhile. After that it is its key's.
+  // (A refinance held to bounds is there as it is on the screen: inside them.)
+  const held3 = bound && within;
+  const whole3 = !gate && !!result?.ok && !result.provisional && !s.stale && same && !halted && !failed && !(held3 && (s.bresBusy || (!bres && !s.bresFailed && !s.boundsConflict)));
+  const income = Number(profile.income) || null;
+  /** What another borrower pays of the mortgage: never more than all of it. */
+  const his = Math.min(Number(profile.coPays) || 0, total(owed.filter((l) => l.group !== "loan" && Number(l.amount) > 0).map((l) => typedRow(l, inflation).monthly)));
+  const outs = useMemo((): WayOut[] => {
+    if (!whole3) return [];
+    return waysOf({
+      offers: held3 ? [...usable.filter((p) => kindOf(p) !== "refi"), ...held] : usable,
+      all,
+      lead: result!.recommended ?? result!.lead ?? null,
+      best: result!.best ?? {},
+      today: day,
+      wholeOf,
+      runOf: (p) => mixFigures(owedOnly(p.rows), econ, props.discountRate)?.payments ?? [],
+      master,
+      income,
+      age: Number(profile.age) || null,
+      other: his,
+      balloon: balLead,
+      against: !!against,
+      unlike,
+    });
+    // (The figures under these are the answer's own.)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [whole3, usable, all, result, econ, master, balLead, profile, held3, bounded]);
+  const sumWays = useMemo(
+    (): SumWay[] =>
+      outs.map((w) => {
+        const both = { id: w.id, monthly: w.pays.monthly, months: w.pays.months, weigh: w.weigh };
+        if (w.deal) {
+          const d = w.deal;
+          const stay = d.lien === "second" ? total(debts.filter((x) => x.group === "mortgage").map((x) => x.balance)) : 0;
+          const after = d.lien === "second" ? mixFigures(owed.filter((l) => l.group !== "loan"), econ, props.discountRate)?.payments.slice(d.months) ?? [] : [];
+          return { ...both, name: kindName(d.kind), lien: lienName(d.lien), behind: d.lien === "second", lenders: [d.lender], tone: d.tone, paid: null, end: d.end, run: [...Array.from({ length: d.months }, () => d.monthly ?? 0), ...after], parts: [{ ink: inkOf(d.track), name: trackName(d.track), v: d.amount }, ...(stay > 0 ? [{ ink: "var(--op-stay)", name: "ללא שינוי", v: stay }] : [])] };
+        }
+        const p = w.p!;
+        const by = new Map<TrackKey, number>();
+        for (const t of p.tranches) by.set(t.track, (by.get(t.track) ?? 0) + t.amount);
+        const kept = total(p.moves.filter((m) => m.action === "keep").map((m) => m.balance));
+        return {
+          ...both,
+          ...standing(p),
+          name: `${kinds.length > 1 && p.section !== "cash" ? `${ONE[w.tab as Tab]}, ` : ""}${nameOf(p.label)}`,
+          behind: p.structure === "secondLien" && !p.onFreeProperty,
+          // (What is a hundredth of it tells nothing here.)
+          parts: [...Array.from(by, ([t, v]) => ({ ink: inkOf(t), name: trackName(t), v })).sort((a, b) => b.v - a.v), ...(kept > 0 ? [{ ink: "var(--op-stay)", name: "ללא שינוי", v: kept }] : [])].filter((x, _, xs) => x.v >= 0.02 * total(xs.map((y) => y.v))),
+          best: !held3 && result?.recommended === p.goal,
+          plain: p.goal === "cashOut",
+          lien: lienOf(p).short,
+          paid: w.pays.paid,
+          run: mixFigures(owedOnly(p.rows), econ, props.discountRate)?.payments ?? [],
+        };
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [outs],
+  );
+  /** Today's own payments out of the income, as the health beside the name says it. */
+  const load = income ? (paysNow - his) / income : null;
+  // (Debt that is due now is no part of today's payments year by year: what each mix is read against then has no picture.)
+  const sumDay = useMemo((): SumDay => ({ ...day, share: against ? null : load, run: against ? null : run?.payments ?? null, note }), [outs]); // eslint-disable-line react-hooks/exhaustive-deps
+  const asked = useRef(false);
+  const ready = whole3 && sumWays.length > 0 && !turn && shown;
+  useEffect(() => {
+    if (!ready || !asked.current) return;
+    // (The screen is seen for a moment first: the summary is over it, and not in its place. A press meanwhile is work begun.)
+    const t = window.setTimeout(() => {
+      if (!asked.current) return;
+      asked.current = false;
+      setSum(true);
+    }, reduce ? 0 : 260);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready]);
+  useEffect(() => {
+    if (!sum || ready) return;
+    // (The answer is being worked out again, on prices that came late: with it the summary comes back.)
+    asked.current = shown;
+    setSum(false);
+  }, [sum, ready]);
+  const openWay = (id: string) => {
+    const w = outs.find((x) => x.id === id);
+    setSum(false);
+    if (!w) return;
+    if (w.deal) {
+      const set = sets.find((x) => x.list.some((d) => d.id === w.deal!.id));
+      if (set) setBalKey(setKey(set));
+      setBalAt(null);
+      return go("balloon");
+    }
+    go(w.tab as Tab, w.id);
+  };
+  const addWays = (ids: string[]) => file(ids.flatMap((id) => outs.filter((w) => w.id === id).flatMap((w) => (w.p ? [madeOf(w.p)] : madeOfBalloon(w.deal!)))));
+
   /* --------------------------------------------------------------- the top */
   const extra = moreOf({ loans: hasLoans, mortgage: hasMortgage });
   const given = extra.filter((d) => profile[d.key] != null);
@@ -698,6 +798,10 @@ function Screen(props: Props) {
     ) : null;
   const tools = (
       <div className="op-tools">
+        <button type="button" className="op-quiet sm-key" disabled={!whole3 || !sumWays.length} onClick={() => setSum(true)}>
+          <CredisMark size={16} />
+          סיכום
+        </button>
         {kind !== "balloon" && (
           <Pop label="תנאי הריבית" value={terms} wide>
             <div className="op-terms">
@@ -901,8 +1005,11 @@ function Screen(props: Props) {
     </div>
   ) : null;
 
+  /** Whoever began to work on the screen is not stopped by a summary. */
+  const worked = () => void (asked.current = false);
   const answer = () => {
     // (The screen grows out of the window that asked. The mixes are being built since the last answer was typed: the mark is finished over that, and nobody waits for it.)
+    asked.current = true;
     from.current = cutAt(".op-door > .op")?.replace("round 12px", "round 28px") ?? null;
     s.setStarted(true);
     setPrices(false);
@@ -920,8 +1027,8 @@ function Screen(props: Props) {
       style={from.current ? ({ "--mx-from": from.current } as React.CSSProperties) : undefined}
       onAnimationEnd={(e) => e.target === e.currentTarget && e.animationName === "mx-close" && arrived()}
     >
-      <section ref={sheet} className="mx-sheet op" data-design="credis" role="dialog" aria-modal="true" aria-label="תמהיל אופטימלי" tabIndex={-1} data-ms={result ? Math.round(result.ms) : undefined}>
-        <header className="op-top" inert={!!more}>
+      <section ref={sheet} className="mx-sheet op" data-design="credis" role="dialog" aria-modal="true" aria-label="תמהיל אופטימלי" tabIndex={-1} data-ms={result ? Math.round(result.ms) : undefined} onPointerDownCapture={worked} onKeyDownCapture={worked}>
+        <header className="op-top" inert={!!more || sum}>
           <h1>
             <CredisMark size={26} />
             <span>{clientName || "תמהיל אופטימלי"}</span>
@@ -944,12 +1051,12 @@ function Screen(props: Props) {
             <X size={17} weight="bold" aria-hidden />
           </button>
         </header>
-        <div className="op-deck" inert={!!more}>
+        <div className="op-deck" inert={!!more || sum}>
           <Today rows={rows} note={note} debts={debts} fate={fate} />
           {facts2}
         </div>
         {lifted.length > 0 && !halted && (
-          <div className="op-over" role="status">
+          <div className="op-over" role="status" inert={!!more || sum}>
             <Warning size={17} weight="fill" aria-hidden />
             <p>
               נבנה למרות {lifted.map((b) => b.title).join(", ")}. <Rich text={lifted[0].condition} />
@@ -959,7 +1066,7 @@ function Screen(props: Props) {
             </button>
           </div>
         )}
-        <main className="op-main" inert={!!more} data-one={failed || halted || undefined}>
+        <main className="op-main" inert={!!more || sum} data-one={failed || halted || undefined}>
           {failed ? (
             <section className="op-stop" role="status">
               <h2>לא ניתן לבנות תמהיל</h2>
@@ -1072,6 +1179,7 @@ function Screen(props: Props) {
             />
           )}
         </AnimatePresence>
+        <AnimatePresence>{sum && sumWays.length > 0 && <Summary name={clientName ?? ""} client={clientOf(health, { load, today: day, ways: outs, unlike, asks: cash, due: due ? due.total - cash : 0 })} day={sumDay} ways={sumWays} plain={unlike} busy={s.busy} onAdd={addWays} onOpen={openWay} onClose={() => setSum(false)} />}</AnimatePresence>
         {turn === "out" && (
           <div ref={cover} className="op-cover" aria-hidden>
             <Sign on={[true, true, true, true]} size={SIGN} />
